@@ -21,8 +21,8 @@ namespace
 
 /// One of the encodings set_clipboard_files() last wrote, to recognize it when it is read back.
 /**
-    Its bytes alone, since Wayland's GLFW fork hands HDRView's own copy back whatever format is asked for, and two
-    encodings of one image never share them anyway.
+    Its bytes alone: two encodings of one image never share them, so which format a read reports does not matter,
+    and an application offering the same encoding under another name is recognized too.
 */
 struct OwnFile
 {

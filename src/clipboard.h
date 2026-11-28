@@ -26,15 +26,15 @@ struct ClipboardFile
 
 /// Replace what the system clipboard holds with \p files, encodings of one image, returning whether that worked.
 /**
-    Other applications choose among the encodings. Where a copy holds only one, it holds the EXR, which carries the
-    samples as they are; the browsers take only the PNG. On the web, the write has only started when this returns.
+    Other applications choose among the encodings, of which a copy offers every one the clipboard carries. The
+    browsers take one per copy, the PNG, and there the write has only started when this returns.
 */
 bool set_clipboard_files(const std::vector<ClipboardFile> &files);
 
 /// Whether a copy can put a file of MIME type \p type on the system clipboard.
 /**
-    Windows has no name for TIFF or EXR that other applications read, Wayland's GLFW fork holds one file per copy,
-    the EXR, and the browsers one too, the PNG.
+    Windows has no name for TIFF or EXR that other applications read, so a copy there carries the PNG alone, as
+    it does in the browsers.
 */
 bool clipboard_carries(const std::string &type);
 
@@ -76,8 +76,8 @@ bool is_own_clipboard_file(const ClipboardFile &file);
 /**
     Asking the system is not: on X11 it waits on whichever application copied last, and on Windows it opens the
     clipboard, which keeps every other application out of it meanwhile. So the answer is kept, refreshed by
-    watch_clipboard() as the window regains focus, by each copy, and by each read. On Wayland, where the GLFW fork
-    cannot list what another application offered, and on the web, where a page cannot ask without reading, the answer
+    watch_clipboard() as the window regains focus, by each copy, and by each read. On the web, where a page cannot
+    ask without reading, the answer
     is always yes.
 */
 bool clipboard_holds_image();

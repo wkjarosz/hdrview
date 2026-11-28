@@ -173,6 +173,20 @@ extern "C"
     EMSCRIPTEN_KEEPALIVE void hdrview_clipboard_away() { s_own_since_focus = false; }
 }
 
+namespace
+{
+
+/// The PNG among \p files, the one encoding a page may write.
+const ClipboardFile *single_file(const std::vector<ClipboardFile> &files)
+{
+    for (const auto &f : files)
+        if (f.type == "image/png")
+            return &f;
+    return nullptr;
+}
+
+} // namespace
+
 namespace clipboard_platform
 {
 

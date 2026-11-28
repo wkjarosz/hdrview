@@ -41,7 +41,4 @@ std::vector<std::string> offered_types();
 /// Read the selection as \p type, or nothing when it does not offer that type or the read fails.
 std::optional<ClipboardFile> read(const std::string &type);
 
-/// Whether what write() last put on the clipboard is still the selection.
-bool owns_selection();
-
 } // namespace clipboard_wayland

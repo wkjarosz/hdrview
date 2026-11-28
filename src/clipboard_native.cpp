@@ -184,6 +184,8 @@ namespace clipboard_platform
 void start()
 {
 #if defined(__linux__)
+    // early, so the data device hears what the clipboard already holds; nothing else would notice a selection
+    // made before the first read
     if (on_wayland())
         clipboard_wayland::start();
 #endif
@@ -232,7 +234,7 @@ void read(function<void(ClipboardRead)> done)
     done(read_through_clip());
 }
 
-// every platform can now say what the clipboard holds without reading it
+// both clipboards this file reaches say what they hold without a read; only the browsers cannot
 bool can_ask() { return true; }
 
 bool holds_image()

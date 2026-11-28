@@ -32,7 +32,7 @@ bool write(const std::vector<ClipboardFile> &files);
 /// Read the image on the system clipboard and pass what the read found to \p done; see read_clipboard_image().
 void read(std::function<void(ClipboardRead)> done);
 
-/// Whether holds_image() can tell what the clipboard holds without reading it; Wayland and the browsers cannot.
+/// Whether holds_image() can tell what the clipboard holds without reading it, which the browsers cannot.
 bool can_ask();
 /// Whether the system clipboard holds an image HDRView reads, which may wait on another application.
 bool holds_image();
@@ -48,14 +48,5 @@ bool keeps_hdr();
     native clipboard returns nothing, and clipboard.cpp compares the bytes.
 */
 std::optional<bool> own_copy(const ClipboardFile &file);
-
-/// The PNG among \p files, for the browsers, which take one file per copy and only that one.
-inline const ClipboardFile *single_file(const std::vector<ClipboardFile> &files)
-{
-    for (const auto &f : files)
-        if (f.type == "image/png")
-            return &f;
-    return nullptr;
-}
 
 } // namespace clipboard_platform

@@ -361,6 +361,4 @@ optional<ClipboardFile> read(const string &type)
     return ClipboardFile{type, std::move(bytes)};
 }
 
-bool owns_selection() { return state().source != nullptr; }
-
 } // namespace clipboard_wayland
