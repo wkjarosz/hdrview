@@ -264,7 +264,19 @@ bool holds_image()
 
 bool carries(const string &type) { return native_name(type) != nullptr; }
 
-bool keeps_hdr() { return true; }
+bool keeps_hdr()
+{
+    // The PNG is the encoding nearly every application reaches for, so it holds PQ only where PQ is read as
+    // such: macOS, where Preview shows it as HDR and the EXR and TIFF open flattened, and Windows, where clip
+    // can name no other format and the PNG is all a copy carries. On Linux the EXR and the TIFF carry the
+    // values exactly and the PNG is the rendition for whoever cannot read either, since GIMP, Krita and
+    // KolourPaint all ignore its cICP chunk and show PQ washed out.
+#if defined(__linux__)
+    return false;
+#else
+    return true;
+#endif
+}
 
 optional<bool> own_copy(const ClipboardFile &) { return nullopt; }
 

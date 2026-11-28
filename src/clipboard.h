@@ -38,10 +38,13 @@ bool set_clipboard_files(const std::vector<ClipboardFile> &files);
 */
 bool clipboard_carries(const std::string &type);
 
-/// Whether other applications get a PQ PNG on the system clipboard with its values intact.
+/// Whether a copy's PNG carries the values above SDR white, as PQ, rather than an sRGB rendition of them.
 /**
-    Natively they do. Of the browsers, only Chromium's writes it as it is: Safari clips it to SDR, and Firefox
-    re-encodes it as darkly as it shows PQ, so another application pastes the darkened image.
+    It does where PQ is read as PQ and the PNG may be the only encoding a copy carries: macOS and Windows. On
+    Linux an EXR and a TIFF carry the values exactly, so the PNG is the rendition for applications that read
+    neither and ignore its cICP chunk. Of the browsers, only Chromium's writes a PQ PNG as it is: Safari clips
+    it to SDR, and Firefox re-encodes it as darkly as it shows PQ, so another application pastes the darkened
+    image.
 */
 bool clipboard_keeps_hdr();
 
