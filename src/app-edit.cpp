@@ -188,7 +188,7 @@ std::vector<ClipboardFile> encode_data(const Image &img)
     if (clipboard_carries("image/png"))
     {
         std::ostringstream png;
-        if (clipboard_keeps_hdr())
+        if (clipboard_png_carries_hdr())
         {
             // in BT.2020's primaries, which PQ files conventionally use
             const auto bt2020 =

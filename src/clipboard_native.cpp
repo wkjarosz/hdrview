@@ -266,7 +266,7 @@ bool holds_image()
 
 bool carries(const string &type) { return native_name(type) != nullptr; }
 
-bool keeps_hdr()
+bool png_carries_hdr()
 {
     // The PNG is the encoding nearly every application reaches for, so it holds PQ only where PQ is read as
     // such: macOS, where Preview shows it as HDR and the EXR and TIFF open flattened, and Windows, where clip

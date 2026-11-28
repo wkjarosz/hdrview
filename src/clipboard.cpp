@@ -99,7 +99,7 @@ bool is_own_clipboard_file(const ClipboardFile &file)
 
 bool clipboard_carries(const string &type) { return s_use_private || platform::carries(type); }
 
-bool clipboard_keeps_hdr() { return s_use_private || platform::keeps_hdr(); }
+bool clipboard_png_carries_hdr() { return s_use_private || platform::png_carries_hdr(); }
 
 bool clipboard_holds_image()
 {

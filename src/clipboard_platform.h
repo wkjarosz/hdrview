@@ -39,8 +39,8 @@ bool holds_image();
 
 /// See clipboard_carries().
 bool carries(const std::string &type);
-/// See clipboard_keeps_hdr().
-bool keeps_hdr();
+/// See clipboard_png_carries_hdr().
+bool png_carries_hdr();
 
 /// Whether \p file is what write() last put on the clipboard, where the platform tells that apart from its bytes.
 /**

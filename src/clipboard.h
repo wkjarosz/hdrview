@@ -46,7 +46,7 @@ bool clipboard_carries(const std::string &type);
     it to SDR, and Firefox re-encodes it as darkly as it shows PQ, so another application pastes the darkened
     image.
 */
-bool clipboard_keeps_hdr();
+bool clipboard_png_carries_hdr();
 
 /// What a read of the system clipboard found.
 struct ClipboardRead
