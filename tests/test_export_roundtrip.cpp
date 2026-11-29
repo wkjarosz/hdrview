@@ -180,9 +180,9 @@ const Variant k_variants[] = {
      [](const Image &i, std::ostream &o, TransferFunction t) { save_tiff_image(i, o, "a.tif", t, TIFFCompression_PackBits, TIFFSampleType_UInt16); }},
     {"tiff float lzw", ".tif", "libtiff", Cap_Float | Cap_Alpha, 1e-5f, [](TransferFunction t) { return tiff_offers_tf(t, 2); }, icc_labels,
      [](const Image &i, std::ostream &o, TransferFunction t) { save_tiff_image(i, o, "a.tif", t, TIFFCompression_LZW, TIFFSampleType_Float32); }},
-    // with the floating-point predictor, at zlib's fastest level, as the clipboard writes it
-    {"tiff half zip predictor", ".tif", "libtiff", Cap_Float | Cap_Alpha, 1e-3f, [](TransferFunction t) { return tiff_offers_tf(t, 3); }, icc_labels,
-     [](const Image &i, std::ostream &o, TransferFunction t) { save_tiff_image(i, o, "a.tif", t, TIFFCompression_ZIP, TIFFSampleType_Float16, true, 1); }},
+    // at zlib's fastest level, as the clipboard writes it
+    {"tiff half zip", ".tif", "libtiff", Cap_Float | Cap_Alpha, 1e-3f, [](TransferFunction t) { return tiff_offers_tf(t, 3); }, icc_labels,
+     [](const Image &i, std::ostream &o, TransferFunction t) { save_tiff_image(i, o, "a.tif", t, TIFFCompression_ZIP, TIFFSampleType_Float16, 1); }},
 #endif
     {"qoi", ".qoi", "qoi", Cap_Representative | Cap_Alpha, k_8bit, qoi_offers_tf, never,
      [](const Image &i, std::ostream &o, TransferFunction t)

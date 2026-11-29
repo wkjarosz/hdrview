@@ -56,10 +56,9 @@ void save_tiff_image(const Image &img, std::ostream &os, std::string_view filena
 
 /// Save \p img as a TIFF with the settings given explicitly rather than through the save dialog's options.
 /**
-    \p float_predictor differences float samples before LZW or ZIP compresses them, which shrinks a photograph's
-    half floats by about a quarter; it has no effect on integer samples or other compressions. \p zip_level is
-    zlib's level for ZIP, -1 for its default.
+    \p zip_level is zlib's level for ZIP, -1 for its default. Float samples compressed with LZW or ZIP are always
+    differenced first, with TIFF's floating-point predictor.
 */
 void save_tiff_image(const Image &img, std::ostream &os, std::string_view filename,
                      TransferFunction tf = TransferFunction::Linear, TIFFCompression compression = TIFFCompression_LZW,
-                     TIFFSampleType data_type = TIFFSampleType_UInt8, bool float_predictor = false, int zip_level = -1);
+                     TIFFSampleType data_type = TIFFSampleType_UInt8, int zip_level = -1);

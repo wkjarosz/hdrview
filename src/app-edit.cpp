@@ -184,9 +184,9 @@ std::vector<ClipboardFile> encode_data(const Image &img)
     if (clipboard_carries("image/tiff"))
     {
         std::ostringstream tiff;
-        // the floating-point predictor brings a photograph's half floats down to about the EXR's size
+        // after the floating-point predictor, which every float TIFF gets: about the EXR's size
         save_tiff_image(img, tiff, "clipboard.tiff", TransferFunction::Linear, TIFFCompression_ZIP,
-                        TIFFSampleType_Float16, true, k_clipboard_zlib_level);
+                        TIFFSampleType_Float16, k_clipboard_zlib_level);
         files.push_back({"image/tiff", tiff.str()});
     }
 
