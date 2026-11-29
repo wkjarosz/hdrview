@@ -164,10 +164,11 @@ constexpr int k_clipboard_png_level = 1;
 
 /// The image's own values, in each encoding the clipboard carries, among which other applications choose.
 /**
-    The EXR and the TIFF hold the samples as they are, in the image's own primaries: Photoshop takes the TIFF, as
-    does HDRView's own paste, and a clipboard with room for one file carries the EXR. The PNG is a PQ one where PQ
-    is read as such, which Preview shows as HDR, and an 8-bit sRGB rendition clipped at SDR white where it is not.
-    Windows asks for a QOI besides, which it carries as its bitmap rather than as a file.
+    The EXR and the TIFF hold the samples as they are, in the image's own primaries: macOS's Photoshop takes the
+    TIFF, Windows's the EXR, as does HDRView's own paste, and a clipboard with room for one file carries the EXR.
+    The PNG is a PQ one where PQ is read as such, which Preview and Photoshop both show as HDR, and an 8-bit sRGB
+    rendition clipped at SDR white where it is not. Windows asks for a QOI besides, which it carries as its bitmap
+    rather than as a file, and asks for no TIFF at all.
 */
 std::vector<ClipboardFile> encode_data(const Image &img)
 {

@@ -68,9 +68,11 @@ struct Format
 const Format k_formats[] = {
     {"image/tiff", "public.tiff"}, {"image/png", "public.png"}, {"image/x-exr", "com.ilm.openexr-image"}};
 #elif defined(_WIN32)
-// the names Windows applications register for these files; no application registers one for EXR, so its MIME type
-// stands in, which HDRView's own copies read back
-const Format k_formats[] = {{"image/tiff", "TIFF"}, {"image/png", "PNG"}, {"image/x-exr", "image/x-exr"}};
+// The EXR leads here, unlike elsewhere: no Windows application offers one, so the only EXR on the clipboard is
+// HDRView's own, and it holds the values exactly where the PQ PNG quantizes them. Photoshop takes either and
+// keeps the values above SDR white. A TIFF is read but never written, for the reason carries() gives, and no
+// application registers a name for EXR, so its MIME type stands in, which HDRView's own copies read back.
+const Format k_formats[] = {{"image/x-exr", "image/x-exr"}, {"image/tiff", "TIFF"}, {"image/png", "PNG"}};
 #else
 const Format k_formats[] = {{"image/tiff", "image/tiff"},
                             {"image/png", "image/png"},
@@ -394,6 +396,11 @@ bool carries(const string &type)
     // not a clipboard format of its own: put_bitmap() turns it into the DIB
     if (type == k_clipboard_bitmap_type)
         return true;
+    // Read, in case some application offers one, but never written: no Windows application takes a TIFF from the
+    // clipboard, Photoshop and paint.net included, and it is by far the costliest encoding -- six times the EXR's
+    // size for the same values, 66 MB at 4K. The EXR carries those values to Photoshop instead.
+    if (type == "image/tiff")
+        return false;
 #endif
     return native_name(type) != nullptr;
 }
