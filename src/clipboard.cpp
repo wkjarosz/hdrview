@@ -97,7 +97,13 @@ bool is_own_clipboard_file(const ClipboardFile &file)
     return false;
 }
 
-bool clipboard_carries(const string &type) { return s_use_private || platform::carries(type); }
+bool clipboard_carries(const string &type)
+{
+    // the private clipboard stands in for one carrying every file encoding, which a platform's bitmap is not
+    if (s_use_private)
+        return type != k_clipboard_bitmap_type;
+    return platform::carries(type);
+}
 
 bool clipboard_png_carries_hdr() { return s_use_private || platform::png_carries_hdr(); }
 

@@ -31,20 +31,27 @@ struct ClipboardFile
 */
 bool set_clipboard_files(const std::vector<ClipboardFile> &files);
 
+/// The encoding a copy's 8-bit rendition takes to reach a clipboard's own bitmap, where it has one.
+/**
+    A QOI, which encodes and decodes losslessly and quickly. Windows asks for it and turns it into the DIB that
+    applications reading no file format at all take; no other platform has such a bitmap to fill.
+*/
+inline constexpr const char *k_clipboard_bitmap_type = "image/qoi";
+
 /// Whether a copy can put a file of MIME type \p type on the system clipboard.
 /**
-    Windows has no name for TIFF or EXR that other applications read, so a copy there carries the PNG alone, as
-    it does in the browsers.
+    The browsers take one file per copy, the PNG. Windows asks for k_clipboard_bitmap_type besides, which it carries
+    as its bitmap rather than as a file.
 */
 bool clipboard_carries(const std::string &type);
 
 /// Whether a copy's PNG carries the values above SDR white, as PQ, rather than an sRGB rendition of them.
 /**
-    It does where PQ is read as PQ and the PNG may be the only encoding a copy carries: macOS and Windows. On
-    Linux an EXR and a TIFF carry the values exactly, so the PNG is the rendition for applications that read
-    neither and ignore its cICP chunk. Of the browsers, only Chromium's writes a PQ PNG as it is: Safari clips
-    it to SDR, and Firefox re-encodes it as darkly as it shows PQ, so another application pastes the darkened
-    image.
+    A copy keeps those values wherever any application can receive them, Copy as SDR being the one for those that
+    cannot, so the PNG carries PQ unless another encoding already delivers HDR to someone. On Linux Krita and GIMP
+    read the EXR, so there the PNG is an sRGB rendition for the readers that ignore its cICP chunk; on macOS and
+    Windows it carries PQ. Of the browsers, only Chromium's writes a PQ PNG as it is: Safari clips it to SDR, and
+    Firefox re-encodes it as darkly as it shows PQ, so another application pastes the darkened image.
 */
 bool clipboard_png_carries_hdr();
 

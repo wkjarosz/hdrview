@@ -14,6 +14,7 @@
 #include "imageio/exr.h"
 #include "imageio/image_loader.h"
 #include "imageio/png.h"
+#include "imageio/qoi.h"
 #include "imageio/streams.h"
 #include "imageio/tiff.h"
 #include "imgui_ext.h"
@@ -164,9 +165,9 @@ constexpr int k_clipboard_png_level = 1;
 /// The image's own values, in each encoding the clipboard carries, among which other applications choose.
 /**
     The EXR and the TIFF hold the samples as they are, in the image's own primaries: Photoshop takes the TIFF, as
-    does HDRView's own paste, and a clipboard with room for one file carries the EXR. Preview takes the PQ PNG,
-    which shows as HDR, and applications that show only SDR read its PQ correctly too. Where the clipboard would not
-    keep the PQ PNG's values, the PNG is 8-bit sRGB instead, clipped at SDR white.
+    does HDRView's own paste, and a clipboard with room for one file carries the EXR. The PNG is a PQ one where PQ
+    is read as such, which Preview shows as HDR, and an 8-bit sRGB rendition clipped at SDR white where it is not.
+    Windows asks for a QOI besides, which it carries as its bitmap rather than as a file.
 */
 std::vector<ClipboardFile> encode_data(const Image &img)
 {
@@ -200,6 +201,15 @@ std::vector<ClipboardFile> encode_data(const Image &img)
             save_png_image(img, png, "clipboard.png", true, false, false, TransferFunction::sRGB,
                            k_clipboard_png_level);
         files.push_back({"image/png", png.str()});
+    }
+
+    // Windows carries this one as the bitmap, the single encoding every application there reads; 8-bit sRGB, which
+    // is all a bitmap holds, and undithered, since the EXR and the TIFF beside it carry the values exactly
+    if (clipboard_carries(k_clipboard_bitmap_type))
+    {
+        std::ostringstream qoi;
+        save_qoi_image(img, qoi, "clipboard.qoi", true, false);
+        files.push_back({k_clipboard_bitmap_type, qoi.str()});
     }
     return files;
 }
@@ -430,7 +440,7 @@ void HDRViewApp::draw_edit_command_dialog(EditCommand &cmd, bool &open)
         // applies it; ctx.previewing tells the command, before it draws, whether this one does.
         static bool preview     = true;
         const bool  previewable = make_edit_preview(cmd, ctx).has_value();
-        ctx.previewing         = preview && previewable;
+        ctx.previewing          = preview && previewable;
 
         cmd.draw(ctx);
 
@@ -663,7 +673,7 @@ struct HDRViewApp::RunningFilter
     /// Filters one of `channels`, given its index among them and a share of the progress bar.
     std::function<Array2Df(const Array2Df &, int, AtomicProgress)> filter;
 
-    int2                  new_size{0};               ///< The size of the results; zero keeps the image's shape.
+    int2                  new_size{0};                   ///< The size of the results; zero keeps the image's shape.
     EditExtent            extent = EditExtent_Structure; ///< How a reshaping lands, whether the view refits to it
     std::vector<Array2Df> results;
     AtomicProgress        progress{true};
