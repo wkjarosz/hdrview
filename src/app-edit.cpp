@@ -158,9 +158,11 @@ void HDRViewApp::apply_edit_command(EditCommand &cmd)
 namespace
 {
 
-/// zlib's fastest level, since nothing keeps a clipboard's file: six times faster than its default, for a file an
-/// eighth larger.
-constexpr int k_clipboard_png_level = 1;
+/// zlib's fastest level, for the PNG and the TIFF, since nothing keeps a clipboard's file.
+/**
+    Several times faster than its default, for a file at most an eighth larger.
+*/
+constexpr int k_clipboard_zlib_level = 1;
 
 /// The image's own values, in each encoding the clipboard carries, among which other applications choose.
 /**
@@ -182,8 +184,9 @@ std::vector<ClipboardFile> encode_data(const Image &img)
     if (clipboard_carries("image/tiff"))
     {
         std::ostringstream tiff;
-        save_tiff_image(img, tiff, "clipboard.tiff", TransferFunction::Linear, TIFFCompression_None,
-                        TIFFSampleType_Float16);
+        // the floating-point predictor brings a photograph's half floats down to about the EXR's size
+        save_tiff_image(img, tiff, "clipboard.tiff", TransferFunction::Linear, TIFFCompression_ZIP,
+                        TIFFSampleType_Float16, true, k_clipboard_zlib_level);
         files.push_back({"image/tiff", tiff.str()});
     }
 
@@ -196,11 +199,11 @@ std::vector<ClipboardFile> encode_data(const Image &img)
             const auto bt2020 =
                 visible_group_in(img, gamut_chromaticities(ColorGamut_BT2020_2100), img.adaptation_method);
             save_png_image(*bt2020, png, "clipboard.png", false, false, true, TransferFunction::BT2100_PQ,
-                           k_clipboard_png_level);
+                           k_clipboard_zlib_level);
         }
         else
             save_png_image(img, png, "clipboard.png", true, false, false, TransferFunction::sRGB,
-                           k_clipboard_png_level);
+                           k_clipboard_zlib_level);
         files.push_back({"image/png", png.str()});
     }
 
@@ -327,7 +330,7 @@ void HDRViewApp::copy_rendition_to_clipboard()
     {
         Timer              timer;
         std::ostringstream png;
-        save_png_image(*img, png, "clipboard.png", true, false, false, TransferFunction::sRGB, k_clipboard_png_level);
+        save_png_image(*img, png, "clipboard.png", true, false, false, TransferFunction::sRGB, k_clipboard_zlib_level);
         const std::vector<ClipboardFile> files{{"image/png", png.str()}};
         if (!set_clipboard_files(files))
             return;
