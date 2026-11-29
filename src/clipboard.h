@@ -26,24 +26,27 @@ struct ClipboardFile
 
 /// Replace what the system clipboard holds with \p files, encodings of one image, returning whether that worked.
 /**
-    Other applications choose among the encodings; where a copy can hold only one, as on Wayland and the web, it holds
-    the PNG. On the web, the write has only started when this returns.
+    Other applications choose among the encodings, of which a copy offers every one the clipboard carries. The
+    browsers take one per copy, the PNG, and there the write has only started when this returns.
 */
 bool set_clipboard_files(const std::vector<ClipboardFile> &files);
 
 /// Whether a copy can put a file of MIME type \p type on the system clipboard.
 /**
-    Windows has no name for TIFF that other applications read, and Wayland's GLFW fork and the browsers hold one file
-    per copy, the PNG.
+    Windows has no name for TIFF or EXR that other applications read, so a copy there carries the PNG alone, as
+    it does in the browsers.
 */
 bool clipboard_carries(const std::string &type);
 
-/// Whether other applications get a PQ PNG on the system clipboard with its values intact.
+/// Whether a copy's PNG carries the values above SDR white, as PQ, rather than an sRGB rendition of them.
 /**
-    Natively they do. Of the browsers, only Chromium's writes it as it is: Safari clips it to SDR, and Firefox
-    re-encodes it as darkly as it shows PQ, so another application pastes the darkened image.
+    It does where PQ is read as PQ and the PNG may be the only encoding a copy carries: macOS and Windows. On
+    Linux an EXR and a TIFF carry the values exactly, so the PNG is the rendition for applications that read
+    neither and ignore its cICP chunk. Of the browsers, only Chromium's writes a PQ PNG as it is: Safari clips
+    it to SDR, and Firefox re-encodes it as darkly as it shows PQ, so another application pastes the darkened
+    image.
 */
-bool clipboard_keeps_hdr();
+bool clipboard_png_carries_hdr();
 
 /// What a read of the system clipboard found.
 struct ClipboardRead
@@ -62,8 +65,10 @@ void read_clipboard_image(std::function<void(ClipboardRead)> done);
 
 /// Whether \p file is one of the encodings set_clipboard_files() last put on the system clipboard.
 /**
-    Browsers re-encode the images a page writes, so on the web this asks instead whether this page copied last and
-    has kept the focus since: another application can copy only while it has the focus.
+    Recognized by its bytes, not by the format it came back as, since Wayland's GLFW fork hands HDRView's own copy
+    back whatever format is asked for. Browsers re-encode the images a page writes, so on the web this asks instead
+    whether this page copied last and has kept the focus since: another application can copy only while it has the
+    focus.
 */
 bool is_own_clipboard_file(const ClipboardFile &file);
 
@@ -71,8 +76,8 @@ bool is_own_clipboard_file(const ClipboardFile &file);
 /**
     Asking the system is not: on X11 it waits on whichever application copied last, and on Windows it opens the
     clipboard, which keeps every other application out of it meanwhile. So the answer is kept, refreshed by
-    watch_clipboard() as the window regains focus, by each copy, and by each read. On Wayland, where the GLFW fork
-    cannot list what another application offered, and on the web, where a page cannot ask without reading, the answer
+    watch_clipboard() as the window regains focus, by each copy, and by each read. On the web, where a page cannot
+    ask without reading, the answer
     is always yes.
 */
 bool clipboard_holds_image();
@@ -85,7 +90,7 @@ void watch_clipboard();
 
 /// Keep the clipboard in memory, apart from the system's, as the GUI tests do, returning its encodings to fill.
 /**
-    A read takes a TIFF before a PNG, as the system clipboard's does. Whatever a test writes there directly reads as
-    another application's copy, since set_clipboard_files() did not write it.
+    A read prefers the encoding of widest range, as the system clipboard's does. Whatever a test writes there
+    directly reads as another application's copy, since set_clipboard_files() did not write it.
 */
 std::vector<ClipboardFile> &use_private_clipboard();

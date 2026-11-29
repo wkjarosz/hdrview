@@ -87,7 +87,7 @@ EM_JS(void, hdrview_clipboard_listen, (), {
 });
 
 // only Chromium has navigator.userAgentData, and only its clipboard writes a PQ PNG unchanged
-EM_JS(int, hdrview_clipboard_keeps_hdr, (), { return navigator.userAgentData !== undefined ? 1 : 0; });
+EM_JS(int, hdrview_clipboard_png_carries_hdr, (), { return navigator.userAgentData !== undefined ? 1 : 0; });
 
 // a failed read passes its reason, which HDRView logs as an error
 EM_JS(void, hdrview_clipboard_read, (), {
@@ -173,6 +173,20 @@ extern "C"
     EMSCRIPTEN_KEEPALIVE void hdrview_clipboard_away() { s_own_since_focus = false; }
 }
 
+namespace
+{
+
+/// The PNG among \p files, the one encoding a page may write.
+const ClipboardFile *single_file(const std::vector<ClipboardFile> &files)
+{
+    for (const auto &f : files)
+        if (f.type == "image/png")
+            return &f;
+    return nullptr;
+}
+
+} // namespace
+
 namespace clipboard_platform
 {
 
@@ -211,7 +225,7 @@ bool can_ask() { return false; }
 bool holds_image() { return true; }
 
 bool carries(const string &type) { return type == "image/png"; }
-bool keeps_hdr() { return hdrview_clipboard_keeps_hdr(); }
+bool png_carries_hdr() { return hdrview_clipboard_png_carries_hdr(); }
 
 optional<bool> own_copy(const ClipboardFile &) { return s_own_since_focus; }
 
