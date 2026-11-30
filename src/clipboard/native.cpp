@@ -25,6 +25,7 @@
 #include <cstdint>
 #include <cstring>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 #include <vector>
 
@@ -47,7 +48,7 @@ using namespace std;
 namespace
 {
 
-/// The clipboard formats HDRView reads, in the order it tries them, each as a MIME type and the platform's name.
+/// A clipboard format HDRView reads, as a MIME type and the platform's name for it.
 struct Format
 {
     const char *mime;
@@ -103,9 +104,6 @@ const Format *offered_format()
 #if defined(_WIN32)
 /// The clipboard format Windows gives \p name, one identifier per name for every process, or its bitmap for "CF_DIB".
 UINT format_id(const char *name) { return strcmp(name, "CF_DIB") == 0 ? CF_DIB : RegisterClipboardFormatA(name); }
-
-/// Whether \p format is one of Windows's own bitmap formats, which hold a BMP file's bitmap rather than the file.
-bool is_bitmap(UINT format) { return format == CF_DIB || format == CF_DIBV5; }
 
 /// A BMP file's bitmap as the clipboard holds it: the bytes, and the format whose header they suit.
 struct Bitmap
@@ -176,8 +174,7 @@ string bmp_of_dib(const string &dib)
     Windows is the one platform clip's set_data() cannot carry a file to: it prefixes a custom format's bytes with
     their length, since GlobalSize() may exceed what was written, and only another clip strips that again. The names
     here stand for bare files -- clip's own image path writes "PNG" as one -- so HDRView writes the bytes itself.
-    The slack GlobalSize() may leave is harmless to a file: every decoder stops at the end of the image. A BMP goes
-    on as the bitmap it holds.
+    The slack GlobalSize() may leave is harmless to a file: every decoder stops at the end of the image.
 */
 bool put_bytes(clip::lock &, const char *native, const string &bytes)
 {
@@ -202,6 +199,9 @@ bool put_bytes(clip::lock &, const char *native, const string &bytes)
 }
 
 /// What the clipboard, open, holds under the format Windows gives \p native, as a file, or nothing if it holds none.
+/**
+    Throws when the clipboard offers the format but does not hand its data over.
+*/
 optional<string> get_bytes(const clip::lock &, const char *native)
 {
     UINT format = format_id(native);
@@ -210,20 +210,17 @@ optional<string> get_bytes(const clip::lock &, const char *native)
         format = CF_DIBV5;
     if (!format || !IsClipboardFormatAvailable(format))
         return nullopt;
-    HANDLE handle = GetClipboardData(format);
-    if (!handle)
-        return nullopt;
-    const SIZE_T size = GlobalSize(handle);
-    if (!size)
-        return nullopt;
-    const void *src = GlobalLock(handle);
+    HANDLE      handle = GetClipboardData(format);
+    const void *src    = handle && GlobalSize(handle) ? GlobalLock(handle) : nullptr;
     if (!src)
-        return nullopt;
-    string bytes(static_cast<const char *>(src), size);
+        throw runtime_error(fmt::format("the clipboard offers {} but gave no data for it", native));
+    string bytes(static_cast<const char *>(src), GlobalSize(handle));
     GlobalUnlock(handle);
-    if (is_bitmap(format))
+    if (format == CF_DIB || format == CF_DIBV5)
         bytes = bmp_of_dib(bytes);
-    return bytes.empty() ? nullopt : optional<string>{std::move(bytes)};
+    if (bytes.empty())
+        throw runtime_error("the clipboard's bitmap is too short to hold one");
+    return bytes;
 }
 
 /// Whether the clipboard, open, holds the format Windows gives \p native.
@@ -243,6 +240,9 @@ bool put_bytes(clip::lock &lock, const char *native, const string &bytes)
 }
 
 /// What the pasteboard or selection holds under the type clip gives \p native, or nothing when it holds no such type.
+/**
+    Throws when it offers the type but does not hand its data over.
+*/
 optional<string> get_bytes(const clip::lock &lock, const char *native)
 {
     const clip::format format = clip::register_format(native);
@@ -250,7 +250,7 @@ optional<string> get_bytes(const clip::lock &lock, const char *native)
         return nullopt;
     string bytes(lock.get_data_length(format), '\0');
     if (bytes.empty() || !lock.get_data(format, bytes.data(), bytes.size()))
-        return nullopt;
+        throw runtime_error(fmt::format("the clipboard offers {} but gave no data for it", native));
     return bytes;
 }
 
@@ -283,7 +283,11 @@ vector<const Format *> formats_to_try()
     return order;
 }
 
-/// What the clipboard holds: the first of formats_to_try() it offers.
+/// What the clipboard holds: the first of formats_to_try() it offers and hands over.
+/**
+    A format offered but not handed over gives way to the next, and if none follows, the read failed: the clipboard
+    held an image, or was never opened, and either way did not say it holds none.
+*/
 ClipboardRead read_through_clip()
 {
     ClipboardRead read;
@@ -291,14 +295,27 @@ ClipboardRead read_through_clip()
     {
         clip::lock lock;
         if (!lock.locked())
-            return read;
+            throw runtime_error("another application is holding it open");
 
         for (const Format *f : formats_to_try())
-            if (auto bytes = get_bytes(lock, f->native))
+        {
+            try
             {
-                read.file = ClipboardFile{f->mime, std::move(*bytes)};
-                return read;
+                if (auto bytes = get_bytes(lock, f->native))
+                {
+                    read.file   = ClipboardFile{f->mime, std::move(*bytes)};
+                    read.failed = false;
+                    return read;
+                }
             }
+            catch (const exception &e)
+            {
+                spdlog::warn("Could not read the system clipboard's {}: {}", f->mime, e.what());
+                read.failed = true;
+            }
+        }
+        if (read.failed)
+            spdlog::error("Could not read the system clipboard's image.");
     }
     catch (const exception &e)
     {
@@ -380,21 +397,23 @@ bool holds_image()
         return offered_format() != nullptr;
 #endif
     // Asking waits on whichever application copied last on X11, and on Windows opens the clipboard, keeping every
-    // other application out of it meanwhile; clipboard.cpp asks only as the window regains focus.
+    // other application out of it meanwhile; clipboard.cpp asks only as the window regains focus. A clipboard that
+    // cannot be asked might hold one, as the browsers' always might.
     try
     {
         clip::lock lock;
         if (!lock.locked())
-            return false;
+            return true;
         for (const auto &f : k_formats)
             if (has_bytes(lock, f.native))
                 return true;
+        return false;
     }
     catch (const exception &e)
     {
         spdlog::debug("Could not ask the system clipboard what it holds: {}", e.what());
+        return true;
     }
-    return false;
 }
 
 ClipboardEncodings encodings()

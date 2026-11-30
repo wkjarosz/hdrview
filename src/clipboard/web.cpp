@@ -153,6 +153,12 @@ extern "C"
             spdlog::error("{}", error);
             read.failed = true;
         }
+        else if (!read.file && s_own_since_focus)
+        {
+            // no other application can have copied since this page did, so the browser refused that copy
+            spdlog::error("The browser did not put HDRView's copy on the clipboard.");
+            read.failed = true;
+        }
 
         if (s_waiting)
         {
