@@ -672,12 +672,12 @@ else()
 
   # The system clipboard on Windows, macOS and X11; Wayland's is HDRView's own wl_data_source, in
   # src/clipboard/wayland.cpp, which needs only core protocol and the display GLFW opened. HDRView passes encoded
-  # files through clip's custom formats, and uses its image support only to read a Windows bitmap.
+  # files through clip's custom formats, and encodes even a Windows bitmap itself, so clip's image support stays out.
   CPMAddPackage(
     NAME clip
     GITHUB_REPOSITORY dacap/clip
     GIT_TAG 9cd472bbd8a97b115957fc5220f34e78fbac825e
-    OPTIONS "CLIP_EXAMPLES OFF" "CLIP_TESTS OFF" "CLIP_INSTALL OFF" "CLIP_ENABLE_IMAGE ON" "CLIP_X11_WITH_PNG OFF"
+    OPTIONS "CLIP_EXAMPLES OFF" "CLIP_TESTS OFF" "CLIP_INSTALL OFF" "CLIP_ENABLE_IMAGE OFF"
     SYSTEM YES
     EXCLUDE_FROM_ALL YES
   )
