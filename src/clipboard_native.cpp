@@ -105,8 +105,34 @@ const Format *offered_format()
 /// The clipboard format Windows gives \p name, one identifier per name for every process, or its bitmap for "CF_DIB".
 UINT format_id(const char *name) { return strcmp(name, "CF_DIB") == 0 ? CF_DIB : RegisterClipboardFormatA(name); }
 
-/// A BMP file's bitmap as CF_DIB holds it: the file less its 14-byte header.
-string dib_of_bmp(const string &bmp) { return bmp.size() > 14 ? bmp.substr(14) : string{}; }
+/// A BMP file's bitmap as CF_DIB holds it: the file less its 14-byte header, behind a BITMAPINFOHEADER.
+/**
+    CF_DIB is a BITMAPINFOHEADER by definition, and Windows takes nothing else under it. The BITMAPV4HEADER stb
+    writes for an image with alpha leaves every bitmap reader empty-handed, and the CF_DIBV5 Windows otherwise
+    synthesizes never appears, so Paint and the WIC and GDI+ readers get nothing at all. A V4 or V5 header opens
+    with a BITMAPINFOHEADER, so this keeps those 40 bytes and drops the masks and color space that follow. Nothing
+    is lost: stb's masks are the layout BI_RGB already means, blue, green, red and alpha in that order, which a
+    32-bit bitmap's readers take the fourth byte for.
+*/
+string dib_of_bmp(const string &bmp)
+{
+    if (bmp.size() <= 14 + 40)
+        return {};
+    string   dib = bmp.substr(14);
+    uint32_t header;
+    memcpy(&header, dib.data(), 4);
+    uint16_t bits;
+    memcpy(&bits, dib.data() + 14, 2);
+    // a palette, which only a header of 8 bits or fewer carries, would move with the pixels this leaves in place
+    if ((header != 108 && header != 124) || bits < 16)
+        return dib;
+
+    string         shortened = dib.substr(0, 40) + dib.substr(header);
+    const uint32_t size = 40, rgb = BI_RGB;
+    memcpy(&shortened[0], &size, 4);
+    memcpy(&shortened[16], &rgb, 4);
+    return shortened;
+}
 
 /// The BMP file holding \p dib, a bitmap as CF_DIB holds it, with its 14-byte file header put back in front.
 string bmp_of_dib(const string &dib)
