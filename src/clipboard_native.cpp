@@ -105,33 +105,39 @@ const Format *offered_format()
 /// The clipboard format Windows gives \p name, one identifier per name for every process, or its bitmap for "CF_DIB".
 UINT format_id(const char *name) { return strcmp(name, "CF_DIB") == 0 ? CF_DIB : RegisterClipboardFormatA(name); }
 
-/// A BMP file's bitmap as CF_DIB holds it: the file less its 14-byte header, behind a BITMAPINFOHEADER.
+/// A BMP file's bitmap as the clipboard holds it: the bytes, and the format whose header they suit.
+struct Bitmap
+{
+    UINT   format = CF_DIB;
+    string bytes;
+};
+
+/// \p bmp, a BMP file, as the clipboard holds its bitmap: the file less its 14-byte header, under a fitting format.
 /**
-    CF_DIB is a BITMAPINFOHEADER by definition, and Windows takes nothing else under it. The BITMAPV4HEADER stb
-    writes for an image with alpha leaves every bitmap reader empty-handed, and the CF_DIBV5 Windows otherwise
-    synthesizes never appears, so Paint and the WIC and GDI+ readers get nothing at all. A V4 or V5 header opens
-    with a BITMAPINFOHEADER, so this keeps those 40 bytes and drops the masks and color space that follow. Nothing
-    is lost: stb's masks are the layout BI_RGB already means, blue, green, red and alpha in that order, which a
-    32-bit bitmap's readers take the fourth byte for.
+    CF_DIB is a BITMAPINFOHEADER by definition and Windows takes nothing else under it: the BITMAPV4HEADER stb
+    writes for an image with alpha left every bitmap reader empty-handed, with no CF_DIBV5 synthesized from it
+    either. A V4 header is a BITMAPV5HEADER less its last 16 bytes, so an image with alpha is completed to one and
+    goes under CF_DIBV5, where the alpha mask says which byte the alpha is: paint.net pastes that transparent,
+    where a BITMAPINFOHEADER leaves alpha undefined and it pastes opaque. Windows synthesizes from it the CF_DIB
+    that readers wanting one take. Without alpha stb writes a BITMAPINFOHEADER already, which CF_DIB carries.
 */
-string dib_of_bmp(const string &bmp)
+Bitmap bitmap_of_bmp(const string &bmp)
 {
     if (bmp.size() <= 14 + 40)
         return {};
-    string   dib = bmp.substr(14);
-    uint32_t header;
+    const string dib = bmp.substr(14);
+    uint32_t     header;
     memcpy(&header, dib.data(), 4);
-    uint16_t bits;
-    memcpy(&bits, dib.data() + 14, 2);
-    // a palette, which only a header of 8 bits or fewer carries, would move with the pixels this leaves in place
-    if ((header != 108 && header != 124) || bits < 16)
-        return dib;
+    if (header != 108 && header != 124)
+        return {CF_DIB, dib};
 
-    string         shortened = dib.substr(0, 40) + dib.substr(header);
-    const uint32_t size = 40, rgb = BI_RGB;
-    memcpy(&shortened[0], &size, 4);
-    memcpy(&shortened[16], &rgb, 4);
-    return shortened;
+    string v5 = header == 124 ? dib : dib.substr(0, 108) + string(16, '\0') + dib.substr(108);
+    // stb leaves the color space zero, which names none of Windows's; the clipboard's bitmap is sRGB
+    const uint32_t size = 124, srgb = 0x73524742 /* LCS_sRGB */, intent = LCS_GM_IMAGES;
+    memcpy(&v5[0], &size, 4);
+    memcpy(&v5[56], &srgb, 4);
+    memcpy(&v5[108], &intent, 4);
+    return {CF_DIBV5, v5};
 }
 
 /// The BMP file holding \p dib, a bitmap as CF_DIB holds it, with its 14-byte file header put back in front.
@@ -174,9 +180,10 @@ string bmp_of_dib(const string &dib)
 */
 bool put_bytes(clip::lock &, const char *native, const string &bytes)
 {
-    const UINT    format = format_id(native);
-    const string  dib    = format == CF_DIB ? dib_of_bmp(bytes) : string{};
-    const string &stored = format == CF_DIB ? dib : bytes;
+    // a BMP goes on as the bitmap it holds, under whichever format that bitmap's header suits
+    const Bitmap  bitmap = format_id(native) == CF_DIB ? bitmap_of_bmp(bytes) : Bitmap{};
+    const UINT    format = format_id(native) == CF_DIB ? bitmap.format : format_id(native);
+    const string &stored = format_id(native) == CF_DIB ? bitmap.bytes : bytes;
     HANDLE        handle = GlobalAlloc(GMEM_MOVEABLE, stored.size());
     if (!format || !handle)
         return false;
