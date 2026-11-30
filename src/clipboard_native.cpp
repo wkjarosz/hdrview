@@ -105,6 +105,9 @@ const Format *offered_format()
 /// The clipboard format Windows gives \p name, one identifier per name for every process, or its bitmap for "CF_DIB".
 UINT format_id(const char *name) { return strcmp(name, "CF_DIB") == 0 ? CF_DIB : RegisterClipboardFormatA(name); }
 
+/// Whether \p format is one of Windows's own bitmap formats, which hold a BMP file's bitmap rather than the file.
+bool is_bitmap(UINT format) { return format == CF_DIB || format == CF_DIBV5; }
+
 /// A BMP file's bitmap as the clipboard holds it: the bytes, and the format whose header they suit.
 struct Bitmap
 {
@@ -114,12 +117,11 @@ struct Bitmap
 
 /// \p bmp, a BMP file, as the clipboard holds its bitmap: the file less its 14-byte header, under a fitting format.
 /**
-    CF_DIB is a BITMAPINFOHEADER by definition and Windows takes nothing else under it: the BITMAPV4HEADER stb
-    writes for an image with alpha left every bitmap reader empty-handed, with no CF_DIBV5 synthesized from it
-    either. A V4 header is a BITMAPV5HEADER less its last 16 bytes, so an image with alpha is completed to one and
-    goes under CF_DIBV5, where the alpha mask says which byte the alpha is: paint.net pastes that transparent,
-    where a BITMAPINFOHEADER leaves alpha undefined and it pastes opaque. Windows synthesizes from it the CF_DIB
-    that readers wanting one take. Without alpha stb writes a BITMAPINFOHEADER already, which CF_DIB carries.
+    CF_DIB carries a BITMAPINFOHEADER and nothing else, and under one BI_RGB leaves a 32-bit bitmap's fourth byte
+    undefined, so alpha needs CF_DIBV5, whose mask names the byte holding it. stb writes a BITMAPINFOHEADER for an
+    image without alpha and a BITMAPV4HEADER for one with it, and a V4 header is a BITMAPV5HEADER less its last 16
+    bytes, so completing it is all CF_DIBV5 asks. Windows synthesizes each of the pair from the other, so offering
+    one reaches the readers that want either.
 */
 Bitmap bitmap_of_bmp(const string &bmp)
 {
@@ -180,7 +182,7 @@ string bmp_of_dib(const string &dib)
 */
 bool put_bytes(clip::lock &, const char *native, const string &bytes)
 {
-    // a BMP goes on as the bitmap it holds, under whichever format that bitmap's header suits
+    // a BMP goes on as the bitmap it holds, under whichever of the two bitmap formats its header suits
     const UINT    named  = format_id(native);
     const Bitmap  bitmap = named == CF_DIB ? bitmap_of_bmp(bytes) : Bitmap{};
     const UINT    format = named == CF_DIB ? bitmap.format : named;
@@ -203,7 +205,10 @@ bool put_bytes(clip::lock &, const char *native, const string &bytes)
 /// What the clipboard, open, holds under the format Windows gives \p native, as a file, or nothing if it holds none.
 optional<string> get_bytes(const clip::lock &, const char *native)
 {
-    const UINT format = format_id(native);
+    UINT format = format_id(native);
+    // the bitmap under CF_DIBV5 keeps the alpha the CF_DIB Windows synthesizes beside it leaves undefined
+    if (format == CF_DIB && IsClipboardFormatAvailable(CF_DIBV5))
+        format = CF_DIBV5;
     if (!format || !IsClipboardFormatAvailable(format))
         return nullopt;
     HANDLE handle = GetClipboardData(format);
@@ -217,7 +222,7 @@ optional<string> get_bytes(const clip::lock &, const char *native)
         return nullopt;
     string bytes(static_cast<const char *>(src), size);
     GlobalUnlock(handle);
-    if (format == CF_DIB)
+    if (is_bitmap(format))
         bytes = bmp_of_dib(bytes);
     return bytes.empty() ? nullopt : optional<string>{std::move(bytes)};
 }
