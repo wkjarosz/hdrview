@@ -72,15 +72,19 @@ const Format k_formats[] = {
 // application registers a name for EXR, so its MIME type stands in, which HDRView's own copies read back. The
 // PSD follows, as the only thing Photoshop offers that keeps a 32-bit document's values: its DIB is 24 bpp
 // whatever the document, and it offers no file format at all. It carries no transparency either, Photoshop
-// leaving alpha out of the composite it embeds, so the formats after it still earn their place. "Native" is
-// that embedding, a compound file whose CONTENTS stream is the PSD; see psd_of_ole(). The bitmap comes last,
-// as a BMP file: many applications, and the Print Screen key, offer nothing else. "CF_DIB" stands for
-// Windows's own bitmap format, not a registered name; see format_id().
+// leaving alpha out of the composite it embeds, so the formats after it still earn their place. The bitmap
+// comes last, as a BMP file: many applications, and the Print Screen key, offer nothing else.
+
+/// Photoshop's OLE embedding: a compound file whose CONTENTS stream is the PSD; see psd_of_ole().
+constexpr const char *k_ole_native = "Native";
+/// Windows's own bitmap format, which has an identifier of its own rather than a registered name; see format_id().
+constexpr const char *k_cf_dib = "CF_DIB";
+
 const Format k_formats[] = {{"image/x-exr", "image/x-exr"},
                             {"image/tiff", "TIFF"},
-                            {"image/vnd.adobe.photoshop", "Native"},
+                            {"image/vnd.adobe.photoshop", k_ole_native},
                             {"image/png", "PNG"},
-                            {"image/bmp", "CF_DIB"}};
+                            {"image/bmp", k_cf_dib}};
 #else
 const Format k_formats[] = {{"image/tiff", "image/tiff"},
                             {"image/png", "image/png"},
@@ -111,8 +115,8 @@ const Format *offered_format()
 #endif
 
 #if defined(_WIN32)
-/// The clipboard format Windows gives \p name, one identifier per name for every process, or its bitmap for "CF_DIB".
-UINT format_id(const char *name) { return strcmp(name, "CF_DIB") == 0 ? CF_DIB : RegisterClipboardFormatA(name); }
+/// The clipboard format Windows gives \p name, one identifier per name for every process, or its own for k_cf_dib.
+UINT format_id(const char *name) { return strcmp(name, k_cf_dib) == 0 ? CF_DIB : RegisterClipboardFormatA(name); }
 
 /// The PSD inside \p ole, Photoshop's OLE embedding, or nothing when it holds none.
 /**
@@ -280,7 +284,7 @@ optional<string> get_bytes(const clip::lock &, const char *native)
         bytes = bmp_of_dib(bytes);
     // Photoshop's is a compound file whose CONTENTS stream is the image; another application's embedded object
     // goes under the same name, and holds nothing this can read
-    else if (strcmp(native, "Native") == 0)
+    else if (strcmp(native, k_ole_native) == 0)
         return psd_of_ole(bytes);
     if (bytes.empty())
         throw runtime_error("the clipboard's bitmap is too short to hold one");
