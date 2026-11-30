@@ -34,6 +34,8 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
+
+#include <objbase.h> // the compound file Photoshop's OLE embedding is; see psd_of_ole()
 #endif
 
 #if defined(__linux__)
@@ -68,10 +70,17 @@ const Format k_formats[] = {
 // HDRView's own, and it holds the values exactly where the PQ PNG quantizes them. Photoshop takes either and
 // keeps the values above SDR white. A TIFF is read but never written, for the reason encodings() gives, and no
 // application registers a name for EXR, so its MIME type stands in, which HDRView's own copies read back. The
-// bitmap comes last, as a BMP file: many applications, and the Print Screen key, offer nothing else. "CF_DIB"
-// stands for Windows's own bitmap format, not a registered name; see format_id().
-const Format k_formats[] = {
-    {"image/x-exr", "image/x-exr"}, {"image/tiff", "TIFF"}, {"image/png", "PNG"}, {"image/bmp", "CF_DIB"}};
+// PSD follows, as the only thing Photoshop offers that keeps a 32-bit document's values: its DIB is 24 bpp
+// whatever the document, and it offers no file format at all. It carries no transparency either, Photoshop
+// leaving alpha out of the composite it embeds, so the formats after it still earn their place. "Native" is
+// that embedding, a compound file whose CONTENTS stream is the PSD; see psd_of_ole(). The bitmap comes last,
+// as a BMP file: many applications, and the Print Screen key, offer nothing else. "CF_DIB" stands for
+// Windows's own bitmap format, not a registered name; see format_id().
+const Format k_formats[] = {{"image/x-exr", "image/x-exr"},
+                            {"image/tiff", "TIFF"},
+                            {"image/vnd.adobe.photoshop", "Native"},
+                            {"image/png", "PNG"},
+                            {"image/bmp", "CF_DIB"}};
 #else
 const Format k_formats[] = {{"image/tiff", "image/tiff"},
                             {"image/png", "image/png"},
@@ -104,6 +113,57 @@ const Format *offered_format()
 #if defined(_WIN32)
 /// The clipboard format Windows gives \p name, one identifier per name for every process, or its bitmap for "CF_DIB".
 UINT format_id(const char *name) { return strcmp(name, "CF_DIB") == 0 ? CF_DIB : RegisterClipboardFormatA(name); }
+
+/// The PSD inside \p ole, Photoshop's OLE embedding, or nothing when it holds none.
+/**
+    What Photoshop offers under "Native" and "Embed Source" is a compound file, not an image, and its CONTENTS
+    stream is the PSD. That PSD is the only encoding Photoshop puts on the clipboard that keeps a 32-bit
+    document's values, every other one it offers being an 8-bit DIB. The reading is left to the storage layer,
+    since a compound file's streams are not contiguous.
+*/
+optional<string> psd_of_ole(const string &ole)
+{
+    HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, ole.size());
+    if (!mem)
+        return nullopt;
+    if (void *dst = GlobalLock(mem))
+    {
+        memcpy(dst, ole.data(), ole.size());
+        GlobalUnlock(mem);
+    }
+
+    ILockBytes *bytes = nullptr;
+    // TRUE hands the block over, so releasing the ILockBytes frees it
+    if (FAILED(CreateILockBytesOnHGlobal(mem, TRUE, &bytes)))
+    {
+        GlobalFree(mem);
+        return nullopt;
+    }
+
+    optional<string> psd;
+    IStorage        *storage = nullptr;
+    if (SUCCEEDED(StgOpenStorageOnILockBytes(bytes, nullptr, STGM_READ | STGM_SHARE_EXCLUSIVE, nullptr, 0, &storage)))
+    {
+        IStream *stream = nullptr;
+        if (SUCCEEDED(storage->OpenStream(L"CONTENTS", nullptr, STGM_READ | STGM_SHARE_EXCLUSIVE, 0, &stream)))
+        {
+            STATSTG stat{};
+            if (SUCCEEDED(stream->Stat(&stat, STATFLAG_NONAME)) && stat.cbSize.QuadPart > 26 &&
+                stat.cbSize.QuadPart < (1ull << 31))
+            {
+                string out(size_t(stat.cbSize.QuadPart), '\0');
+                ULONG  got = 0;
+                if (SUCCEEDED(stream->Read(out.data(), ULONG(out.size()), &got)) && got == out.size() &&
+                    out.compare(0, 4, "8BPS") == 0)
+                    psd = std::move(out);
+            }
+            stream->Release();
+        }
+        storage->Release();
+    }
+    bytes->Release();
+    return psd;
+}
 
 /// A BMP file's bitmap as the clipboard holds it: the bytes, and the format whose header they suit.
 struct Bitmap
@@ -218,6 +278,10 @@ optional<string> get_bytes(const clip::lock &, const char *native)
     GlobalUnlock(handle);
     if (format == CF_DIB || format == CF_DIBV5)
         bytes = bmp_of_dib(bytes);
+    // Photoshop's is a compound file whose CONTENTS stream is the image; another application's embedded object
+    // goes under the same name, and holds nothing this can read
+    else if (strcmp(native, "Native") == 0)
+        return psd_of_ole(bytes);
     if (bytes.empty())
         throw runtime_error("the clipboard's bitmap is too short to hold one");
     return bytes;
