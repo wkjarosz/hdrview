@@ -7,7 +7,7 @@
 #pragma once
 
 #include "app.h"
-#include "clipboard.h"
+#include "clipboard/clipboard.h"
 #include "edit/commands.h"
 #include "image.h"
 #include "imageio/image_loader.h"

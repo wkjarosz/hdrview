@@ -5,7 +5,7 @@
 //
 
 #include "app.h"
-#include "clipboard.h"
+#include "clipboard/clipboard.h"
 #include "edit/edit_ops.h"
 #include "edit/envmap.h"
 #include "edit/filters.h"

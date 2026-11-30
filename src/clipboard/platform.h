@@ -4,16 +4,16 @@
 // be found in the LICENSE.txt file.
 //
 
-/** \file clipboard_platform.h
+/** \file platform.h
     \author Wojciech Jarosz
 
-    Private header for the platform-specific implementations of the clipboard: clipboard_native.cpp and
-    clipboard_web.cpp.
+    Private header for the platform-specific implementations of the clipboard: native.cpp and
+    web.cpp.
 */
 
 #pragma once
 
-#include "clipboard.h"
+#include "clipboard/clipboard.h"
 
 #include <functional>
 #include <optional>

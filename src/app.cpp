@@ -1,5 +1,5 @@
 #include "app.h"
-#include "clipboard.h"
+#include "clipboard/clipboard.h"
 
 #include <algorithm>
 

@@ -4,8 +4,8 @@
 // be found in the LICENSE.txt file.
 //
 
-#include "clipboard.h"
-#include "clipboard_platform.h"
+#include "clipboard/clipboard.h"
+#include "clipboard/platform.h"
 
 #include <imgui.h>
 

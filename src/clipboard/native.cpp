@@ -4,20 +4,19 @@
 // be found in the LICENSE.txt file.
 //
 
-/** \file clipboard_native.cpp
+/** \file native.cpp
     \author Wojciech Jarosz
 
-    The system clipboard on macOS, Windows and Linux: see clipboard_platform.h.
+    The system clipboard on macOS, Windows and Linux: see platform.h.
 
     dacap/clip reaches it on macOS, Windows and X11, passing each encoded file under the name the platform gives that
     file type. macOS's pasteboard and X11's selection carry those bytes as they are, so clip's own set_data() and
     get_data() do; Windows is addressed through the platform directly, for the reason put_bytes() gives, with clip
-    opening the clipboard. On Wayland, where clip has no access,
-    clipboard_wayland.cpp owns a data source of HDRView's own, which carries every encoding at once and can say what
-    another application offered.
+    opening the clipboard. On Wayland, where clip has no access, wayland.cpp owns a data source of HDRView's own,
+    which carries every encoding at once and can say what another application offered.
 */
 
-#include "clipboard_platform.h"
+#include "clipboard/platform.h"
 
 #include <algorithm>
 #include <clip.h>
@@ -37,7 +36,7 @@
 #endif
 
 #if defined(__linux__)
-#include "clipboard_wayland.h"
+#include "clipboard/wayland.h"
 #include <GLFW/glfw3.h>
 #define GLFW_EXPOSE_NATIVE_WAYLAND
 #include <GLFW/glfw3native.h>

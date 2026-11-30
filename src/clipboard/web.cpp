@@ -4,17 +4,17 @@
 // be found in the LICENSE.txt file.
 //
 
-/** \file clipboard_web.cpp
+/** \file web.cpp
     \author Wojciech Jarosz
 
-    The browser's clipboard, for the web build: see clipboard_platform.h.
+    The browser's clipboard, for the web build: see platform.h.
 
     A page reads the clipboard two ways. After Ctrl/Cmd+V, the page's paste event delivers the image without asking
     the user; from a menu, the asynchronous navigator.clipboard.read() does, which may first ask permission. Either
     way the image arrives later, through hdrview_clipboard_delivered(), outside any frame.
 */
 
-#include "clipboard_platform.h"
+#include "clipboard/platform.h"
 
 #include <emscripten/emscripten.h>
 #include <imgui.h>

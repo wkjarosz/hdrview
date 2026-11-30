@@ -7,7 +7,7 @@
 */
 
 #include "app.h"
-#include "clipboard.h"
+#include "clipboard/clipboard.h"
 #include "colorspace.h"
 #include "edit/commands.h"
 #include "edit/edit_ops.h"

@@ -4,7 +4,7 @@
 // be found in the LICENSE.txt file.
 //
 
-/** \file clipboard_wayland.h
+/** \file wayland.h
     \author Wojciech Jarosz
 
     The Wayland clipboard, which HDRView drives through a wl_data_source of its own.
@@ -12,7 +12,7 @@
 
 #pragma once
 
-#include "clipboard.h"
+#include "clipboard/clipboard.h"
 
 #include <optional>
 #include <string>
