@@ -53,10 +53,10 @@ struct Format
     const char *mime;
     const char *native;
 };
-// A read takes them in this order: a TIFF can hold floats, a PNG is at most 16-bit but is the one every
-// application labels correctly, and an EXR comes last. An EXR holds floats too, but an application that renders
-// every format it offers from one 8-bit image -- Krita does -- puts linear 8-bit values in it, which quantize the
-// shadows far more coarsely than the same 8 bits through the PNG's sRGB curve.
+// A read takes them in this order, except on macOS (see formats_to_try()): a TIFF can hold floats, a PNG is at most
+// 16-bit but is the one every application labels correctly, and an EXR comes last. An EXR holds floats too, but an
+// application that renders every format it offers from one 8-bit image -- Krita does -- puts linear 8-bit values in
+// it, which quantize the shadows far more coarsely than the same 8 bits through the PNG's sRGB curve.
 // Qt's and gdk-pixbuf's readers both ask for "image/x-exr", the registered type; Krita offers an EXR under
 // "image/exr", its own spelling, which only a read has to recognize.
 #if defined(__APPLE__)
@@ -263,18 +263,19 @@ bool has_bytes(const clip::lock &lock, const char *native)
 
 /// k_formats in the order a read tries them.
 /**
-    On macOS, those the copying application put on the pasteboard come first. macOS converts any image to a TIFF on
-    request, and that conversion would otherwise win over the application's own PNG or EXR; it remains the way to
-    read an image offered only in a format HDRView does not ask for, such as a JPEG.
+    On macOS, those the copying application put on the pasteboard come first, in its order, which lists its richest
+    type first. macOS converts any image to a TIFF on request, and that conversion would otherwise win over the
+    application's own PNG or EXR; it remains the way to read an image offered only in a format HDRView does not ask
+    for, such as a JPEG.
 */
 vector<const Format *> formats_to_try()
 {
     vector<const Format *> order;
 #if defined(__APPLE__)
-    const auto declared = clipboard_platform::declared_pasteboard_types();
-    for (const auto &f : k_formats)
-        if (std::find(declared.begin(), declared.end(), f.native) != declared.end())
-            order.push_back(&f);
+    for (const auto &type : clipboard_platform::declared_pasteboard_types())
+        for (const auto &f : k_formats)
+            if (type == f.native && std::find(order.begin(), order.end(), &f) == order.end())
+                order.push_back(&f);
 #endif
     for (const auto &f : k_formats)
         if (std::find(order.begin(), order.end(), &f) == order.end())
