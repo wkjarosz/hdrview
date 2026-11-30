@@ -568,6 +568,8 @@ TEST_CASE("every setting of every writer round-trips each transfer function its 
 
             // read by its own format's loader, which no loader load_image() asks first mistook it for one of theirs
             CHECK(back->metadata.value("loader", std::string{}).rfind(variant.loader, 0) == 0);
+            // and described, as the image info panel shows it
+            CHECK(back->metadata.contains("pixel format"));
 
             // Compared in code values, where the setting's step is a step whatever the level, and in the primaries the
             // samples were quantized in: the image's own when the file kept and recorded them, sRGB's when it

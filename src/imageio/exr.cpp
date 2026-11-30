@@ -394,6 +394,28 @@ json exr_header_to_json(const Imf::Header &header)
     return j;
 }
 
+/// The pixel format of channels of \p types, counted by type, the most common first.
+/**
+    For example "4 channels x 16-bit float + 1 x 32-bit float". A count, not the total bits other formats report,
+    since an EXR holds any number of channels.
+*/
+string exr_pixel_format(const vector<Imf::PixelType> &types)
+{
+    const pair<Imf::PixelType, const char *> names[] = {
+        {Imf::HALF, "16-bit float"}, {Imf::FLOAT, "32-bit float"}, {Imf::UINT, "32-bit uint"}};
+    vector<pair<int, const char *>> counts;
+    for (const auto &[type, name] : names)
+        if (const int n = int(std::count(types.begin(), types.end(), type)))
+            counts.push_back({n, name});
+    std::stable_sort(counts.begin(), counts.end(), [](const auto &a, const auto &b) { return a.first > b.first; });
+
+    string format;
+    for (const auto &[n, name] : counts)
+        format += format.empty() ? fmt::format("{} channel{} x {}", n, n == 1 ? "" : "s", name)
+                                 : fmt::format(" + {} x {}", n, name);
+    return format;
+}
+
 } // namespace
 
 static EXRSaveOptions s_opts{};
@@ -500,8 +522,9 @@ vector<ImagePtr> load_exr_image(istream &is, string_view filename, const ImageLo
                                                img->display_window.min.x, img->display_window.min.y,
                                                img->display_window.max.x, img->display_window.max.y)};
 
-        Imf::FrameBuffer framebuffer;
-        bool             has_channels = false;
+        Imf::FrameBuffer       framebuffer;
+        bool                   has_channels = false;
+        vector<Imf::PixelType> types;
         for (auto c = channels.begin(); c != channels.end(); ++c)
         {
             auto name = channel_name(c);
@@ -521,6 +544,7 @@ vector<ImagePtr> load_exr_image(istream &is, string_view filename, const ImageLo
             img->channels.emplace_back(name, size);
             // EXR records a pixel type per channel, so one part can mix depths; only UINT is quantized
             img->channels.back().bits_per_sample = c.channel().type == Imf::UINT ? 32 : 0;
+            types.push_back(c.channel().type);
             framebuffer.insert(c.name(), Imf::Slice::Make(Imf::FLOAT, img->channels.back().data(), dataWindow, 0, 0,
                                                           c.channel().xSampling, c.channel().ySampling));
         }
@@ -531,6 +555,7 @@ vector<ImagePtr> load_exr_image(istream &is, string_view filename, const ImageLo
                           part.header().hasName() ? part.header().name() : "unnamed", opts.channel_selector);
             continue;
         }
+        img->metadata["pixel format"] = exr_pixel_format(types);
 
         for (const auto &c : img->channels)
             if (auto tail = Channel::tail(c.name); tail == "A" || tail == "a")
