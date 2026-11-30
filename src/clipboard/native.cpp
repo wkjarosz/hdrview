@@ -261,7 +261,28 @@ bool has_bytes(const clip::lock &lock, const char *native)
 }
 #endif
 
-/// What the clipboard holds: the first of k_formats it offers.
+/// k_formats in the order a read tries them.
+/**
+    On macOS, those the copying application put on the pasteboard come first. macOS converts any image to a TIFF on
+    request, and that conversion would otherwise win over the application's own PNG or EXR; it remains the way to
+    read an image offered only in a format HDRView does not ask for, such as a JPEG.
+*/
+vector<const Format *> formats_to_try()
+{
+    vector<const Format *> order;
+#if defined(__APPLE__)
+    const auto declared = clipboard_platform::declared_pasteboard_types();
+    for (const auto &f : k_formats)
+        if (std::find(declared.begin(), declared.end(), f.native) != declared.end())
+            order.push_back(&f);
+#endif
+    for (const auto &f : k_formats)
+        if (std::find(order.begin(), order.end(), &f) == order.end())
+            order.push_back(&f);
+    return order;
+}
+
+/// What the clipboard holds: the first of formats_to_try() it offers.
 ClipboardRead read_through_clip()
 {
     ClipboardRead read;
@@ -271,10 +292,10 @@ ClipboardRead read_through_clip()
         if (!lock.locked())
             return read;
 
-        for (const auto &f : k_formats)
-            if (auto bytes = get_bytes(lock, f.native))
+        for (const Format *f : formats_to_try())
+            if (auto bytes = get_bytes(lock, f->native))
             {
-                read.file = ClipboardFile{f.mime, std::move(*bytes)};
+                read.file = ClipboardFile{f->mime, std::move(*bytes)};
                 return read;
             }
     }

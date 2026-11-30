@@ -7,8 +7,8 @@
 /** \file platform.h
     \author Wojciech Jarosz
 
-    Private header for the platform-specific implementations of the clipboard: native.cpp and
-    web.cpp.
+    Private header for the platform-specific implementations of the clipboard: native.cpp, with cocoa.mm on macOS,
+    and web.cpp.
 */
 
 #pragma once
@@ -46,5 +46,10 @@ ClipboardEncodings encodings();
     native clipboard returns nothing, and clipboard.cpp compares the bytes.
 */
 std::optional<bool> own_copy(const ClipboardFile &file);
+
+#if defined(__APPLE__)
+/// The types the pasteboard's items hold, without those macOS would convert them to on request.
+std::vector<std::string> declared_pasteboard_types();
+#endif
 
 } // namespace clipboard_platform
