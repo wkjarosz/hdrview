@@ -786,6 +786,21 @@ void RegisterTests_Edit(ImGuiTestEngine *engine)
         IM_CHECK(wait_until(ctx, [app] { return app->num_images() == 3; }));
         IM_CHECK(app->current_image() && app->current_image()->channels[0](int2{0, 0}) == bright);
 
+        // but once another application copies something else, HDRView's copy is stale, and neither opens nor pastes:
+        // here nothing readable, then a file that fails to decode
+        system = {};
+        menu_click(ctx, "File/From clipboard");
+        ctx->Yield();
+        IM_CHECK_EQ(app->num_images(), 3);
+        IM_CHECK_EQ(app->action("From clipboard").enabled(), false);
+        IM_CHECK_EQ(app->action("Paste").enabled(), false);
+        menu_click(ctx, "Edit/Copy");
+        system = {{"image/png", "not a PNG"}};
+        menu_click(ctx, "Edit/Paste");
+        ctx->Yield();
+        IM_CHECK(app->clipboard() == nullptr);
+        IM_CHECK(app->current_image()->history.undo_name() != "Paste");
+
         // each image opened from the clipboard, of either kind, goes by a name of its own
         std::set<std::string> names;
         for (int i = 0; i < app->num_images(); ++i)

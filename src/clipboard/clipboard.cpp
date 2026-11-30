@@ -115,7 +115,7 @@ bool clipboard_holds_image()
     return !platform::can_ask() || s_holds_image;
 }
 
-void watch_clipboard()
+bool watch_clipboard()
 {
     static bool s_started = false;
     if (!std::exchange(s_started, true))
@@ -126,12 +126,13 @@ void watch_clipboard()
     if (ImGui::GetIO().AppFocusLost)
         s_away = true;
     if (!s_away || s_use_private || !platform::can_ask())
-        return;
+        return false;
 
     // Dear ImGui's GLFW backend has no focus query on Wayland or the web, where the focus events alone decide
     const auto &io = ImGui::GetPlatformIO();
     if (io.Platform_GetWindowFocus && !io.Platform_GetWindowFocus(ImGui::GetMainViewport()))
-        return;
+        return false;
     s_away        = false;
     s_holds_image = platform::holds_image();
+    return !s_holds_image;
 }

@@ -358,7 +358,11 @@ void read(function<void(ClipboardRead)> done)
         // the best of what the selection offers, which it names before any of it is asked for
         ClipboardRead read;
         if (const Format *f = offered_format())
-            read.file = clipboard_wayland::read(f->mime);
+        {
+            // offered but not received: a read that failed, not a clipboard without an image
+            read.file   = clipboard_wayland::read(f->mime);
+            read.failed = !read.file;
+        }
         return done(std::move(read));
     }
 #endif

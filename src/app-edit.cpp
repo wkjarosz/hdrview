@@ -267,23 +267,28 @@ string next_pasted_image_name()
     return fmt::format("Pasted image ({})", ++count);
 }
 
-/// Take another application's image that \p read found into the app's clipboard; HDRView's own is already there.
-void take_clipboard_file(HDRViewApp &app, const ClipboardRead &read)
+/// Take another application's image that \p read found into the app's clipboard, returning whether it then holds one.
+/**
+    HDRView's own copy is already there. A read that finds anything else means another application has copied since,
+    which leaves that copy stale, so a paste never falls back to it.
+*/
+bool take_clipboard_file(HDRViewApp &app, const ClipboardRead &read)
 {
-    const auto &file = read.file;
-    if (!file || is_own_clipboard_file(*file))
-    {
-        // HDRView has already logged why a failed read failed
-        if (!app.clipboard() && !read.failed)
-            spdlog::warn("The clipboard holds no image.");
-        return;
-    }
+    // HDRView has already logged why a failed read failed
+    if (read.failed || (read.file && is_own_clipboard_file(*read.file)))
+        return app.clipboard() != nullptr;
 
+    app.set_clipboard(nullptr);
+    if (!read.file)
+    {
+        spdlog::warn("The clipboard holds no image.");
+        return false;
+    }
     try
     {
         // decoded here and now, since the paste that asked for it runs next
-        SpanIStream in{file->bytes};
-        auto        images = load_image(in, clipboard_file_name("clipboard", *file), load_image_options());
+        SpanIStream in{read.file->bytes};
+        auto        images = load_image(in, clipboard_file_name("clipboard", *read.file), load_image_options());
         if (!images.empty())
             app.set_clipboard(images.front());
     }
@@ -291,6 +296,7 @@ void take_clipboard_file(HDRViewApp &app, const ClipboardRead &read)
     {
         spdlog::error("Could not read the image on the system clipboard: {}", e.what());
     }
+    return app.clipboard() != nullptr;
 }
 
 /// Open another application's image that \p read found, or else a copy of HDRView's own, beside the current image.
@@ -299,6 +305,12 @@ void open_clipboard_file(HDRViewApp &app, const ClipboardRead &read)
     const auto &file = read.file;
     if (file && !is_own_clipboard_file(*file))
         app.load_image(clipboard_file_name(next_pasted_image_name(), *file), file->bytes, true);
+    else if (!file && !read.failed)
+    {
+        // another application has copied something else since, which leaves HDRView's own copy stale
+        app.set_clipboard(nullptr);
+        spdlog::warn("The clipboard holds no image.");
+    }
     else if (auto clip = app.clipboard())
     {
         // a copy, since edits to the new image must not reach the clipboard; named without an extension, since no
@@ -365,8 +377,8 @@ void HDRViewApp::invoke_edit_command(EditCommand &cmd)
                             // with nothing to paste into, a paste opens what it would have pasted
                             if (!target_image())
                                 return open_clipboard_file(*this, read);
-                            take_clipboard_file(*this, read);
-                            run();
+                            if (take_clipboard_file(*this, read))
+                                run();
                         });
 }
 

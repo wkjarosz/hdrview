@@ -87,9 +87,10 @@ bool clipboard_holds_image();
 
 /// Notice the window regaining focus, and ask the system clipboard again then; call once per frame.
 /**
-    Another application can change the clipboard only while it, not HDRView, has the focus.
+    Another application can change the clipboard only while it, not HDRView, has the focus. Returns whether that
+    check found the clipboard holding no image, which leaves HDRView's own copy stale.
 */
-void watch_clipboard();
+bool watch_clipboard();
 
 /// Keep the clipboard in memory, apart from the system's, as the GUI tests do, returning its encodings to fill.
 /**
