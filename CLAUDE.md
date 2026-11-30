@@ -439,6 +439,20 @@ dialog offers, checking the pixels, the labels and the HDR metadata through HDRV
 through ImageIO, the decoder every macOS application uses; it holds each caveat naming macOS to what ImageIO does,
 both ways, while the browsers' are checked by hand.
 
+### System clipboard
+`src/clipboard/` holds it. HDRView's own clipboard is `HDRViewApp::m_clipboard`, an `Image` at full precision, and
+each Copy also puts that image on the system clipboard as encoded files (`ClipboardFile`), which
+`encode_for_clipboard()` in `app-edit.cpp` writes: which ones, an EXR, a half-float TIFF, a PQ or sRGB PNG and a BMP,
+depends on the platform, which `clipboard_encodings()` reports with the applications that take each. A paste reads
+the system clipboard first; HDRView recognizes its own files there by their bytes (`is_own_clipboard_file()`) and
+pastes `m_clipboard` instead, and drops `m_clipboard` once a read finds no image, since another application has
+copied since. The platform code only moves bytes, behind `platform.h`: `native.cpp` through dacap/clip on macOS and
+X11, with `cocoa.mm` listing the types an application put on the pasteboard (macOS converts any image to a TIFF on
+request), and through Win32 directly on Windows, where clip's `set_data()` prefixes a length; `wayland.cpp` with a
+`wl_data_source` of its own; `web.cpp` through the browser's async clipboard. The GUI tests swap in a clipboard in
+memory (`use_private_clipboard()`), so they never reach the platform code, which only a hand test or CI's build of
+each platform exercises. dacap/clip bans AI-co-authored contributions, so fixes to it stay in HDRView.
+
 ### Rendering backend abstraction (GL vs Metal)
 `renderpass.h`, `shader.h`, and `texture.h` declare platform-agnostic interfaces (adapted from NanoGUI),
 each with two mutually-exclusive implementations selected at CMake configure time:

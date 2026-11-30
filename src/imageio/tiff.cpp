@@ -1401,8 +1401,7 @@ void save_tiff_image(const Image &img, std::ostream &os, std::string_view filena
     {
     case TIFFCompression_None: compression = COMPRESSION_NONE; break;
     case TIFFCompression_LZW: compression = COMPRESSION_LZW; break;
-    // Deflate under the identifier Adobe recognizes, rather than the legacy one libtiff warns about, which
-    // matters most for the clipboard's TIFF, written for Photoshop
+    // Deflate under the identifier Adobe registered, rather than the legacy one libtiff warns of on every write
     case TIFFCompression_ZIP: compression = COMPRESSION_ADOBE_DEFLATE; break;
     case TIFFCompression_PackBits: compression = COMPRESSION_PACKBITS; break;
     }

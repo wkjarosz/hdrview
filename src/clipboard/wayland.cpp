@@ -7,8 +7,8 @@
 /** \file wayland.cpp
     \author Wojciech Jarosz
 
-    See wayland.h. Everything here runs on the main thread, from GLFW's own event dispatch, apart from
-    the threads that hand a copy's bytes to whoever asked for them.
+    See wayland.h. Everything here runs on the main thread, from GLFW's own event dispatch, apart from the threads
+    that hand a copy's bytes to whoever asked for them.
 */
 
 #include "clipboard/wayland.h"

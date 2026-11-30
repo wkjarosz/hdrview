@@ -33,12 +33,13 @@ bool set_clipboard_files(const std::vector<ClipboardFile> &files);
 
 /// The encodings a copy puts on the system clipboard, which differ by platform, besides the PNG every one carries.
 /**
-    Each application takes the one encoding it reads best: macOS's Photoshop the TIFF, Windows's the EXR, Linux's
-    Krita and GIMP the EXR, Preview and the browsers the PNG. The PNG carries the values above SDR white as PQ
-    wherever some application receives HDR through it alone, Preview on macOS and Chromium on Windows; on Linux every
-    reader of HDR takes the EXR, so there the PNG is an 8-bit sRGB rendition for the readers that ignore its cICP
-    chunk. Of the browsers, only Chromium's writes a PQ PNG as it is: Safari clips it to SDR, and Firefox re-encodes
-    it as darkly as it shows PQ. Copy as SDR serves the applications that misread PQ.
+    Each application takes the one encoding it reads best: Photoshop the TIFF on macOS and the PNG on Windows;
+    Preview, Affinity and the browsers the PNG; Krita, GIMP and another HDRView the EXR; and Windows's Paint and
+    paint.net the bitmap. The PNG carries the values above SDR white as PQ wherever some application receives HDR
+    through it alone, as on macOS and Windows; on Linux every reader of HDR takes the EXR, so there the PNG is an
+    8-bit sRGB rendition for the readers that ignore its cICP chunk. Of the browsers, only Chromium's writes a PQ PNG
+    as it is: Safari clips it to SDR, and Firefox re-encodes it as darkly as it shows PQ. Copy as SDR serves the
+    applications that misread PQ.
 */
 struct ClipboardEncodings
 {
