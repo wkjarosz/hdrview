@@ -277,6 +277,43 @@ TEST_CASE("A 32-bit PSD composite's fourth channel is transparency, and the whit
     CHECK(worst_alpha == 0.f);
 }
 
+TEST_CASE("Alpha is divided out of a 32-bit PSD before its transfer function is inverted")
+{
+    // Asked to read the alpha as premultiplied in the encoded space, the loader has to divide it out before
+    // inverting the transfer function and put it back after, since EOTF(a*C) is not a*EOTF(C). What makes
+    // that visible without computing the curve here is that one color under several alphas has to come back
+    // as one color: the samples below hold S*a once the white matte is out, for a single S.
+    const float alphas[] = {1.f, 0.5f, 0.25f};
+    const float S        = 0.5f;
+    const int   w = 3, h = 1;
+
+    // the file stores color matted over white, so hold (S*a - 1)*a + 1, which un-mattes to S*a
+    std::vector<float> matted;
+    for (float a : alphas) matted.push_back((S * a - 1.f) * a + 1.f);
+
+    std::vector<std::vector<float>> planes;
+    for (int c = 0; c < 3; ++c) planes.push_back(matted);
+    planes.push_back({alphas[0], alphas[1], alphas[2]});
+
+    ImageLoadOptions opts;
+    opts.override_transparency = true;
+    opts.transparency_override = TransparencyType_PremultipliedNonLinear;
+    opts.override_profile      = true;
+    opts.tf_override           = TransferFunction::sRGB;
+    opts.gamut_override        = ColorGamut_sRGB_BT709;
+
+    auto img = load_bytes(psd_composite(w, h, 32, PSDMetadata::RGB, planes, 0), "premultiplied.psd", opts);
+    REQUIRE(img != nullptr);
+    REQUIRE(img->channels.size() == 4);
+
+    // every pixel carried the same color, so dividing each back out by its own alpha must agree
+    const float first = img->channels[0](0) / alphas[0];
+    float       worst = 0.f;
+    for (int c = 0; c < 3; ++c)
+        for (int x = 0; x < w; ++x) worst = std::max(worst, std::abs(img->channels[c](x) / alphas[x] - first));
+    CHECK(worst < 1e-6f);
+}
+
 TEST_CASE("A run-length row's no-op code is skipped, not read as a run")
 {
     // PackBits gives -128 no meaning; Photoshop's encoder never emits one, but a decoder taking it for a

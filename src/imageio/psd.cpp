@@ -404,6 +404,10 @@ std::vector<ImagePtr> load_float_psd_image(std::istream &is, std::string_view fi
     const int3     shape{(int)width, (int)height, used};
     std::string    profile_desc = color_profile_name(ColorGamut_Unspecified, TransferFunction::Linear);
     Chromaticities chroma;
+
+    // inverting the transfer function does not commute with multiplication by alpha; see alpha.h
+    unpremultiply_before_transfer(interleaved.data(), shape, image->transparency);
+
     if (opts.override_profile)
     {
         spdlog::info("Forcing color profile to {} gamut with {} transfer.", color_gamut_name(opts.gamut_override),
@@ -420,6 +424,9 @@ std::vector<ImagePtr> load_float_psd_image(std::istream &is, std::string_view fi
         spdlog::info("Converting colors using the PSD's ICC profile.");
         image->chromaticities = chroma;
     }
+
+    repremultiply_after_transfer(interleaved.data(), shape, image->transparency);
+
     image->metadata["color profile"] = profile_desc;
 
     for (int c = 0; c < used; ++c)
