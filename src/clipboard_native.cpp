@@ -181,9 +181,10 @@ string bmp_of_dib(const string &dib)
 bool put_bytes(clip::lock &, const char *native, const string &bytes)
 {
     // a BMP goes on as the bitmap it holds, under whichever format that bitmap's header suits
-    const Bitmap  bitmap = format_id(native) == CF_DIB ? bitmap_of_bmp(bytes) : Bitmap{};
-    const UINT    format = format_id(native) == CF_DIB ? bitmap.format : format_id(native);
-    const string &stored = format_id(native) == CF_DIB ? bitmap.bytes : bytes;
+    const UINT    named  = format_id(native);
+    const Bitmap  bitmap = named == CF_DIB ? bitmap_of_bmp(bytes) : Bitmap{};
+    const UINT    format = named == CF_DIB ? bitmap.format : named;
+    const string &stored = named == CF_DIB ? bitmap.bytes : bytes;
     HANDLE        handle = GlobalAlloc(GMEM_MOVEABLE, stored.size());
     if (!format || !handle)
         return false;
