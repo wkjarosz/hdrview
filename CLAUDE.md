@@ -302,6 +302,20 @@ Use American English: **color** not colour, **behavior** not behaviour, **normal
 messages as much as to identifiers: the API bakes it in (`colorspace.h`, `color_conversion_matrix()`,
 `ColorGamut_`, `colormap.cpp`), so a comment spelling it the other way hides from a grep for `color`.
 
+### Code reviews
+A review covers the feature a change belongs to, not only its diff. Read every file that implements or tests that
+feature in full, and judge the code against what the feature now provides: one built over several iterations keeps
+the shape of its earlier steps, which no single diff shows. Beyond correctness, look for:
+- simplification the final shape allows: duplicated logic, helpers and parameters that no longer earn their place,
+  special cases that a general path now covers, and a more direct structure where one exists;
+- dead code: functions, options and branches nothing reaches any more, which compiler warnings often point at;
+- comments that no longer match the code, or give a reason that a later change made untrue, and the same rationale
+  written in more than one place, where one copy goes stale;
+- tests whose comments or coverage still describe an earlier shape.
+
+Report each finding with its file and line and a concrete proposed change, most consequential first, and say which
+ones predate the change under review. Apply nothing until asked.
+
 ## Architecture
 
 ### Application core: the `HDRViewApp` god-object
