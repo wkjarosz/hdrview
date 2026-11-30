@@ -559,11 +559,11 @@ void RegisterTests_Edit(ImGuiTestEngine *engine)
         reset_images(ctx, img);
     };
 
-    // Copy puts the image's own values on the system clipboard, as a half-float TIFF and a PQ PNG, and Copy as SDR
-    // what the view shows, in eight bits; Paste and File > From clipboard bring in other applications' images: pasted
-    // into the image, or opened as a new one, which Paste also does when no image is open. HDRView's own copy pastes
-    // and opens at full precision. The tests keep the clipboard in memory, so writing to it directly stands in for
-    // another application.
+    // Copy puts the image's own values on the system clipboard, as an EXR, a half-float TIFF and a PQ PNG, and Copy as
+    // SDR what the view shows, in eight bits; Paste and File > From clipboard bring in other applications' images:
+    // pasted into the image, or opened as a new one, which Paste also does when no image is open. HDRView's own copy
+    // pastes and opens at full precision. The tests keep the clipboard in memory, so writing to it directly stands in
+    // for another application.
     t           = IM_REGISTER_TEST(engine, "edit", "the system clipboard carries copies out and other images in");
     t->TestFunc = [](ImGuiTestContext *ctx)
     {

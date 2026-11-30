@@ -224,8 +224,13 @@ void read(function<void(ClipboardRead)> done)
 bool can_ask() { return false; }
 bool holds_image() { return true; }
 
-bool carries(const string &type) { return type == "image/png"; }
-bool png_carries_hdr() { return hdrview_clipboard_png_carries_hdr(); }
+ClipboardEncodings encodings()
+{
+    // the PNG alone, the one encoding a page may write
+    ClipboardEncodings carried;
+    carried.png_pq = hdrview_clipboard_png_carries_hdr();
+    return carried;
+}
 
 optional<bool> own_copy(const ClipboardFile &) { return s_own_since_focus; }
 

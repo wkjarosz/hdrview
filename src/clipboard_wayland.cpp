@@ -24,6 +24,7 @@
 #include <csignal>
 #include <cstring>
 #include <fcntl.h>
+#include <poll.h>
 #include <thread>
 #include <unistd.h>
 #include <utility>
@@ -32,6 +33,9 @@ using namespace std;
 
 namespace
 {
+
+/// How long a paste waits for the application holding the clipboard to send more, before giving up on it.
+constexpr int k_read_timeout_ms = 3000;
 
 struct State
 {
@@ -338,12 +342,21 @@ optional<ClipboardFile> read(const string &type)
     close(fds[1]);
 
     // Blocking on the paste that asked for it, as every other platform's read does. Only a type the selection
-    // named is asked for, so the source has bytes to send and closes the pipe once it has.
+    // named is asked for, so the source has bytes to send and closes the pipe once it has; one that stalls for
+    // longer than k_read_timeout_ms is given up on, so it cannot hang HDRView.
     string bytes;
     char   buffer[64 * 1024];
     for (;;)
     {
-        const ssize_t n = ::read(fds[0], buffer, sizeof buffer);
+        pollfd    ready{fds[0], POLLIN, 0};
+        const int polled = poll(&ready, 1, k_read_timeout_ms);
+        if (polled == 0)
+        {
+            spdlog::error("Wayland: the application holding the clipboard stopped sending it");
+            bytes.clear();
+            break;
+        }
+        const ssize_t n = polled < 0 ? -1 : ::read(fds[0], buffer, sizeof buffer);
         if (n == 0)
             break;
         if (n > 0)

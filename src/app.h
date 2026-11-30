@@ -118,9 +118,10 @@ public:
     void open_clipboard_image();
     /// Whether open_clipboard_image() has an image to open: the system clipboard's, or HDRView's own last copy.
     bool can_open_clipboard_image() const;
-    /// Put an 8-bit sRGB PNG of the view over the selection on the system clipboard, for applications that read SDR.
+    /// Put an 8-bit sRGB rendition of the view over the selection on the system clipboard, for SDR applications.
     /**
-        HDRView's own clipboard takes the same rendition, so a paste in HDRView gives what other applications get.
+        A PNG, and on Windows its bitmap too. HDRView's own clipboard takes the same rendition, so a paste in HDRView
+        gives what other applications get.
     */
     void copy_rendition_to_clipboard();
 

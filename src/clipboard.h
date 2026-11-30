@@ -31,29 +31,26 @@ struct ClipboardFile
 */
 bool set_clipboard_files(const std::vector<ClipboardFile> &files);
 
-/// The encoding a copy's 8-bit rendition takes to reach a clipboard's own bitmap, where it has one.
+/// The encodings a copy puts on the system clipboard, which differ by platform, besides the PNG every one carries.
 /**
-    A QOI, which encodes and decodes losslessly and quickly. Windows asks for it and turns it into the DIB that
-    applications reading no file format at all take; no other platform has such a bitmap to fill.
+    Each application takes the one encoding it reads best: macOS's Photoshop the TIFF, Windows's the EXR, Linux's
+    Krita and GIMP the EXR, Preview and the browsers the PNG. The PNG carries the values above SDR white as PQ
+    wherever some application receives HDR through it alone, Preview on macOS and Chromium on Windows; on Linux every
+    reader of HDR takes the EXR, so there the PNG is an 8-bit sRGB rendition for the readers that ignore its cICP
+    chunk. Of the browsers, only Chromium's writes a PQ PNG as it is: Safari clips it to SDR, and Firefox re-encodes
+    it as darkly as it shows PQ. Copy as SDR serves the applications that misread PQ.
 */
-inline constexpr const char *k_clipboard_bitmap_type = "image/qoi";
+struct ClipboardEncodings
+{
+    bool exr    = false; ///< The image's own values, in an OpenEXR file
+    bool tiff   = false; ///< The image's own values, in a half-float TIFF
+    bool png_pq = false; ///< Whether the PNG is PQ, rather than an 8-bit sRGB rendition clipped at SDR white
+    /// An 8-bit sRGB BMP, which Windows carries as its own bitmap, for the applications that read no file format.
+    bool bitmap = false;
+};
 
-/// Whether a copy can put a file of MIME type \p type on the system clipboard.
-/**
-    The browsers take one file per copy, the PNG. Windows asks for k_clipboard_bitmap_type besides, which it carries
-    as its bitmap rather than as a file.
-*/
-bool clipboard_carries(const std::string &type);
-
-/// Whether a copy's PNG carries the values above SDR white, as PQ, rather than an sRGB rendition of them.
-/**
-    A copy keeps those values wherever any application can receive them, Copy as SDR being the one for those that
-    cannot, so the PNG carries PQ unless another encoding already delivers HDR to someone. On Linux Krita and GIMP
-    read the EXR, so there the PNG is an sRGB rendition for the readers that ignore its cICP chunk; on macOS and
-    Windows it carries PQ. Of the browsers, only Chromium's writes a PQ PNG as it is: Safari clips it to SDR, and
-    Firefox re-encodes it as darkly as it shows PQ, so another application pastes the darkened image.
-*/
-bool clipboard_png_carries_hdr();
+/// The encodings a copy puts on the system clipboard here.
+ClipboardEncodings clipboard_encodings();
 
 /// What a read of the system clipboard found.
 struct ClipboardRead
@@ -72,8 +69,8 @@ void read_clipboard_image(std::function<void(ClipboardRead)> done);
 
 /// Whether \p file is one of the encodings set_clipboard_files() last put on the system clipboard.
 /**
-    Recognized by its bytes, not by the format it came back as, since Wayland's GLFW fork hands HDRView's own copy
-    back whatever format is asked for. Browsers re-encode the images a page writes, so on the web this asks instead
+    Recognized by its bytes, not by the format a read reports, so an application offering the same encoding under
+    another name is recognized too. Browsers re-encode the images a page writes, so on the web this asks instead
     whether this page copied last and has kept the focus since: another application can copy only while it has the
     focus.
 */
@@ -84,8 +81,7 @@ bool is_own_clipboard_file(const ClipboardFile &file);
     Asking the system is not: on X11 it waits on whichever application copied last, and on Windows it opens the
     clipboard, which keeps every other application out of it meanwhile. So the answer is kept, refreshed by
     watch_clipboard() as the window regains focus, by each copy, and by each read. On the web, where a page cannot
-    ask without reading, the answer
-    is always yes.
+    ask without reading, the answer is always yes.
 */
 bool clipboard_holds_image();
 

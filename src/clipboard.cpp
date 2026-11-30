@@ -97,15 +97,15 @@ bool is_own_clipboard_file(const ClipboardFile &file)
     return false;
 }
 
-bool clipboard_carries(const string &type)
+ClipboardEncodings clipboard_encodings()
 {
-    // the private clipboard stands in for one carrying every file encoding, which a platform's bitmap is not
-    if (s_use_private)
-        return type != k_clipboard_bitmap_type;
-    return platform::carries(type);
+    // the private clipboard stands in for one carrying every file that keeps the values, which a bitmap does not
+    if (!s_use_private)
+        return platform::encodings();
+    ClipboardEncodings every;
+    every.exr = every.tiff = every.png_pq = true;
+    return every;
 }
-
-bool clipboard_png_carries_hdr() { return s_use_private || platform::png_carries_hdr(); }
 
 bool clipboard_holds_image()
 {
@@ -128,7 +128,7 @@ void watch_clipboard()
     if (!s_away || s_use_private || !platform::can_ask())
         return;
 
-    // Dear ImGui's GLFW backend leaves its focus query out on Wayland and the web, which cannot be asked anyway
+    // Dear ImGui's GLFW backend has no focus query on Wayland or the web, where the focus events alone decide
     const auto &io = ImGui::GetPlatformIO();
     if (io.Platform_GetWindowFocus && !io.Platform_GetWindowFocus(ImGui::GetMainViewport()))
         return;
