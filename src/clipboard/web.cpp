@@ -196,7 +196,19 @@ const ClipboardFile *single_file(const std::vector<ClipboardFile> &files)
 namespace clipboard_platform
 {
 
-void start() { hdrview_clipboard_listen(); }
+void start()
+{
+    hdrview_clipboard_listen();
+
+    // A text copy, which HDRView makes through Dear ImGui, replaces the page's image as what it copied last.
+    static auto set_text                               = ImGui::GetPlatformIO().Platform_SetClipboardTextFn;
+    ImGui::GetPlatformIO().Platform_SetClipboardTextFn = [](ImGuiContext *ctx, const char *text)
+    {
+        s_own_since_focus = false;
+        if (set_text)
+            set_text(ctx, text);
+    };
+}
 
 bool write(const vector<ClipboardFile> &files)
 {
