@@ -1401,15 +1401,17 @@ void save_tiff_image(const Image &img, std::ostream &os, std::string_view filena
     {
     case TIFFCompression_None: compression = COMPRESSION_NONE; break;
     case TIFFCompression_LZW: compression = COMPRESSION_LZW; break;
-    case TIFFCompression_ZIP: compression = COMPRESSION_DEFLATE; break;
+    // Deflate under the identifier Adobe recognizes, rather than the legacy one libtiff warns about, which
+    // matters most for the clipboard's TIFF, written for Photoshop
+    case TIFFCompression_ZIP: compression = COMPRESSION_ADOBE_DEFLATE; break;
     case TIFFCompression_PackBits: compression = COMPRESSION_PACKBITS; break;
     }
     TIFFSetField(tif, TIFFTAG_COMPRESSION, compression);
-    if (compression == COMPRESSION_DEFLATE)
+    if (compression == COMPRESSION_ADOBE_DEFLATE)
         TIFFSetField(tif, TIFFTAG_ZIPQUALITY, opts->zip_level);
     // Differencing float samples first takes about a third off a photograph's LZW and a quarter off its ZIP; libtiff
     // applies the floating-point predictor to float samples only, and those two compressions alone take one
-    if (is_float && (compression == COMPRESSION_LZW || compression == COMPRESSION_DEFLATE))
+    if (is_float && (compression == COMPRESSION_LZW || compression == COMPRESSION_ADOBE_DEFLATE))
         TIFFSetField(tif, TIFFTAG_PREDICTOR, PREDICTOR_FLOATINGPOINT);
 
     // Set data type and write pixels
