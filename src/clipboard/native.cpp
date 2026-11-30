@@ -288,6 +288,11 @@ optional<string> get_bytes(const clip::lock &, const char *native)
 }
 
 /// Whether the clipboard, open, holds the format Windows gives \p native.
+/**
+    The name is all this asks after, so it can say yes where a read finds nothing: any application's OLE object
+    answers to "Native", and only get_bytes() discovers that one is not Photoshop's. Reading the blob to be sure
+    would cost megabytes every time the window regains focus, which is the only thing that asks.
+*/
 bool has_bytes(const clip::lock &, const char *native)
 {
     const UINT format = format_id(native);

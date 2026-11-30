@@ -140,15 +140,15 @@ std::string pack_bits(const uint8_t *src, size_t count)
     return out;
 }
 
-/// A PSD holding nothing but a header and a composite of \p planes, one plane a channel, row-major.
-std::string psd_composite(int width, int height, uint16_t depth, uint16_t mode,
-                          const std::vector<std::vector<float>> &planes, uint16_t compression)
+/// A PSD's header and empty sections, up to and including the composite's compression word.
+std::string psd_prologue(int width, int height, uint16_t depth, uint16_t mode, uint16_t channels,
+                         uint16_t compression)
 {
     std::string o;
     o += "8BPS";
     put<uint16_t>(o, 1, Endian::Big);
     o.append(6, '\0');
-    put<uint16_t>(o, (uint16_t)planes.size(), Endian::Big);
+    put<uint16_t>(o, channels, Endian::Big);
     put<uint32_t>(o, (uint32_t)height, Endian::Big);
     put<uint32_t>(o, (uint32_t)width, Endian::Big);
     put<uint16_t>(o, depth, Endian::Big);
@@ -157,6 +157,14 @@ std::string psd_composite(int width, int height, uint16_t depth, uint16_t mode,
     put<uint32_t>(o, 0, Endian::Big); // no image resources
     put<uint32_t>(o, 0, Endian::Big); // no layers
     put<uint16_t>(o, compression, Endian::Big);
+    return o;
+}
+
+/// A PSD holding nothing but a header and a composite of \p planes, one plane a channel, row-major.
+std::string psd_composite(int width, int height, uint16_t depth, uint16_t mode,
+                          const std::vector<std::vector<float>> &planes, uint16_t compression)
+{
+    std::string o = psd_prologue(width, height, depth, mode, (uint16_t)planes.size(), compression);
 
     // the samples, big-endian, a whole channel at a time
     std::string raw;
@@ -188,10 +196,10 @@ std::string psd_composite(int width, int height, uint16_t depth, uint16_t mode,
 
 /// Values spread over positive, negative, zero and well above SDR white, as a 32-bit document's are.
 /**
-    \p alpha fills the last plane when there is one past the color channels, which the caller sets to 1 to
-    keep the color samples the file holds out of the premultiplication a straight alpha asks for.
+    A plane past the color channels is filled with 1, which leaves the color samples alone: an opaque pixel
+    has no white matte mixed into it, and premultiplying it by its alpha is the identity.
 */
-std::vector<std::vector<float>> composite_planes(int width, int height, int channels, float alpha = 1.f)
+std::vector<std::vector<float>> composite_planes(int width, int height, int channels)
 {
     std::vector<std::vector<float>> planes;
     for (int c = 0; c < channels; ++c)
@@ -200,7 +208,7 @@ std::vector<std::vector<float>> composite_planes(int width, int height, int chan
 
         std::vector<float> plane;
         for (int i = 0; i < width * height; ++i)
-            plane.push_back(is_alpha ? alpha
+            plane.push_back(is_alpha ? 1.f
                             : i % 4 == 3
                                 ? float(c) // repeated bytes, so run-length coding has runs to make
                                 : (float(i) - 3.f) * 0.75f * float(c + 1));
@@ -235,24 +243,7 @@ TEST_CASE("A 32-bit PSD composite decodes, however it is stored")
     }
 }
 
-TEST_CASE("A 32-bit PSD composite's fourth channel is its transparency")
-{
-    const int  w = 7, h = 5;
-    const auto planes = composite_planes(w, h, 4, 0.25f);
-    auto       img    = load_bytes(psd_composite(w, h, 32, PSDMetadata::RGB, planes, 1), "transparent.psd");
-    REQUIRE(img != nullptr);
-    REQUIRE(img->channels.size() == 4);
-
-    // alpha itself is never scaled by alpha, however the file's color samples are associated with it
-    float worst = 0.f;
-    for (int i = 0; i < w * h; ++i) worst = std::max(worst, std::abs(img->channels[3](i) - 0.25f));
-    CHECK(worst == 0.f);
-
-    // and it is read as transparency rather than left as a fourth color
-    CHECK(img->transparency != TransparencyType_None);
-}
-
-TEST_CASE("The white matte over a 32-bit PSD composite is taken back out")
+TEST_CASE("A 32-bit PSD composite's fourth channel is transparency, and the white matte comes back out")
 {
     // Photoshop stores a composite's color mixed with white in proportion to what the transparency leaves
     // uncovered, so a pixel of color L under alpha a is written as L*a + 1*(1 - a). These rows are what
@@ -271,11 +262,49 @@ TEST_CASE("The white matte over a 32-bit PSD composite is taken back out")
     REQUIRE(img != nullptr);
     REQUIRE(img->channels.size() == 4);
 
+    // the fourth channel is read as transparency rather than left as a fourth color
+    CHECK(img->transparency != TransparencyType_None);
+
     // HDRView premultiplies a straight alpha as it loads, so what lands is L*a, the 4.0 the layer held
-    float worst = 0.f;
-    for (int c = 0; c < 3; ++c)
-        for (int x = 0; x < w; ++x) worst = std::max(worst, std::abs(img->channels[c](x) - straight));
-    CHECK(worst < 2e-6f);
+    float worst_color = 0.f, worst_alpha = 0.f;
+    for (int x = 0; x < w; ++x)
+    {
+        for (int c = 0; c < 3; ++c) worst_color = std::max(worst_color, std::abs(img->channels[c](x) - straight));
+        // alpha is never scaled by itself, whatever is done to the color beside it
+        worst_alpha = std::max(worst_alpha, std::abs(img->channels[3](x) - alphas[x]));
+    }
+    CHECK(worst_color < 2e-6f);
+    CHECK(worst_alpha == 0.f);
+}
+
+TEST_CASE("A run-length row's no-op code is skipped, not read as a run")
+{
+    // PackBits gives -128 no meaning; Photoshop's encoder never emits one, but a decoder taking it for a
+    // repeat would consume a byte that is not there and misalign everything after it in the row.
+    const float values[] = {1.f, 2.f, 3.f, 4.f};
+
+    std::string row;
+    for (float v : values)
+    {
+        uint32_t bits;
+        memcpy(&bits, &v, 4);
+        put<uint32_t>(row, bits, Endian::Big);
+    }
+
+    std::string packed;
+    packed += char(-128);                   // the no-op, which carries nothing after it
+    packed += char(int8_t(row.size() - 1)); // then the row, byte for byte
+    packed += row;
+
+    // one grayscale row, so the composite is this one packed row behind a two-byte length table
+    auto bytes = psd_prologue(4, 1, 32, PSDMetadata::Grayscale, 1, 1);
+    put<uint16_t>(bytes, (uint16_t)packed.size(), Endian::Big);
+    bytes += packed;
+
+    auto img = load_bytes(bytes, "noop.psd");
+    REQUIRE(img != nullptr);
+    REQUIRE(img->channels.size() == 1);
+    for (int x = 0; x < 4; ++x) CHECK(img->channels[0](x) == values[x]);
 }
 
 TEST_CASE("A 32-bit grayscale PSD composite decodes to one channel")
@@ -338,5 +367,22 @@ TEST_CASE("A damaged 32-bit PSD composite is refused, not read past")
     SUBCASE("a color mode the composite is never in")
     {
         CHECK_THROWS(decode(psd_composite(w, h, 32, PSDMetadata::CMYK, planes, 0)));
+    }
+
+    SUBCASE("more channels than the bytes behind them could ever fill")
+    {
+        // 56 channels of 4096 by 4096 is close to 4 GB, and the buffer is sized from the header's count
+        // before any of it is read, so the refusal has to come before the allocation. Which complaint it is
+        // says whether it did, the way blames_dimensions() reads one in tests/test_loader_limits.cpp.
+        std::string why;
+        try
+        {
+            decode(psd_prologue(4096, 4096, 32, PSDMetadata::RGB, 56, 0));
+        }
+        catch (const std::exception &e)
+        {
+            why = e.what();
+        }
+        CHECK(why.find("bytes left can hold") != std::string::npos);
     }
 }

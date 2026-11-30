@@ -5,6 +5,7 @@
 #include "icc.h"
 #include "image.h"
 #include "imageio/alpha.h"
+#include "imageio/exif.h"
 #include "imageio/streams.h"
 #include "timer.h"
 
@@ -286,6 +287,14 @@ std::vector<ImagePtr> load_float_psd_image(std::istream &is, std::string_view fi
     const size_t plane  = pixels * 4;
     const int    used   = std::min<int>(channels, mode == PSDMetadata::Grayscale ? 2 : 4);
 
+    // A composite cannot exceed the bytes behind it: a raw one is stored whole, and a run-length one expands by
+    // at most 64 times, two bytes being the least that can repeat into 128. Checked before the buffer exists, so
+    // a header claiming channels nothing backs costs no memory.
+    const size_t backing = n - o;
+    if (size_t(channels) * plane > (compression == 0 ? backing : backing * 64))
+        throw std::invalid_argument(
+            fmt::format("PSD: a {}-channel composite is more than the {} bytes left can hold", channels, backing));
+
     std::vector<uint8_t> planar(size_t(channels) * plane);
     if (compression == 0)
     {
@@ -325,7 +334,7 @@ std::vector<ImagePtr> load_float_psd_image(std::istream &is, std::string_view fi
     image->set_transparency(has_alpha ? TransparencyType_Straight : TransparencyType_None,
                             transparency_override_of(opts));
 
-    // 32-bit samples are big-endian floats, one whole channel after another, ordered R, G, B
+    // 32-bit samples are big-endian floats, one whole channel after another, the color channels and then alpha
     std::vector<float> interleaved(pixels * size_t(used));
     for (int c = 0; c < used; ++c)
     {
@@ -342,7 +351,9 @@ std::vector<ImagePtr> load_float_psd_image(std::istream &is, std::string_view fi
         for (size_t i = 0; i < pixels; ++i)
         {
             const float a = interleaved[i * used + alpha];
-            if (a <= 0.f || a >= 1.f) // nothing was mixed in, and at zero the color it covered is unknowable
+            // at zero the color the matte covered is unknowable, at one nothing was mixed in, and a sample
+            // that is neither -- a NaN among them -- has no matte to take out either
+            if (!(a > 0.f && a < 1.f))
                 continue;
             for (int c = 0; c < alpha; ++c)
                 interleaved[i * used + c] = (interleaved[i * used + c] - 1.f) / a + 1.f;
@@ -355,10 +366,35 @@ std::vector<ImagePtr> load_float_psd_image(std::istream &is, std::string_view fi
     {
         SpanIStream resources{std::string_view{reinterpret_cast<const char *>(p), n}};
         meta.read(resources);
-        image->icc_data                         = meta.icc_profile;
-        image->xmp_data                         = meta.xmp;
-        image->metadata["header"]["Color mode"] = {
+        image->icc_data = meta.icc_profile;
+        image->xmp_data = meta.xmp;
+
+        if (!meta.exif.empty())
+        {
+            try
+            {
+                image->exif             = Exif{meta.exif};
+                image->metadata["exif"] = image->exif.to_json();
+            }
+            catch (const std::exception &e)
+            {
+                spdlog::warn("Exception while parsing a PSD's EXIF: {}", e.what());
+                image->exif.reset();
+            }
+        }
+
+        auto &header         = image->metadata["header"];
+        header["Color mode"] = {
             {"value", meta.color_mode}, {"string", PSDMetadata::color_mode_name(meta.color_mode)}, {"type", "enum"}};
+        if (meta.is_copyright != uint8_t(-1))
+            header["Copyright flag"] = {
+                {"value", (bool)meta.is_copyright}, {"string", meta.is_copyright ? "yes" : "no"}, {"type", "boolean"}};
+        if (meta.is_icc_untagged != uint8_t(-1))
+            header["ICC Untagged flag"] = {{"value", (bool)meta.is_icc_untagged},
+                                           {"string", meta.is_icc_untagged ? "yes" : "no"},
+                                           {"type", "boolean"}};
+        if (!meta.url.empty())
+            header["URL"] = {{"value", meta.url}, {"string", meta.url}, {"type", "string"}};
     }
     catch (const std::exception &e)
     {
