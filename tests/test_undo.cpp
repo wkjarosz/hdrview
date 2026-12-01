@@ -148,7 +148,7 @@ TEST_CASE("A rectangle entry swaps exactly the samples it covers, clipped to the
     {
         CAPTURE(c.what);
         auto            img = make_test_image();
-        ChannelRectUndo entry{*img, saved, c.bounds, "Test"};
+        ChannelRectsUndo entry{*img, saved, c.bounds, "Test"};
 
         // overwrite more than the entry covers, every sample of every channel, so undoing has to leave the
         // excess alone

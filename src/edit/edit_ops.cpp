@@ -159,7 +159,7 @@ bool modify_pixels(const EditContext &ctx, const string &name, const function<fl
             }
         },
         [&channels, &bounds](const Image &image, const string &n) -> UndoPtr
-        { return std::make_unique<ChannelRectUndo>(image, channels, bounds, n); });
+        { return std::make_unique<ChannelRectsUndo>(image, channels, bounds, n); });
 }
 
 namespace
@@ -217,7 +217,7 @@ bool modify_groups(const EditContext &ctx, const string &name, const std::vector
             // the pixels and what they mean changed together, so they are taken back together
             if (retag)
                 return std::make_unique<ColorMetadataUndo>(image, channels, bounds, n);
-            return std::make_unique<ChannelRectUndo>(image, channels, bounds, n);
+            return std::make_unique<ChannelRectsUndo>(image, channels, bounds, n);
         });
 }
 

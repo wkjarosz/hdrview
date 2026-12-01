@@ -882,7 +882,7 @@ void HDRViewApp::drain_running_filter()
                 image.channels[size_t(channels[i])].upload_tile(Box2i{offset, offset + extent}, results[i].data());
         },
         [&channels, &bounds](const Image &image, const string &n) -> UndoPtr
-        { return std::make_unique<ChannelRectUndo>(image, channels, bounds, n); });
+        { return std::make_unique<ChannelRectsUndo>(image, channels, bounds, n); });
 
     start_next_filter();
 }

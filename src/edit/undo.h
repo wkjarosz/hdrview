@@ -61,14 +61,20 @@ private:
     std::function<void(Image &)> m_undo, m_redo;
 };
 
-/// A rectangle of some channels, saved before an edit overwrote it.
+/// Rectangles of some channels, saved before an edit overwrote them.
 /**
-    Construct from the pre-edit image; undo and redo both swap the stored pixels with the image's, so only
-    that rectangle reaches the GPU.
+    One rectangle for an edit command, or the tiles a paint stroke reached. Undo and redo both swap the stored
+    pixels with the image's, so only those rectangles reach the GPU.
 */
-class ChannelRectUndo : public UndoEntry
+class ChannelRectsUndo : public UndoEntry
 {
 public:
+    struct Rect
+    {
+        Box2i                 box;    ///< In channel-local coordinates
+        std::vector<Array2Df> pixels; ///< One per channel, sized to box
+    };
+
     /**
         Snapshot \p bounds of the given channels of \p img.
 
@@ -77,7 +83,17 @@ public:
         \param bounds   Rectangle in image (not channel-local) coordinates; clipped to the data window
         \param name     Shown beside "Undo"/"Redo"
     */
-    ChannelRectUndo(const Image &img, std::vector<int> channels, const Box2i &bounds, std::string name);
+    ChannelRectsUndo(const Image &img, std::vector<int> channels, const Box2i &bounds, std::string name);
+
+    /**
+        \param channels Indices into Image::channels
+        \param rects    The pixels to put back, which the image no longer holds
+        \param name     Shown beside "Undo"/"Redo"
+    */
+    ChannelRectsUndo(std::vector<int> channels, std::vector<Rect> rects, std::string name) :
+        m_name(std::move(name)), m_channels(std::move(channels)), m_rects(std::move(rects))
+    {
+    }
 
     void        undo(Image &img) override { swap(img); }
     void        redo(Image &img) override { swap(img); }
@@ -88,46 +104,9 @@ private:
     /// Exchange the stored pixels with the image's, leaving this entry holding what it just replaced.
     void swap(Image &img);
 
-    std::string           m_name;
-    Box2i                 m_bounds; ///< In image coordinates
-    std::vector<int>      m_channels;
-    std::vector<Array2Df> m_pixels; ///< One per entry of m_channels, sized to m_bounds
-};
-
-/// The tiles of some channels a paint stroke reached, saved before it painted them.
-/**
-    Undo and redo both swap the stored pixels with the image's, as ChannelRectUndo does for one rectangle.
-*/
-class TilesUndo : public UndoEntry
-{
-public:
-    struct Tile
-    {
-        Box2i                 box;    ///< In channel-local coordinates
-        std::vector<Array2Df> pixels; ///< One per channel, sized to box
-    };
-
-    /**
-        \param channels Indices into Image::channels
-        \param tiles    The pixels to put back, which the image no longer holds
-        \param name     Shown beside "Undo"/"Redo"
-    */
-    TilesUndo(std::vector<int> channels, std::vector<Tile> tiles, std::string name) :
-        m_name(std::move(name)), m_channels(std::move(channels)), m_tiles(std::move(tiles))
-    {
-    }
-
-    void        undo(Image &img) override { swap(img); }
-    void        redo(Image &img) override { swap(img); }
-    std::string name() const override { return m_name; }
-    size_t      memory_usage() const override;
-
-private:
-    void swap(Image &img);
-
     std::string       m_name;
     std::vector<int>  m_channels;
-    std::vector<Tile> m_tiles;
+    std::vector<Rect> m_rects;
 };
 
 /// An image's whole channel list and windows, for cropping, resizing, and anything that adds or removes one.
@@ -178,7 +157,7 @@ struct ColorMetadata
 class ColorMetadataUndo : public UndoEntry
 {
 public:
-    /// As ChannelRectUndo, and \p img's color metadata alongside.
+    /// As ChannelRectsUndo, and \p img's color metadata alongside.
     ColorMetadataUndo(const Image &img, std::vector<int> channels, const Box2i &bounds, std::string name);
 
     void        undo(Image &img) override { swap(img); }
@@ -189,7 +168,7 @@ public:
 private:
     void swap(Image &img);
 
-    ChannelRectUndo m_pixels;
+    ChannelRectsUndo m_pixels;
     ColorMetadata   m_metadata;
 };
 

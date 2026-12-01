@@ -52,11 +52,18 @@ void draw_paint_color_wells(PaintColors &colors, const std::function<float4(floa
         ImGui::SetCursorScreenPos(pos + float2{sw, 0.f});
         if (ImGui::InvisibleButton("##swap", ImVec2(corner, corner)))
             colors.swap();
-        ImGui::PushFont(nullptr, 0.9f * corner);
-        ImGui::AddTextAligned(ImGui::GetWindowDrawList(), pos + float2{sw + 0.5f * corner, 0.5f * corner},
-                              ImGui::GetColorU32(ImGui::IsItemHovered() ? ImGuiCol_Text : ImGuiCol_TextDisabled),
-                              ICON_MY_SWAP, {0.5f, 0.5f});
-        ImGui::PopFont();
+
+        // a quarter circle from above the background well around to beside the foreground one, an arrow at each end
+        ImDrawList  *dl    = ImGui::GetWindowDrawList();
+        const ImU32  col   = ImGui::GetColorU32(ImGui::IsItemHovered() ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+        const float  head  = 0.13f * corner;
+        const float  r     = 0.3f * corner;
+        const float2 c     = pos + float2{sw + 0.4f * corner, 0.6f * corner};
+        const float2 up    = c + float2{0.f, -r}, right = c + float2{r, 0.f};
+        dl->PathArcTo(c, r, -0.5f * float(M_PI), 0.f);
+        dl->PathStroke(col, std::max(1.f, 0.08f * corner));
+        dl->AddTriangleFilled(up + float2{-head, 0.f}, up + float2{0.f, -head}, up + float2{0.f, head}, col);
+        dl->AddTriangleFilled(right + float2{0.f, head}, right + float2{head, 0.f}, right + float2{-head, 0.f}, col);
         ImGui::Tooltip("Swap the foreground and background colors (X).");
     }
 

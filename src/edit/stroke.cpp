@@ -105,11 +105,11 @@ void PaintStroke::stamp(int x, int y)
     m_first_stamp = false;
     m_last        = int2{x, y};
 
-    // The flow is what one pass of the brush lays down, and a pass stamps a pixel as many times as the brush is
-    // wide over its travel between stamps. So each stamp lays the share of the flow that its travel is of that
-    // width, compounded: the stamps of one pass then build up to the flow, however closely they are spaced.
-    const Array2Df &mask  = m_brush.mask();
-    const float     share = std::min(1.f, travel / (0.5f * float(mask.width() + mask.height())));
+    // The flow is what one pass of the brush lays down at the center of the stroke. A pixel there is stamped by
+    // each part of the brush along the way, a soft brush's faint parts included, so each stamp lays the share of
+    // the flow that its travel is of the brush's width by opacity, compounded: the stamps of one pass then build
+    // up to the flow, however closely they are spaced and however soft the brush.
+    const float share = std::min(1.f, travel / m_brush.pass_width());
     m_pending.push_back({m_last, 1.f - std::pow(1.f - m_brush.flow(), share)});
 }
 
@@ -184,7 +184,7 @@ bool PaintStroke::end()
     m_ctx.image->stats_paused = false;
 
     // the tiles as they were, which is all the entry needs: the image already holds the stroke
-    vector<TilesUndo::Tile> saved;
+    vector<ChannelRectsUndo::Rect> saved;
     for (auto &t : m_tiles)
         if (t)
             saved.push_back({t->box, std::move(t->original)});
@@ -194,7 +194,7 @@ bool PaintStroke::end()
 
     return modify_image(
         m_ctx, m_name, [](Image &) {}, [this, &saved](const Image &, const std::string &n) -> UndoPtr
-        { return std::make_unique<TilesUndo>(m_channels, std::move(saved), n); });
+        { return std::make_unique<ChannelRectsUndo>(m_channels, std::move(saved), n); });
 }
 
 void PaintStroke::cancel()
@@ -204,14 +204,14 @@ void PaintStroke::cancel()
     m_finished = true;
     m_pending.clear();
 
-    vector<TilesUndo::Tile> saved;
+    vector<ChannelRectsUndo::Rect> saved;
     for (auto &t : m_tiles)
         if (t && !t->fresh)
             saved.push_back({t->box, std::move(t->original)});
     m_tiles.clear();
 
     m_ctx.image->stats_paused = false;
-    TilesUndo(m_channels, std::move(saved), m_name).undo(*m_ctx.image);
+    ChannelRectsUndo(m_channels, std::move(saved), m_name).undo(*m_ctx.image);
 }
 
 float4 PaintStroke::original(int2 p) const

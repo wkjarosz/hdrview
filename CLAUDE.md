@@ -375,7 +375,7 @@ entry. The stroke keeps a coverage mask and the pixels as they were, in 64 by 64
 them, and shows `original` with the paint laid over by `opacity * coverage`; each stamp of the `Brush` mask builds
 the coverage up by the share of the flow that its travel is of the brush's width, so one pass lays down the flow
 however closely the stamps are spaced. So a clone stamp reads the image as it was when the stroke began, and undo
-(`TilesUndo`) holds only the tiles touched. `add_point()` only collects stamps, along version 1's Yuksel curves
+(`ChannelRectsUndo`) holds only the tiles touched. `add_point()` only collects stamps, along version 1's Yuksel curves
 (`rasterdraw.h`); `flush()`, once a frame, composites the tiles they reach across the worker threads, one tile to a
 task, and then uploads them from the main thread, the only one that may touch the graphics API. The image's
 statistics are paused meanwhile (`Image::stats_paused`) and computed once the stroke ends. The line and the

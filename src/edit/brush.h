@@ -35,10 +35,14 @@ public:
     /// How far apart, in pixels, consecutive stamps of a stroke have to be.
     float stamp_distance() const { return m_spacing * (2 * m_size + 1) * m_roundness; }
 
+    /// How many pixels wide the brush is to a pixel that a stroke's center crosses, counting each by its opacity.
+    float pass_width() const { return m_pass_width; }
+
 private:
     void make_brush();
 
     Array2Df m_brush;
+    float    m_pass_width;
     int      m_size;      ///< in pixels
     float    m_flow;      ///< between 0 and 1: how much one pass of the brush over a pixel covers it
     float    m_hardness;  ///< between 0 and 1

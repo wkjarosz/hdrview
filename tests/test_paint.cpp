@@ -165,31 +165,34 @@ TEST_CASE("One pass of a brush lays down its flow whatever its size and spacing,
 
     for (int radius : {5, 12})
         for (float spacing : {0.f, 0.25f})
-        {
-            CAPTURE(radius);
-            CAPTURE(spacing);
-            Brush b = hard_brush(radius);
-            b.set_flow(0.5f);
-            b.set_spacing(spacing);
-
-            // straight across the pixel, from well before it to well after: within a stamp's share either way, since
-            // spaced stamps do not land evenly about it
-            auto img = blank();
+            for (float hardness : {1.f, 0.f})
             {
-                PaintStroke stroke(context(img), b, s, "Brush", p - int2{60, 0});
-                stroke.add_point(p + int2{60, 0});
-                stroke.end();
-            }
-            CHECK(covered(img) == doctest::Approx(0.5f).epsilon(spacing > 0.f ? 0.25 : 0.01));
+                CAPTURE(radius);
+                CAPTURE(spacing);
+                CAPTURE(hardness);
+                Brush b = hard_brush(radius);
+                b.set_hardness(hardness);
+                b.set_flow(0.5f);
+                b.set_spacing(spacing);
 
-            // a second pass covers half of what the first left
-            {
-                PaintStroke stroke(context(img), b, s, "Brush", p - int2{60, 0});
-                stroke.add_point(p + int2{60, 0});
-                stroke.end();
+                // straight across the pixel, from well before it to well after: within a stamp's share either way,
+                // since spaced stamps do not land evenly about it
+                auto img = blank();
+                {
+                    PaintStroke stroke(context(img), b, s, "Brush", p - int2{60, 0});
+                    stroke.add_point(p + int2{60, 0});
+                    stroke.end();
+                }
+                CHECK(covered(img) == doctest::Approx(0.5f).epsilon(spacing > 0.f ? 0.25 : 0.01));
+
+                // a second pass covers half of what the first left
+                {
+                    PaintStroke stroke(context(img), b, s, "Brush", p - int2{60, 0});
+                    stroke.add_point(p + int2{60, 0});
+                    stroke.end();
+                }
+                CHECK(covered(img) == doctest::Approx(0.75f).epsilon(spacing > 0.f ? 0.25 : 0.01));
             }
-            CHECK(covered(img) == doctest::Approx(0.75f).epsilon(spacing > 0.f ? 0.25 : 0.01));
-        }
 
     // however often a stroke goes over a pixel at full flow, it lands at the opacity
     auto img  = blank();

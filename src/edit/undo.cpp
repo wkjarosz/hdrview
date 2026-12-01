@@ -8,18 +8,21 @@
 
 #include "image.h"
 
-ChannelRectUndo::ChannelRectUndo(const Image &img, std::vector<int> channels, const Box2i &bounds, std::string name) :
-    m_name(std::move(name)), m_bounds(bounds), m_channels(std::move(channels))
+ChannelRectsUndo::ChannelRectsUndo(const Image &img, std::vector<int> channels, const Box2i &bounds,
+                                   std::string name) : m_name(std::move(name)), m_channels(std::move(channels))
 {
     // boxes here are half-open, so clipping to nothing collapses a dimension to zero extent
-    m_bounds.intersect(img.data_window);
-    const int2 extent = m_bounds.size();
+    Box2i clipped = bounds;
+    clipped.intersect(img.data_window);
+    const int2 extent = clipped.size();
     if (extent.x <= 0 || extent.y <= 0)
         return;
 
-    const int2 offset = m_bounds.min - img.data_window.min;
+    // channels are indexed from their own top-left corner, not from the image's origin
+    const int2 offset = clipped.min - img.data_window.min;
 
-    m_pixels.reserve(m_channels.size());
+    Rect rect{Box2i{offset, offset + extent}, {}};
+    rect.pixels.reserve(m_channels.size());
     for (int c : m_channels)
     {
         const Channel &channel = img.channels[size_t(c)];
@@ -28,49 +31,16 @@ ChannelRectUndo::ChannelRectUndo(const Image &img, std::vector<int> channels, co
         for (int y = 0; y < extent.y; ++y)
             for (int x = 0; x < extent.x; ++x) saved(x, y) = channel(offset.x + x, offset.y + y);
 
-        m_pixels.push_back(std::move(saved));
+        rect.pixels.push_back(std::move(saved));
     }
+    m_rects.push_back(std::move(rect));
 }
 
-void ChannelRectUndo::swap(Image &img)
+void ChannelRectsUndo::swap(Image &img)
 {
-    const int2 extent = m_bounds.size();
-    if (extent.x <= 0 || extent.y <= 0)
-        return;
-
-    // channels are indexed from their own top-left corner, not from the image's origin
-    const int2  offset = m_bounds.min - img.data_window.min;
-    const Box2i local{offset, offset + extent};
-
-    for (size_t i = 0; i < m_channels.size(); ++i)
+    for (Rect &rect : m_rects)
     {
-        Channel &channel = img.channels[size_t(m_channels[i])];
-
-        // read what is there now before overwriting it, so this entry ends up holding the other direction
-        Array2Df displaced{extent};
-        for (int y = 0; y < extent.y; ++y)
-            for (int x = 0; x < extent.x; ++x) displaced(x, y) = channel(offset.x + x, offset.y + y);
-
-        channel.upload_tile(local, m_pixels[i].data());
-        m_pixels[i] = std::move(displaced);
-    }
-
-    // statistics and histograms are cached against this; see Image::content_version
-    ++img.content_version;
-}
-
-size_t ChannelRectUndo::memory_usage() const
-{
-    size_t total = 0;
-    for (const auto &p : m_pixels) total += size_t(p.num_elements()) * sizeof(float);
-    return total;
-}
-
-void TilesUndo::swap(Image &img)
-{
-    for (Tile &tile : m_tiles)
-    {
-        const int2 extent = tile.box.size();
+        const int2 extent = rect.box.size();
         for (size_t i = 0; i < m_channels.size(); ++i)
         {
             Channel &channel = img.channels[size_t(m_channels[i])];
@@ -78,10 +48,10 @@ void TilesUndo::swap(Image &img)
             // read what is there now before overwriting it, so this entry ends up holding the other direction
             Array2Df displaced{extent};
             for (int y = 0; y < extent.y; ++y)
-                for (int x = 0; x < extent.x; ++x) displaced(x, y) = channel(tile.box.min.x + x, tile.box.min.y + y);
+                for (int x = 0; x < extent.x; ++x) displaced(x, y) = channel(rect.box.min.x + x, rect.box.min.y + y);
 
-            channel.upload_tile(tile.box, tile.pixels[i].data());
-            tile.pixels[i] = std::move(displaced);
+            channel.upload_tile(rect.box, rect.pixels[i].data());
+            rect.pixels[i] = std::move(displaced);
         }
     }
 
@@ -89,11 +59,11 @@ void TilesUndo::swap(Image &img)
     ++img.content_version;
 }
 
-size_t TilesUndo::memory_usage() const
+size_t ChannelRectsUndo::memory_usage() const
 {
     size_t total = 0;
-    for (const auto &t : m_tiles)
-        for (const auto &p : t.pixels) total += size_t(p.num_elements()) * sizeof(float);
+    for (const auto &r : m_rects)
+        for (const auto &p : r.pixels) total += size_t(p.num_elements()) * sizeof(float);
     return total;
 }
 
