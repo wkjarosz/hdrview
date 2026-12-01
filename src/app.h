@@ -212,8 +212,6 @@ public:
     /// The port the GUI toggle and the CLI flag listen on. Settable so a second HDRView can coexist.
     uint16_t  ipc_port() const { return m_ipc_port; }
     uint16_t &ipc_port() { return m_ipc_port; }
-    /// Index of the image whose `filename` is `name`, or -1. How the protocol identifies images.
-    int image_index_by_name(std::string_view name) const;
     /// The listener's controls and status, drawn above the watched-folder list.
     void draw_ipc_gui();
     //-----------------------------------------------------------------------------
