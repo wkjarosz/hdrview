@@ -320,11 +320,6 @@ void HDRViewApp::apply_ipc_update(const IpcUpdateImage &info)
 
     auto &image = *m_images[size_t(idx)];
 
-    // An image a renderer created refuses edits (can_edit()), but an update may also name one loaded from a file,
-    // and a stroke under way there keeps the pixels as they were before this tile.
-    if (!image.is_live && m_images[size_t(idx)] == current_image())
-        finish_tool();
-
     // the packet addresses its samples in the image's pixel coordinates, while a channel is indexed from
     // its own top-left corner
     const Box2i bounds{info.bounds.min - image.data_window.min, info.bounds.max - image.data_window.min};
