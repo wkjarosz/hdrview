@@ -551,7 +551,9 @@ protected:
         Box2i box;
         box.enclose(m_start_pixel);
         box.enclose(m_end_pixel);
-        const int margin = int(std::ceil(0.5f * m_width + m_stroke)) + 2;
+        // A square end's corners lie half the width to the side and as far past the end as the stroke and the half
+        // pixel line_coverage() adds, so on a diagonal they reach the square root of two times that from the end.
+        const int margin = int(std::ceil(1.4143f * (0.5f * m_width + m_stroke + 0.5f))) + 1;
         box.min -= margin;
         box.max += margin + 1;
         return box;
