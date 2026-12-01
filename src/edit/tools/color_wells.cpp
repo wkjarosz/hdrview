@@ -63,7 +63,8 @@ void draw_paint_color_wells(PaintColors &colors, const std::function<float4(floa
         dl->PathArcTo(c, r, -0.5f * float(M_PI), 0.f);
         dl->PathStroke(col, std::max(1.f, 0.08f * corner));
         dl->AddTriangleFilled(up + float2{-head, 0.f}, up + float2{0.f, -head}, up + float2{0.f, head}, col);
-        dl->AddTriangleFilled(right + float2{0.f, head}, right + float2{head, 0.f}, right + float2{-head, 0.f}, col);
+        // both wound the same way, which the antialiased fill's size depends on
+        dl->AddTriangleFilled(right + float2{0.f, head}, right + float2{-head, 0.f}, right + float2{head, 0.f}, col);
         ImGui::Tooltip("Swap the foreground and background colors (X).");
     }
 
