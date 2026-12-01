@@ -29,6 +29,7 @@ ToolContext HDRViewApp::tool_context()
     ToolContext ctx;
     ctx.edit             = edit_context(current_image());
     ctx.colors           = &m_paint_colors;
+    ctx.measurements     = &m_measurements;
     ctx.zoom             = m_zoom;
     ctx.hovered          = !io.WantCaptureMouse && app_pos_in_viewport(io.MousePos);
     ctx.pixel_at_app_pos = [this](float2 p) { return pixel_at_app_pos(p); };

@@ -495,6 +495,8 @@ public:
     Tool &tool(MouseMode m) { return *m_tools[size_t(m)]; }
     /// The foreground and background colors the tools paint with.
     PaintColors &paint_colors() { return m_paint_colors; }
+    /// The measurements the ruler was asked to keep.
+    vector<Measurement> &measurements() { return m_measurements; }
     /// Switch to the given tool.
     /**
         The only way to set the mode: it also updates the m_mouse_mode_enabled array the tool actions
@@ -1106,6 +1108,7 @@ private:
         int3 color_mode{0, 0, 0}; ///< Color mode for current, reference, and composite pixels
     };
     vector<WatchedPixel> m_watched_pixels;
+    vector<Measurement>  m_measurements; ///< What the ruler was asked to keep, listed after the watched pixels
     int                  m_status_color_mode = 0;
     /// Which pixel the status bar reports: 0 current, 1 reference, 2 composite.
     /**

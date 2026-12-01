@@ -19,6 +19,14 @@
 #include <limits>
 #include <optional>
 
+void draw_measurement(ImDrawList *draw_list, float2 start, float2 end, const std::string &label)
+{
+    draw_list->AddLine(start, end, IM_COL32_BLACK, 2.f);
+    draw_list->AddLine(start, end, IM_COL32_WHITE, 1.f);
+    ImGui::DrawCrosshairs(draw_list, start);
+    ImGui::DrawCrosshairs(draw_list, end, label);
+}
+
 namespace
 {
 
@@ -33,36 +41,33 @@ public:
     {
     }
 
-    float distance() const
-    {
-        if (!is_valid(m_start_pixel) || !is_valid(m_end_pixel))
-            return std::numeric_limits<float>::quiet_NaN();
-        return length(float2(m_end_pixel - m_start_pixel));
-    }
-
-    float angle() const
-    {
-        if (!is_valid(m_start_pixel) || !is_valid(m_end_pixel))
-            return std::numeric_limits<float>::quiet_NaN();
-        auto to = float2(m_end_pixel - m_start_pixel);
-        return fabs(mod(-atan2(to.y, to.x) * 180.f / float(M_PI), 360.0f));
-    }
-
     bool draw_options(ToolContext &ctx) override
     {
         ctx.icon(m_info.icon.c_str());
         ImGui::AlignTextToFramePadding();
-        if (is_valid(m_start_pixel) && is_valid(m_end_pixel))
+        if (!is_valid(m_start_pixel) || !is_valid(m_end_pixel))
         {
-            const int2 d = m_end_pixel - m_start_pixel;
-            ImGui::TextUnformatted(fmt::format("Start: ({}, {})   End: ({}, {})   Δ: ({}, {})   Distance: {:.2f} px   "
-                                               "Angle: {:.2f}°",
-                                               m_start_pixel.x, m_start_pixel.y, m_end_pixel.x, m_end_pixel.y, d.x, d.y,
-                                               distance(), angle())
-                                       .c_str());
-        }
-        else
             ImGui::TextUnformatted("Drag over the image to measure. Shift keeps the line horizontal or vertical.");
+            return true;
+        }
+
+        const Measurement m{m_start_pixel, m_end_pixel};
+        const int2        d = m.end - m.start;
+        ImGui::TextUnformatted(fmt::format("Start: ({}, {})   End: ({}, {})   Δ: ({}, {})   Distance: {:.2f} px   "
+                                           "Angle: {:.2f}°",
+                                           m.start.x, m.start.y, m.end.x, m.end.y, d.x, d.y, m.length(), m.angle())
+                                   .c_str());
+        if (ctx.measurements && !m_dragging)
+        {
+            ImGui::SameLine();
+            // kept, the measurement is the list's, and the ruler is free for the next
+            if (ImGui::Button("Keep"))
+            {
+                ctx.measurements->push_back(m);
+                m_start_pixel = m_end_pixel = int2{k_invalid};
+            }
+            ImGui::Tooltip("Add this measurement to the pixel inspector's list, where it stays for every image.");
+        }
         return true;
     }
 
@@ -125,13 +130,9 @@ public:
         auto         draw_list = ImGui::GetBackgroundDrawList();
         const float2 start_pos = ctx.app_pos_at_pixel(float2(m_start_pixel) + 0.5f);
         if (is_valid(m_end_pixel))
-        {
-            const float2 end_pos = ctx.app_pos_at_pixel(float2(m_end_pixel) + 0.5f);
-            draw_list->AddLine(start_pos, end_pos, IM_COL32_BLACK, 2.f);
-            draw_list->AddLine(start_pos, end_pos, IM_COL32_WHITE, 1.f);
-            ImGui::DrawCrosshairs(draw_list, end_pos);
-        }
-        ImGui::DrawCrosshairs(draw_list, start_pos);
+            draw_measurement(draw_list, start_pos, ctx.app_pos_at_pixel(float2(m_end_pixel) + 0.5f));
+        else
+            ImGui::DrawCrosshairs(draw_list, start_pos);
     }
 
 protected:

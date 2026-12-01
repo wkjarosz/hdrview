@@ -46,6 +46,22 @@ struct PaintColors
     }
 };
 
+/// A distance measured between two pixels, which the ruler takes and the pixel inspector lists.
+struct Measurement
+{
+    int2 start, end;
+
+    /// In pixels, between the two pixels' centers.
+    float length() const { return la::length(float2(end - start)); }
+    /// In degrees, counterclockwise on screen from pointing right, within [0, 360).
+    float angle() const
+    {
+        const float2 to(end - start);
+        const float  degrees = std::atan2(-to.y, to.x) * 180.f / 3.14159265358979f;
+        return degrees < 0.f ? degrees + 360.f : degrees;
+    }
+};
+
 /// What a tool sees of the application for one frame: the image under the mouse, and the view it is shown through.
 /**
     Filled in by HDRViewApp::tool_context(). A tool reads the mouse and the keyboard from Dear ImGui itself, as any
@@ -55,6 +71,8 @@ struct ToolContext
 {
     EditContext  edit;             ///< The current image and the selection; see EditContext.
     PaintColors *colors = nullptr; ///< The foreground and background colors, shared by every tool.
+    /// The measurements kept, which the pixel inspector lists beside its watched pixels.
+    std::vector<Measurement> *measurements = nullptr;
     /// Whether the mouse is the viewport's this frame: over it, and over no window or dialog.
     bool  hovered = false;
     float zoom    = 1.f; ///< How many screen pixels one image pixel covers.

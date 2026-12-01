@@ -392,9 +392,20 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                 1e-5f);
 
         ctx->ItemClick(palette_tool_ref(mouse_mode_action_name(MouseMode_Ruler)).c_str());
-        drag(ctx, app->app_pos_at_pixel(0.3f * size),
-             app->app_pos_at_pixel(0.7f * size) - app->app_pos_at_pixel(0.3f * size));
+        const int2 a{0.3f * size}, b{0.7f * size};
+        drag(ctx, app->app_pos_at_pixel(float2(a) + 0.5f),
+             app->app_pos_at_pixel(float2(b) + 0.5f) - app->app_pos_at_pixel(float2(a) + 0.5f));
         IM_CHECK(!img->history.has_undo());
+        // kept, the measurement joins the pixel inspector's list, between the pixels the drag began and ended on
+        IM_CHECK(app->measurements().empty());
+        ctx->ItemClick("//##Top_2123243/Keep");
+        IM_CHECK_EQ(app->measurements().size(), size_t(1));
+        IM_CHECK(app->measurements()[0].start == a);
+        IM_CHECK(app->measurements()[0].end == b);
+        // and the ruler is put away for the next
+        ctx->Yield(2);
+        IM_CHECK(!ctx->ItemExists("//##Top_2123243/Keep"));
+        app->measurements().clear();
 
         // and with a tool that has no settings of its own, the options bar is the view's again
         ctx->ItemClick(palette_tool_ref("Pan and zoom").c_str());

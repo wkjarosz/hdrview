@@ -16,6 +16,7 @@
 #include "edit/edit_ops.h"
 #include "edit/rasterdraw.h"
 #include "edit/stroke.h"
+#include "edit/tool.h"
 #include "image.h"
 #include "shared/edits.h"
 
@@ -208,6 +209,15 @@ TEST_CASE("One pass of a brush lays down its flow whatever its size and spacing,
         stroke.end();
     }
     CHECK(covered(img) == doctest::Approx(0.8f));
+}
+
+TEST_CASE("A measurement's length is between its pixels, and its angle counterclockwise from pointing right")
+{
+    // a 3-4-5 triangle, and up on screen is toward smaller y
+    CHECK(Measurement{int2{10, 20}, int2{13, 24}}.length() == doctest::Approx(5.f));
+    CHECK(Measurement{int2{10, 20}, int2{15, 20}}.angle() == doctest::Approx(0.f));
+    CHECK(Measurement{int2{10, 20}, int2{10, 15}}.angle() == doctest::Approx(90.f));
+    CHECK(Measurement{int2{10, 20}, int2{15, 25}}.angle() == doctest::Approx(315.f));
 }
 
 TEST_CASE("A line covers the pixels along it, out to half its width and no further, with ends square to it")

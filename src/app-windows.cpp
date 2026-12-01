@@ -727,10 +727,10 @@ void HDRViewApp::draw_statistics_window()
         ImGui::PE::End();
     }
 
-    ImGui::SeparatorText("Watched pixels");
+    ImGui::SeparatorText("Watched pixels and measurements");
 
     ImGui::PushStyleVarY(ImGuiStyleVar_FramePadding, 0.f);
-    ImGui::Checkbox("Show " ICON_MY_WATCHED_PIXEL "s in viewport", &m_draw_watched_pixels);
+    ImGui::Checkbox("Show " ICON_MY_WATCHED_PIXEL "s and " ICON_MY_RULER "s in viewport", &m_draw_watched_pixels);
     ImGui::PopStyleVar();
     if (ImGui::PE::Begin("WatchedPixelsPE", ImGuiTableFlags_Resizable | ImGuiTableFlags_NoBordersInBodyUntilResize))
     {
@@ -765,6 +765,53 @@ void HDRViewApp::draw_statistics_window()
         }
         if (pe_delete_idx >= 0)
             m_watched_pixels.erase(m_watched_pixels.begin() + pe_delete_idx);
+
+        // The measurements the ruler kept: length and angle on the row, its two ends beneath, each draggable.
+        pe_delete_idx = -1;
+        for (int i = 0; i < (int)m_measurements.size(); ++i)
+        {
+            Measurement &m = m_measurements[i];
+            ImGui::PushID("Measurement");
+            ImGui::PushID(i);
+            const bool open = ImGui::PE::TreeNode(fmt::format("{}{}", ICON_MY_RULER, i + 1).c_str(),
+                                                  ImGuiTreeNodeFlags_SpanFullWidth | ImGuiTreeNodeFlags_SpanAllColumns |
+                                                      ImGuiTreeNodeFlags_AllowOverlap);
+            ImGui::TableNextColumn();
+            const ImVec2 row_pos = ImGui::GetCursorScreenPos();
+            const float  spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+            const float  sz      = ImGui::GetFontSize();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(fmt::format("{:.2f} px, {:.2f}°", m.length(), m.angle()).c_str());
+            // where a watched pixel's row has its own
+            if (ImGui::CloseButton(ImGui::GetID("##delete"), ImVec2{row_pos.x + ImGui::PE::ColumnWidth(1) - sz,
+                                                                    row_pos.y + ImGui::GetStyle().FramePadding.y}))
+                pe_delete_idx = i;
+            ImGui::SetItemTooltip("Remove this measurement.");
+
+            if (open)
+            {
+                ImGui::PushStyleVarY(ImGuiStyleVar_FramePadding, 0.f);
+                for (auto [label, end] : {std::pair{"Start", &m.start}, std::pair{"End", &m.end}})
+                    ImGui::PE::Entry(label,
+                                     [&, end = end]
+                                     {
+                                         const float w =
+                                             ImMax((ImGui::PE::ColumnWidth(1) - 2.f * spacing - sz) * 0.5f, 1.f);
+                                         ImGui::SetNextItemWidth(w);
+                                         ImGui::DragInt("##x", &end->x, 1.f, 0, 0, "X: %d");
+                                         ImGui::SameLine(0.f, spacing);
+                                         ImGui::SetNextItemWidth(w);
+                                         ImGui::DragInt("##y", &end->y, 1.f, 0, 0, "Y: %d");
+                                         return false;
+                                     });
+                ImGui::PopStyleVar();
+                ImGui::PE::TreePop();
+            }
+            ImGui::PopID();
+            ImGui::PopID();
+        }
+        if (pe_delete_idx >= 0)
+            m_measurements.erase(m_measurements.begin() + pe_delete_idx);
 
         ImGui::PE::PopLabelFont();
         ImGui::PE::End();
