@@ -586,6 +586,8 @@ bool HDRViewApp::redo()
 
 void HDRViewApp::close_image(int index)
 {
+    finish_tool();
+
     if (!is_valid(index))
         index = current_image_index();
 

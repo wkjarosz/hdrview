@@ -21,5 +21,11 @@ ToolPtr make_gradient_tool();
 ToolPtr make_ruler_tool();
 ///@}
 
-/// Draw crosshairs and the outline of a tool's footprint in black and white, which reads over any image.
+/// Draw the foreground and background color wells as one control a frame tall, each opening an HDR color picker.
+/**
+    \p tonemap gives a color as the viewport would show it, which is how a well shows its own.
+*/
+void draw_paint_color_wells(PaintColors &colors, const std::function<float4(float4)> &tonemap);
+
+/// Draw the outline of a tool's footprint, an ellipse, in black and white, which reads over any image.
 void draw_tool_outline(ImDrawList *draw_list, float2 center, float2 radii, float degrees);

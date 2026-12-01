@@ -1031,8 +1031,7 @@ private:
     ToolContext tool_context();
     /// Have the tool in hand finish any stroke it is drawing, before something else changes the image.
     void finish_tool();
-    /// Draw the foreground and background color wells, each opening an HDR color picker.
-    void draw_paint_color_wells();
+
 
     /// Choose the shape the annotate tool draws; the tool's own icon follows it.
     void set_annotation_shape(Annotation::Shape shape);

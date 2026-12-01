@@ -1,4 +1,5 @@
 #include "app.h"
+#include "edit/tools.h"
 
 #include "clipboard/clipboard.h"
 #include "colorspace.h"
@@ -226,7 +227,7 @@ void HDRViewApp::draw_tool_palette()
         }
         if (!m_tool_palette_vertical)
             ImGui::SameLine(0.f, gap);
-        draw_paint_color_wells();
+        draw_paint_color_wells(m_paint_colors, [this](float4 v) { return tonemap_value(v); });
         ImGui::PopStyleVar();
 
         if (ImGui::BeginPopupContextWindow())
@@ -1207,7 +1208,7 @@ void HDRViewApp::draw_file_window()
                 auto  &channel    = img->channels[selected_group.channels[0]];
                 string layer_path = Channel::head(channel.name);
                 string filename   = (m_short_names ? img->short_name : img->file_and_partname()) +
-                                  (m_file_list_mode ? "" : img->delimiter() + layer_path + group_name);
+                                    (m_file_list_mode ? "" : img->delimiter() + layer_path + group_name);
 
                 // Marks edits that exist only in memory; kept whichever end of the name is cut short.
                 const string modified = img->history.is_modified() ? " *" : "";
