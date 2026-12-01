@@ -132,7 +132,7 @@ inline const char *target_name(Target_ t)
 }
 
 using MouseMode = int;
-/// The tools the mouse can be in, in the order the Tools menu and the tool palette iterate them.
+/// The tools the mouse can be in, in the order the Tools menu and the tool palette list them; see edit/tool.h.
 enum MouseMode_ : MouseMode
 {
     MouseMode_PanZoom = 0,

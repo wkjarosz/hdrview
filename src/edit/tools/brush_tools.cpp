@@ -17,8 +17,6 @@
 #include <limits>
 #include <optional>
 
-using std::string;
-
 void draw_tool_outline(ImDrawList *draw_list, float2 center, float2 radii, float degrees)
 {
     const float rot = float(M_PI) * degrees / 180.f;

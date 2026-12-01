@@ -11,6 +11,7 @@
 #include "fwd.h"
 #include "json.h"
 
+#include <algorithm>
 #include <cmath>
 #include <functional>
 #include <imgui.h>
@@ -55,6 +56,14 @@ struct ToolContext
     std::function<float4(float4)> tonemap;          ///< An image value as the viewport would show it.
     /// Have the viewport show an edit over the image this frame, before it is made; see EditPreview.
     std::function<void(const EditPreview &)> preview;
+
+    /// \p color as the Dear ImGui color the viewport would show it in, opaque.
+    ImU32 shown_color(const float4 &color) const
+    {
+        const float4 c = tonemap(float4{color.x, color.y, color.z, 1.f});
+        return ImGui::ColorConvertFloat4ToU32(
+            ImVec4(std::clamp(c.x, 0.f, 1.f), std::clamp(c.y, 0.f, 1.f), std::clamp(c.z, 0.f, 1.f), 1.f));
+    }
 
     /// The image pixel under the mouse.
     int2 mouse_pixel() const

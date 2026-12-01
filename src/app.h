@@ -1005,7 +1005,7 @@ private:
     void set_active_annotation(int index);
     /// Everything a drag was doing is undone, and the annotation put back as it was.
     void cancel_annotation_drag();
-    /// Create, move and resize annotations; called from handle_mouse_interaction() for the annotate tool.
+    /// Create, move and resize annotations; what the annotate tool does with the mouse.
     void handle_annotate_tool();
     /// Where the image is on screen and how big, as both the overlay and hit testing need it.
     VgTransform viewport_transform() const;

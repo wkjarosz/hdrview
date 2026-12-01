@@ -18,19 +18,10 @@
 #include <hello_imgui/hello_imgui.h>
 #include <limits>
 
-using std::string;
-
 namespace
 {
 
 constexpr int k_invalid = std::numeric_limits<int>::lowest();
-
-/// \p color as a Dear ImGui color the viewport would show it in, opaque.
-ImU32 shown_color(const ToolContext &ctx, const float4 &color, float alpha = 1.f)
-{
-    const float4 c = ctx.tonemap(float4{color.x, color.y, color.z, 1.f});
-    return ImGui::ColorConvertFloat4ToU32(ImVec4(saturate(c.x), saturate(c.y), saturate(c.z), alpha));
-}
 
 /// Measure distances and angles: a drag from one pixel to another, which the tools below also draw along.
 class Ruler : public Tool
@@ -227,7 +218,7 @@ public:
             const float2 u = normalize(end_pos - start_pos);
             const float2 v = float2{u.y, -u.x} * (0.5f * m_width * ctx.zoom);
             ImGui::GetBackgroundDrawList()->AddQuadFilled(start_pos - v, start_pos + v, end_pos + v, end_pos - v,
-                                                          shown_color(ctx, ctx.colors->exposed(m_background)));
+                                                          ctx.shown_color(ctx.colors->exposed(m_background)));
         }
         Ruler::draw(ctx);
     }
@@ -329,7 +320,7 @@ public:
         for (int end = 0; end < 2; ++end)
         {
             const float2 at = end ? end_pos : start_pos;
-            draw_list->AddCircleFilled(at, r, shown_color(ctx, ctx.colors->exposed(end != 0)));
+            draw_list->AddCircleFilled(at, r, ctx.shown_color(ctx.colors->exposed(end != 0)));
             draw_list->AddCircle(at, r, IM_COL32_BLACK, 0, 2.f);
             draw_list->AddCircle(at, r, IM_COL32_WHITE, 0, 1.f);
         }
@@ -358,119 +349,8 @@ private:
     bool  m_clamp   = true;
 };
 
-/// Sample colors from the image.
-class Eyedropper final : public Tool
-{
-public:
-    Eyedropper() :
-        Tool({"Eyedropper", ICON_MY_EYEDROPPER, ImGuiMod_Alt | ImGuiKey_I,
-              "Sample colors from the image. Alt+click sets the background color."})
-    {
-    }
-
-    bool draw_options(ToolContext &) override
-    {
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted("Sample size:");
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(HelloImGui::EmSize(9));
-        ImGui::Combo("##EyedropperSize", &m_size, "Point sample\0003 × 3 average\0005 × 5 average\0007 × 7 average\0");
-        ImGui::Tooltip("The number of pixels sampled by the eyedropper.");
-        return true;
-    }
-
-    /// The average of the visible group's pixels around \p center, as a straight color; false off the image.
-    bool sample(const Image &img, int2 center, float4 &color) const
-    {
-        const int g = img.active_group_index(Target_Primary);
-        if (!img.is_valid_group(g))
-            return false;
-        const ChannelGroup &group      = img.groups[size_t(g)];
-        const int           alpha_slot = premultiplying_alpha_slot(img);
-
-        float4 c_sum(0.f);
-        int    w_sum = 0;
-        for (int dx = -m_size; dx <= m_size; ++dx)
-            for (int dy = -m_size; dy <= m_size; ++dy)
-            {
-                int2 pixel = center + int2(dx, dy);
-                if (!img.data_window.contains(pixel))
-                    continue;
-                float4 c{0.f, 0.f, 0.f, 1.f};
-                for (int k = 0; k < group.num_channels; ++k)
-                    c[k] = img.channels[size_t(group.channels[k])](pixel - img.data_window.min);
-                c_sum += c;
-                w_sum++;
-            }
-        if (w_sum == 0)
-            return false;
-
-        color = c_sum / float(w_sum);
-        // a color well holds a straight color, and the samples are premultiplied where alpha means transparency
-        if (alpha_slot >= 0)
-        {
-            const float a = color[alpha_slot];
-            for (int k = 0; k < alpha_slot; ++k) color[k] = a > 0.f ? color[k] / a : 0.f;
-        }
-        // a single channel is a gray
-        if (group.num_channels == 1)
-            color.y = color.z = color.x;
-        color.w = 1.f;
-        return true;
-    }
-
-    void update(ToolContext &ctx) override
-    {
-        if (!ctx.hovered || !ImGui::IsMouseDown(ImGuiMouseButton_Left) || !ctx.edit.image)
-            return;
-
-        float4 color;
-        if (!sample(*ctx.edit.image, ctx.mouse_pixel(), color))
-            return;
-
-        // keep the well's color within [0, 1], and what is beyond that in its exposure
-        const float most     = std::max({color.x, color.y, color.z});
-        const float exposure = most > 1.f ? std::log2(most) : 0.f;
-        const float scale    = std::pow(2.f, -exposure);
-        color                = float4{color.x * scale, color.y * scale, color.z * scale, 1.f};
-
-        if (ImGui::GetIO().KeyAlt)
-        {
-            ctx.colors->background          = color;
-            ctx.colors->background_exposure = exposure;
-        }
-        else
-        {
-            ctx.colors->foreground          = color;
-            ctx.colors->foreground_exposure = exposure;
-        }
-    }
-
-    void draw(const ToolContext &ctx) const override
-    {
-        float4 color;
-        if (!ctx.hovered || !ctx.edit.image || !sample(*ctx.edit.image, ctx.mouse_pixel(), color))
-            return;
-
-        // a swatch of the color under the mouse, beside it
-        auto         draw_list = ImGui::GetBackgroundDrawList();
-        const float  r         = 1.3f * HelloImGui::EmSize();
-        const float2 center    = float2{ImGui::GetIO().MousePos} + float2{r, -r} * 1.2f;
-        draw_list->AddCircleFilled(center, r, shown_color(ctx, color));
-        draw_list->AddCircle(center, r, IM_COL32_BLACK, 0, 3.f);
-        draw_list->AddCircle(center, r, IM_COL32(192, 192, 192, 255), 0, 2.f);
-    }
-
-    void save(json &j) const override { j["size"] = m_size; }
-    void load(const json &j) override { m_size = std::clamp(j.value("size", 0), 0, 3); }
-
-private:
-    int m_size = 0; ///< How many pixels to each side of the one under the mouse are averaged
-};
-
 } // namespace
 
 ToolPtr make_ruler_tool() { return std::make_unique<Ruler>(); }
 ToolPtr make_line_tool() { return std::make_unique<LineTool>(); }
 ToolPtr make_gradient_tool() { return std::make_unique<GradientTool>(); }
-ToolPtr make_eyedropper_tool() { return std::make_unique<Eyedropper>(); }
