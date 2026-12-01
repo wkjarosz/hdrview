@@ -7,8 +7,11 @@
 #include <doctest/doctest.h>
 
 #include "endian-utils.h"
+#include "image.h"
 #include "ipc/ipc_packet.h"
+#include "ipc/ipc_target.h"
 #include "ipc_test_helpers.h"
+#include "test_support.h"
 
 #include <algorithm>
 #include <cstring>
@@ -446,4 +449,28 @@ TEST_CASE("Malformed IPC packets are refused rather than believed")
         // multiplying these overflows int64 instead of exceeding the payload
         CHECK_THROWS_AS(parse(with(0, std::numeric_limits<int64_t>::max())).as_update_image(), std::runtime_error);
     }
+}
+
+TEST_CASE("A packet reaches the live image of its name, wherever a duplicate or a file of that name sits")
+{
+    auto named = [](const char *name, bool live)
+    {
+        auto img      = hdrview_test::test_image(int2{2, 2}, 1, [](int, int, int) { return 0.f; });
+        img->filename = name;
+        img->is_live  = live;
+        return img;
+    };
+
+    // the live image last, behind a copy of it that carries its name, as a sort of the list may leave them
+    const std::vector<ImagePtr> images{named("other", true), named("render", false), named("file.exr", false),
+                                       named("render", true)};
+    CHECK(ipc_live_image_index(images, "render") == 3);
+    CHECK(ipc_image_index(images, "render") == 3);
+
+    // a name only a file or a copy has is one to close, reload or draw over, and none to write pixels into
+    CHECK(ipc_live_image_index(images, "file.exr") == -1);
+    CHECK(ipc_image_index(images, "file.exr") == 2);
+
+    CHECK(ipc_live_image_index(images, "missing") == -1);
+    CHECK(ipc_image_index(images, "missing") == -1);
 }
