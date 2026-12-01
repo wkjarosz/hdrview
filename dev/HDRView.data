@@ -26471,18 +26471,18 @@ highp float sRGB_to_linear_positive(highp float sRGB)
 
 highp float sRGB_to_linear(highp float sRGB)
 {
-    highp float _802;
+    highp float _857;
     if (sRGB < 0.0)
     {
         highp float param = -sRGB;
-        _802 = -sRGB_to_linear_positive(param);
+        _857 = -sRGB_to_linear_positive(param);
     }
     else
     {
         highp float param_1 = sRGB;
-        _802 = sRGB_to_linear_positive(param_1);
+        _857 = sRGB_to_linear_positive(param_1);
     }
-    return _802;
+    return _857;
 }
 
 highp vec3 sRGB_to_linear(highp vec3 v)
@@ -26500,40 +26500,40 @@ highp float sample_channel(highp vec2 uv, bool within_image, highp sampler2D SPI
 
 highp vec3 angular_to_xyz(highp vec2 uv)
 {
-    highp float _2764 = (2.0 * uv.x) - 1.0;
-    highp float _2768 = (2.0 * uv.y) - 1.0;
-    highp vec2 _2769 = vec2(_2764, _2768);
-    highp float _2777 = clamp(sqrt(dot(_2769, _2769)) * 3.1415927410125732421875, 0.0, 3.1415927410125732421875);
-    highp float _2783 = atan(_2768, _2764);
-    highp float _2786 = sin(_2777);
-    return vec3(_2786 * cos(_2783), (-_2786) * sin(_2783), cos(_2777));
+    highp float _3214 = (2.0 * uv.x) - 1.0;
+    highp float _3218 = (2.0 * uv.y) - 1.0;
+    highp vec2 _3219 = vec2(_3214, _3218);
+    highp float _3227 = clamp(sqrt(dot(_3219, _3219)) * 3.1415927410125732421875, 0.0, 3.1415927410125732421875);
+    highp float _3233 = atan(_3218, _3214);
+    highp float _3236 = sin(_3227);
+    return vec3(_3236 * cos(_3233), (-_3236) * sin(_3233), cos(_3227));
 }
 
 highp vec3 mirror_ball_to_xyz(highp vec2 uv)
 {
-    highp float _2805 = (2.0 * uv.x) - 1.0;
-    highp float _2809 = (2.0 * uv.y) - 1.0;
-    highp vec2 _2810 = vec2(_2805, _2809);
-    highp float _2818 = 2.0 * asin(clamp(sqrt(dot(_2810, _2810)), 0.0, 1.0));
-    highp float _2824 = atan(_2809, _2805);
-    highp float _2827 = sin(_2818);
-    return vec3(_2827 * cos(_2824), (-_2827) * sin(_2824), cos(_2818));
+    highp float _3255 = (2.0 * uv.x) - 1.0;
+    highp float _3259 = (2.0 * uv.y) - 1.0;
+    highp vec2 _3260 = vec2(_3255, _3259);
+    highp float _3268 = 2.0 * asin(clamp(sqrt(dot(_3260, _3260)), 0.0, 1.0));
+    highp float _3274 = atan(_3259, _3255);
+    highp float _3277 = sin(_3268);
+    return vec3(_3277 * cos(_3274), (-_3277) * sin(_3274), cos(_3268));
 }
 
 highp vec3 lat_long_to_xyz(highp vec2 uv)
 {
-    highp float _2848 = 3.1415927410125732421875 * (1.5 - (2.0 * uv.x));
-    highp float _2852 = uv.y * 3.1415927410125732421875;
-    highp float _2855 = sin(_2852);
-    return vec3(_2855 * cos(_2848), cos(_2852), _2855 * sin(_2848));
+    highp float _3298 = 3.1415927410125732421875 * (1.5 - (2.0 * uv.x));
+    highp float _3302 = uv.y * 3.1415927410125732421875;
+    highp float _3305 = sin(_3302);
+    return vec3(_3305 * cos(_3298), cos(_3302), _3305 * sin(_3298));
 }
 
 highp vec3 cylindrical_to_xyz(highp vec2 uv)
 {
-    highp float _2874 = 3.1415927410125732421875 * (1.5 - (2.0 * uv.x));
-    highp float _2879 = 1.0 - (2.0 * uv.y);
-    highp float _2886 = sqrt(max(0.0, 1.0 - (_2879 * _2879)));
-    return vec3(_2886 * cos(_2874), _2879, _2886 * sin(_2874));
+    highp float _3324 = 3.1415927410125732421875 * (1.5 - (2.0 * uv.x));
+    highp float _3329 = 1.0 - (2.0 * uv.y);
+    highp float _3336 = sqrt(max(0.0, 1.0 - (_3329 * _3329)));
+    return vec3(_3336 * cos(_3324), _3329, _3336 * sin(_3324));
 }
 
 int cross_face(int col, int row)
@@ -26546,126 +26546,126 @@ int cross_face(int col, int row)
     {
         return 0;
     }
-    int _2624;
+    int _3074;
     if (row == 0)
     {
-        _2624 = 2;
+        _3074 = 2;
     }
     else
     {
-        int _2630;
+        int _3080;
         if (row == 1)
         {
-            _2630 = 4;
+            _3080 = 4;
         }
         else
         {
-            _2630 = (row == 2) ? 3 : 5;
+            _3080 = (row == 2) ? 3 : 5;
         }
-        _2624 = _2630;
+        _3074 = _3080;
     }
-    return _2624;
+    return _3074;
 }
 
 highp vec3 cube_face_vector(int face, highp vec2 st)
 {
-    highp float _2357 = 2.0 * st.x;
-    highp float _2358 = _2357 - 1.0;
-    highp float _2362 = 2.0 * st.y;
-    highp float _2363 = _2362 - 1.0;
+    highp float _2807 = 2.0 * st.x;
+    highp float _2808 = _2807 - 1.0;
+    highp float _2812 = 2.0 * st.y;
+    highp float _2813 = _2812 - 1.0;
     if (face == 0)
     {
-        return vec3(1.0, 1.0 - _2362, 1.0 - _2357);
+        return vec3(1.0, 1.0 - _2812, 1.0 - _2807);
     }
     if (face == 1)
     {
-        return vec3(-1.0, 1.0 - _2362, _2358);
+        return vec3(-1.0, 1.0 - _2812, _2808);
     }
     if (face == 2)
     {
-        return vec3(_2358, 1.0, _2363);
+        return vec3(_2808, 1.0, _2813);
     }
     if (face == 3)
     {
-        return vec3(_2358, -1.0, 1.0 - _2362);
+        return vec3(_2808, -1.0, 1.0 - _2812);
     }
     if (face == 4)
     {
-        return vec3(_2358, 1.0 - _2362, 1.0);
+        return vec3(_2808, 1.0 - _2812, 1.0);
     }
-    return vec3(_2358, _2363, -1.0);
+    return vec3(_2808, _2813, -1.0);
 }
 
 highp vec3 cube_map_face_vector(highp vec2 uv)
 {
-    bool _2902 = uv.x >= 0.3333333432674407958984375;
-    bool _2908;
-    if (_2902)
+    bool _3352 = uv.x >= 0.3333333432674407958984375;
+    bool _3358;
+    if (_3352)
     {
-        _2908 = uv.x <= 0.666666686534881591796875;
+        _3358 = uv.x <= 0.666666686534881591796875;
     }
     else
     {
-        _2908 = _2902;
+        _3358 = _3352;
     }
-    int _2911;
-    if (_2908)
+    int _3361;
+    if (_3358)
     {
-        _2911 = 1;
+        _3361 = 1;
     }
     else
     {
-        _2911 = (uv.x < 0.3333333432674407958984375) ? 0 : 2;
+        _3361 = (uv.x < 0.3333333432674407958984375) ? 0 : 2;
     }
-    int _2922;
-    if (_2908)
+    int _3372;
+    if (_3358)
     {
-        int _2929;
+        int _3379;
         if (uv.y <= 0.25)
         {
-            _2929 = 0;
+            _3379 = 0;
         }
         else
         {
-            int _2936;
+            int _3386;
             if (uv.y <= 0.5)
             {
-                _2936 = 1;
+                _3386 = 1;
             }
             else
             {
-                _2936 = (uv.y <= 0.75) ? 2 : 3;
+                _3386 = (uv.y <= 0.75) ? 2 : 3;
             }
-            _2929 = _2936;
+            _3379 = _3386;
         }
-        _2922 = _2929;
+        _3372 = _3379;
     }
     else
     {
-        _2922 = 1;
+        _3372 = 1;
     }
-    highp float _2951;
-    if (_2908)
+    highp float _3401;
+    if (_3358)
     {
-        _2951 = uv.x;
+        _3401 = uv.x;
     }
     else
     {
-        _2951 = clamp(uv.x, float(_2911) * 0.3333333432674407958984375, float(_2911 + 1) * 0.3333333432674407958984375);
+        _3401 = clamp(uv.x, float(_3361) * 0.3333333432674407958984375, float(_3361 + 1) * 0.3333333432674407958984375);
     }
-    highp float _2970;
-    if (_2908)
+    highp float _3420;
+    if (_3358)
     {
-        _2970 = uv.y;
+        _3420 = uv.y;
     }
     else
     {
-        _2970 = clamp(uv.y, 0.25, 0.5);
+        _3420 = clamp(uv.y, 0.25, 0.5);
     }
-    int param = _2911;
-    int param_1 = _2922;
+    int param = _3361;
+    int param_1 = _3372;
     int param_2 = cross_face(param, param_1);
-    highp vec2 param_3 = vec2((_2951 * 3.0) - float(_2911), (_2970 * 4.0) - float(_2922));
+    highp vec2 param_3 = vec2((_3401 * 3.0) - float(_3361), (_3420 * 4.0) - float(_3372));
     return cube_face_vector(param_2, param_3);
 }
 
@@ -26683,24 +26683,24 @@ bool column_flips_s(int face)
 highp vec2 column_st(int face, highp vec2 st)
 {
     int param = face;
-    highp vec2 _2654;
+    highp vec2 _3104;
     if (column_flips_s(param))
     {
-        _2654 = vec2(1.0 - st.x, st.y);
+        _3104 = vec2(1.0 - st.x, st.y);
     }
     else
     {
-        _2654 = vec2(st.x, 1.0 - st.y);
+        _3104 = vec2(st.x, 1.0 - st.y);
     }
-    return _2654;
+    return _3104;
 }
 
 highp vec3 cube_column_face_vector(highp vec2 uv)
 {
-    int _3012 = clamp(int(uv.y * 6.0), 0, 5);
-    int param = _3012;
-    highp vec2 param_1 = vec2(uv.x, (uv.y * 6.0) - float(_3012));
-    int param_2 = _3012;
+    int _3462 = clamp(int(uv.y * 6.0), 0, 5);
+    int param = _3462;
+    highp vec2 param_1 = vec2(uv.x, (uv.y * 6.0) - float(_3462));
+    int param_2 = _3462;
     highp vec2 param_3 = column_st(param, param_1);
     return cube_face_vector(param_2, param_3);
 }
@@ -26713,45 +26713,45 @@ highp vec3 cube_column_to_xyz(highp vec2 uv)
 
 highp float shim_copysign(highp float a, highp float b)
 {
-    highp float _559;
+    highp float _614;
     if (b < 0.0)
     {
-        _559 = -abs(a);
+        _614 = -abs(a);
     }
     else
     {
-        _559 = abs(a);
+        _614 = abs(a);
     }
-    return _559;
+    return _614;
 }
 
 highp vec3 equal_area_to_xyz(highp vec2 p)
 {
-    highp float _3042 = (2.0 * p.x) - 1.0;
-    highp float _3047 = (2.0 * p.y) - 1.0;
-    highp float _3050 = abs(_3042);
-    highp float _3053 = abs(_3047);
-    highp float _3058 = 1.0 - (_3050 + _3053);
-    highp float _3062 = 1.0 - abs(_3058);
-    highp float _3066;
-    if (_3062 == 0.0)
+    highp float _3492 = (2.0 * p.x) - 1.0;
+    highp float _3497 = (2.0 * p.y) - 1.0;
+    highp float _3500 = abs(_3492);
+    highp float _3503 = abs(_3497);
+    highp float _3508 = 1.0 - (_3500 + _3503);
+    highp float _3512 = 1.0 - abs(_3508);
+    highp float _3516;
+    if (_3512 == 0.0)
     {
-        _3066 = 1.0;
+        _3516 = 1.0;
     }
     else
     {
-        _3066 = ((_3053 - _3050) / _3062) + 1.0;
+        _3516 = ((_3503 - _3500) / _3512) + 1.0;
     }
-    highp float _3078 = _3066 * 0.785398185253143310546875;
-    highp float _3082 = _3062 * _3062;
-    highp float param = 1.0 - _3082;
-    highp float param_1 = _3058;
-    highp float param_2 = cos(_3078);
-    highp float param_3 = _3042;
-    highp float param_4 = sin(_3078);
-    highp float param_5 = _3047;
-    highp float _3110 = _3062 * sqrt(max(0.0, 2.0 - _3082));
-    return vec3(shim_copysign(param_2, param_3) * _3110, shim_copysign(param, param_1), (-shim_copysign(param_4, param_5)) * _3110);
+    highp float _3528 = _3516 * 0.785398185253143310546875;
+    highp float _3532 = _3512 * _3512;
+    highp float param = 1.0 - _3532;
+    highp float param_1 = _3508;
+    highp float param_2 = cos(_3528);
+    highp float param_3 = _3492;
+    highp float param_4 = sin(_3528);
+    highp float param_5 = _3497;
+    highp float _3560 = _3512 * sqrt(max(0.0, 2.0 - _3532));
+    return vec3(shim_copysign(param_2, param_3) * _3560, shim_copysign(param, param_1), (-shim_copysign(param_4, param_5)) * _3560);
 }
 
 highp vec3 envmap_uv_to_xyz(int mapping, highp vec2 uv)
@@ -26818,41 +26818,41 @@ bool envmap_uv_is_valid(int mapping, highp vec2 uv)
 {
     if ((mapping == 0) || (mapping == 1))
     {
-        highp vec2 _3520 = vec2((2.0 * uv.x) - 1.0, (2.0 * uv.y) - 1.0);
-        return dot(_3520, _3520) <= 1.0;
+        highp vec2 _3969 = vec2((2.0 * uv.x) - 1.0, (2.0 * uv.y) - 1.0);
+        return dot(_3969, _3969) <= 1.0;
     }
     if (mapping == 4)
     {
-        bool _3532 = uv.x >= 0.3333333432674407958984375;
-        bool _3538;
-        if (_3532)
+        bool _3981 = uv.x >= 0.3333333432674407958984375;
+        bool _3987;
+        if (_3981)
         {
-            _3538 = uv.x <= 0.666666686534881591796875;
+            _3987 = uv.x <= 0.666666686534881591796875;
         }
         else
         {
-            _3538 = _3532;
+            _3987 = _3981;
         }
-        bool _3551;
-        if (!_3538)
+        bool _4000;
+        if (!_3987)
         {
-            bool _3544 = uv.y >= 0.25;
-            bool _3550;
-            if (_3544)
+            bool _3993 = uv.y >= 0.25;
+            bool _3999;
+            if (_3993)
             {
-                _3550 = uv.y <= 0.5;
+                _3999 = uv.y <= 0.5;
             }
             else
             {
-                _3550 = _3544;
+                _3999 = _3993;
             }
-            _3551 = _3550;
+            _4000 = _3999;
         }
         else
         {
-            _3551 = _3538;
+            _4000 = _3987;
         }
-        return _3551;
+        return _4000;
     }
     return true;
 }
@@ -26867,25 +26867,25 @@ highp vec2 nearest_valid_envmap_uv(int mapping, highp vec2 uv)
     }
     if ((mapping == 0) || (mapping == 1))
     {
-        highp float _3576 = (2.0 * uv.x) - 1.0;
-        highp float _3580 = (2.0 * uv.y) - 1.0;
-        highp vec2 _3581 = vec2(_3576, _3580);
-        highp float _3586 = sqrt(dot(_3581, _3581));
-        if (_3586 <= 0.0)
+        highp float _4025 = (2.0 * uv.x) - 1.0;
+        highp float _4029 = (2.0 * uv.y) - 1.0;
+        highp vec2 _4030 = vec2(_4025, _4029);
+        highp float _4035 = sqrt(dot(_4030, _4030));
+        if (_4035 <= 0.0)
         {
             return uv;
         }
-        highp float _3596 = 0.99989998340606689453125 / _3586;
-        return vec2(0.5 * ((_3576 * _3596) + 1.0), 0.5 * ((_3580 * _3596) + 1.0));
+        highp float _4045 = 0.99989998340606689453125 / _4035;
+        return vec2(0.5 * ((_4025 * _4045) + 1.0), 0.5 * ((_4029 * _4045) + 1.0));
     }
     if (mapping == 4)
     {
-        highp vec2 _3621 = vec2(clamp(uv.x, 0.3333333432674407958984375, 0.666666686534881591796875), uv.y);
-        highp vec2 _3628 = vec2(uv.x, clamp(uv.y, 0.25, 0.5));
-        highp vec2 _3632 = _3621 - uv;
-        highp vec2 _3636 = _3628 - uv;
-        bvec2 _3647 = bvec2(dot(_3632, _3632) <= dot(_3636, _3636));
-        return vec2(_3647.x ? _3621.x : _3628.x, _3647.y ? _3621.y : _3628.y);
+        highp vec2 _4070 = vec2(clamp(uv.x, 0.3333333432674407958984375, 0.666666686534881591796875), uv.y);
+        highp vec2 _4077 = vec2(uv.x, clamp(uv.y, 0.25, 0.5));
+        highp vec2 _4081 = _4070 - uv;
+        highp vec2 _4085 = _4077 - uv;
+        bvec2 _4096 = bvec2(dot(_4081, _4081) <= dot(_4085, _4085));
+        return vec2(_4096.x ? _4070.x : _4077.x, _4096.y ? _4070.y : _4077.y);
     }
     return uv;
 }
@@ -26899,14 +26899,14 @@ highp vec3 envmap_remap_dir(int dst, highp mat3 rotation, highp vec2 uv)
 
 int cube_face_of(highp vec3 d)
 {
-    highp float _2418 = abs(d.x);
-    highp float _2422 = abs(d.y);
-    highp float _2426 = abs(d.z);
-    if ((_2418 >= _2422) && (_2418 >= _2426))
+    highp float _2868 = abs(d.x);
+    highp float _2872 = abs(d.y);
+    highp float _2876 = abs(d.z);
+    if ((_2868 >= _2872) && (_2868 >= _2876))
     {
         return int(d.x < 0.0);
     }
-    if (_2422 >= _2426)
+    if (_2872 >= _2876)
     {
         return (d.y < 0.0) ? 3 : 2;
     }
@@ -26915,91 +26915,91 @@ int cube_face_of(highp vec3 d)
 
 highp vec2 cube_face_st(int face, highp vec3 d)
 {
-    highp float _2460;
+    highp float _2910;
     if (face == 0)
     {
-        _2460 = d.x;
+        _2910 = d.x;
     }
     else
     {
-        highp float _2468;
+        highp float _2918;
         if (face == 1)
         {
-            _2468 = -d.x;
+            _2918 = -d.x;
         }
         else
         {
-            highp float _2477;
+            highp float _2927;
             if (face == 2)
             {
-                _2477 = d.y;
+                _2927 = d.y;
             }
             else
             {
-                highp float _2485;
+                highp float _2935;
                 if (face == 3)
                 {
-                    _2485 = -d.y;
+                    _2935 = -d.y;
                 }
                 else
                 {
-                    highp float _2494;
+                    highp float _2944;
                     if (face == 4)
                     {
-                        _2494 = d.z;
+                        _2944 = d.z;
                     }
                     else
                     {
-                        _2494 = -d.z;
+                        _2944 = -d.z;
                     }
-                    _2485 = _2494;
+                    _2935 = _2944;
                 }
-                _2477 = _2485;
+                _2927 = _2935;
             }
-            _2468 = _2477;
+            _2918 = _2927;
         }
-        _2460 = _2468;
+        _2910 = _2918;
     }
-    highp vec3 _2513 = d / vec3(max(_2460, 9.9999999747524270787835121154785e-07));
+    highp vec3 _2963 = d / vec3(max(_2910, 9.9999999747524270787835121154785e-07));
     highp float a;
     highp float b;
     if (face == 0)
     {
-        a = -_2513.z;
-        b = -_2513.y;
+        a = -_2963.z;
+        b = -_2963.y;
     }
     else
     {
         if (face == 1)
         {
-            a = _2513.z;
-            b = -_2513.y;
+            a = _2963.z;
+            b = -_2963.y;
         }
         else
         {
             if (face == 2)
             {
-                a = _2513.x;
-                b = _2513.z;
+                a = _2963.x;
+                b = _2963.z;
             }
             else
             {
                 if (face == 3)
                 {
-                    a = _2513.x;
-                    b = -_2513.z;
+                    a = _2963.x;
+                    b = -_2963.z;
                 }
                 else
                 {
                     if (face == 4)
                     {
-                        a = _2513.x;
-                        b = -_2513.y;
+                        a = _2963.x;
+                        b = -_2963.y;
                     }
                     else
                     {
-                        a = _2513.x;
-                        b = _2513.y;
+                        a = _2963.x;
+                        b = _2963.y;
                     }
                 }
             }
@@ -27010,22 +27010,22 @@ highp vec2 cube_face_st(int face, highp vec3 d)
 
 highp vec2 xyz_to_angular(highp vec3 xyz)
 {
-    highp float _3126 = acos(clamp(xyz.z, -1.0, 1.0));
-    highp float _3132 = atan(xyz.y, xyz.x);
-    return vec2(0.5 * (((_3126 * 0.3183098733425140380859375) * cos(_3132)) + 1.0), 0.5 * (((_3126 * (-0.3183098733425140380859375)) * sin(_3132)) + 1.0));
+    highp float _3576 = acos(clamp(xyz.z, -1.0, 1.0));
+    highp float _3582 = atan(xyz.y, xyz.x);
+    return vec2(0.5 * (((_3576 * 0.3183098733425140380859375) * cos(_3582)) + 1.0), 0.5 * (((_3576 * (-0.3183098733425140380859375)) * sin(_3582)) + 1.0));
 }
 
 highp vec2 xyz_to_mirror_ball(highp vec3 xyz)
 {
-    highp float _3165 = atan(xyz.y, xyz.x);
-    highp float _3169 = sin(acos(clamp(xyz.z, -1.0, 1.0)) * 0.5);
-    return vec2(0.5 * ((_3169 * cos(_3165)) + 1.0), 0.5 * (((-_3169) * sin(_3165)) + 1.0));
+    highp float _3615 = atan(xyz.y, xyz.x);
+    highp float _3619 = sin(acos(clamp(xyz.z, -1.0, 1.0)) * 0.5);
+    return vec2(0.5 * ((_3619 * cos(_3615)) + 1.0), 0.5 * (((-_3619) * sin(_3615)) + 1.0));
 }
 
 highp float longitude_u(highp float theta)
 {
-    highp float _3190 = 0.75 - (theta * 0.15915493667125701904296875);
-    return _3190 - floor(_3190);
+    highp float _3639 = 0.75 - (theta * 0.15915493667125701904296875);
+    return _3639 - floor(_3639);
 }
 
 highp vec2 xyz_to_lat_long(highp vec3 xyz)
@@ -27068,61 +27068,61 @@ ivec2 cross_cell(int face)
 highp vec2 xyz_to_cube_map(highp vec3 xyz)
 {
     highp vec3 param = xyz;
-    int _3231 = cube_face_of(param);
-    int param_1 = _3231;
+    int _3680 = cube_face_of(param);
+    int param_1 = _3680;
     highp vec3 param_2 = xyz;
-    highp vec2 _3237 = cube_face_st(param_1, param_2);
-    int param_3 = _3231;
-    ivec2 _3241 = cross_cell(param_3);
-    return vec2((float(_3241.x) + _3237.x) * 0.3333333432674407958984375, (float(_3241.y) + _3237.y) * 0.25);
+    highp vec2 _3686 = cube_face_st(param_1, param_2);
+    int param_3 = _3680;
+    ivec2 _3690 = cross_cell(param_3);
+    return vec2((float(_3690.x) + _3686.x) * 0.3333333432674407958984375, (float(_3690.y) + _3686.y) * 0.25);
 }
 
 highp vec2 xyz_to_cube_column(highp vec3 xyz)
 {
     highp vec3 param = xyz;
-    int _3262 = cube_face_of(param);
-    int param_1 = _3262;
+    int _3711 = cube_face_of(param);
+    int param_1 = _3711;
     highp vec3 param_2 = xyz;
-    int param_3 = _3262;
+    int param_3 = _3711;
     highp vec2 param_4 = cube_face_st(param_1, param_2);
-    highp vec2 _3272 = column_st(param_3, param_4);
-    return vec2(_3272.x, (float(_3262) + _3272.y) * 0.16666667163372039794921875);
+    highp vec2 _3721 = column_st(param_3, param_4);
+    return vec2(_3721.x, (float(_3711) + _3721.y) * 0.16666667163372039794921875);
 }
 
 highp vec2 xyz_to_equal_area(highp vec3 xyz)
 {
-    highp float _3289 = -xyz.z;
-    highp float _3296 = abs(xyz.x);
-    highp float _3300 = abs(_3289);
-    highp float _3309 = sqrt(max(0.0, 1.0 - abs(xyz.y)));
-    highp float _3313 = max(_3296, _3300);
-    highp float _3317;
-    if (_3313 == 0.0)
+    highp float _3738 = -xyz.z;
+    highp float _3745 = abs(xyz.x);
+    highp float _3749 = abs(_3738);
+    highp float _3758 = sqrt(max(0.0, 1.0 - abs(xyz.y)));
+    highp float _3762 = max(_3745, _3749);
+    highp float _3766;
+    if (_3762 == 0.0)
     {
-        _3317 = 0.0;
+        _3766 = 0.0;
     }
     else
     {
-        _3317 = min(_3296, _3300) / _3313;
+        _3766 = min(_3745, _3749) / _3762;
     }
-    highp float phi = 4.0675854506844189018011093139648e-06 + (_3317 * (0.63622653484344482421875 + (_3317 * (0.006157201714813709259033203125 + (_3317 * ((-0.2473337352275848388671875) + (_3317 * (0.08817707002162933349609375 + (_3317 * (0.0419038832187652587890625 + (_3317 * (-0.0251390971243381500244140625))))))))))));
-    if (_3296 < _3300)
+    highp float phi = 4.0675854506844189018011093139648e-06 + (_3766 * (0.63622653484344482421875 + (_3766 * (0.006157201714813709259033203125 + (_3766 * ((-0.2473337352275848388671875) + (_3766 * (0.08817707002162933349609375 + (_3766 * (0.0419038832187652587890625 + (_3766 * (-0.0251390971243381500244140625))))))))))));
+    if (_3745 < _3749)
     {
         phi = 1.0 - phi;
     }
-    highp float _3363 = phi * _3309;
-    highp float v = _3363;
-    highp float u = _3309 - _3363;
+    highp float _3812 = phi * _3758;
+    highp float v = _3812;
+    highp float u = _3758 - _3812;
     if (xyz.y < 0.0)
     {
-        highp float _3374 = u;
+        highp float _3823 = u;
         u = 1.0 - v;
-        v = 1.0 - _3374;
+        v = 1.0 - _3823;
     }
     highp float param = u;
     highp float param_1 = xyz.x;
     highp float param_2 = v;
-    highp float param_3 = _3289;
+    highp float param_3 = _3738;
     return vec2(0.5 * (shim_copysign(param, param_1) + 1.0), 0.5 * (shim_copysign(param_2, param_3) + 1.0));
 }
 
@@ -27165,39 +27165,39 @@ highp vec2 envmap_xyz_to_uv(int mapping, highp vec3 xyz)
 highp vec2 envmap_chart_point(int mapping, int chart, highp vec3 d)
 {
     int param = mapping;
-    highp vec2 _4448;
+    highp vec2 _4897;
     if (envmap_is_cube(param))
     {
         int param_1 = chart;
         highp vec3 param_2 = d;
-        _4448 = cube_face_st(param_1, param_2);
+        _4897 = cube_face_st(param_1, param_2);
     }
     else
     {
         int param_3 = mapping;
         highp vec3 param_4 = d;
-        _4448 = envmap_xyz_to_uv(param_3, param_4);
+        _4897 = envmap_xyz_to_uv(param_3, param_4);
     }
-    return _4448;
+    return _4897;
 }
 
 highp vec3 envmap_locate(int mapping, highp vec3 d)
 {
     int param = mapping;
-    int _4469;
+    int _4918;
     if (envmap_is_cube(param))
     {
         highp vec3 param_1 = d;
-        _4469 = cube_face_of(param_1);
+        _4918 = cube_face_of(param_1);
     }
     else
     {
-        _4469 = 0;
+        _4918 = 0;
     }
     int param_2 = mapping;
-    int param_3 = _4469;
+    int param_3 = _4918;
     highp vec3 param_4 = d;
-    return vec3(envmap_chart_point(param_2, param_3, param_4), float(_4469));
+    return vec3(envmap_chart_point(param_2, param_3, param_4), float(_4918));
 }
 
 ivec2 envmap_chart_size(EnvSource src, int level)
@@ -27210,8 +27210,8 @@ ivec2 envmap_chart_size(EnvSource src, int level)
         ivec2 param_2 = src.size;
         s = ivec2(envmap_face_size(param_1, param_2));
     }
-    highp float _4147 = pow(src.ratio, float(level));
-    return ivec2(max(1, int(floor((float(s.x) / _4147) + 9.9999997473787516355514526367188e-05))), max(1, int(floor((float(s.y) / _4147) + 9.9999997473787516355514526367188e-05))));
+    highp float _4596 = pow(src.ratio, float(level));
+    return ivec2(max(1, int(floor((float(s.x) / _4596) + 9.9999997473787516355514526367188e-05))), max(1, int(floor((float(s.y) / _4596) + 9.9999997473787516355514526367188e-05))));
 }
 
 highp vec2 envmap_pixel_step(int mapping, int chart, int dst, highp mat3 rotation, highp vec2 uv, highp vec2 h, highp vec2 st)
@@ -27222,68 +27222,68 @@ highp vec2 envmap_pixel_step(int mapping, int chart, int dst, highp mat3 rotatio
     int param_3 = mapping;
     int param_4 = chart;
     highp vec3 param_5 = envmap_remap_dir(param, param_1, param_2);
-    highp vec2 _4952 = envmap_chart_point(param_3, param_4, param_5) - st;
+    highp vec2 _5401 = envmap_chart_point(param_3, param_4, param_5) - st;
     int param_6 = dst;
     highp mat3 param_7 = rotation;
     highp vec2 param_8 = uv - h;
     int param_9 = mapping;
     int param_10 = chart;
     highp vec3 param_11 = envmap_remap_dir(param_6, param_7, param_8);
-    highp vec2 _4970 = st - envmap_chart_point(param_9, param_10, param_11);
-    bvec2 _4980 = bvec2(dot(_4952, _4952) <= dot(_4970, _4970));
-    return vec2(_4980.x ? _4952.x : _4970.x, _4980.y ? _4952.y : _4970.y) * 2.0;
+    highp vec2 _5419 = st - envmap_chart_point(param_9, param_10, param_11);
+    bvec2 _5429 = bvec2(dot(_5401, _5401) <= dot(_5419, _5419));
+    return vec2(_5429.x ? _5401.x : _5419.x, _5429.y ? _5401.y : _5419.y) * 2.0;
 }
 
 highp float envmap_read_variance(EnvSource src, int level)
 {
-    highp float _4765 = src.ratio * src.ratio;
-    highp float _4770 = pow(_4765, float(level));
-    return ((src.spread * (_4770 - 1.0)) / (_4765 - 1.0)) + (_4770 * 0.16666667163372039794921875);
+    highp float _5214 = src.ratio * src.ratio;
+    highp float _5219 = pow(_5214, float(level));
+    return ((src.spread * (_5219 - 1.0)) / (_5214 - 1.0)) + (_5219 * 0.16666667163372039794921875);
 }
 
 ivec3 envmap_wrap_face_texel(int face, ivec2 p, int n)
 {
-    bool _4308 = p.x >= 0;
-    bool _4314;
-    if (_4308)
+    bool _4757 = p.x >= 0;
+    bool _4763;
+    if (_4757)
     {
-        _4314 = p.y >= 0;
+        _4763 = p.y >= 0;
     }
     else
     {
-        _4314 = _4308;
+        _4763 = _4757;
     }
-    bool _4321;
-    if (_4314)
+    bool _4770;
+    if (_4763)
     {
-        _4321 = p.x < n;
+        _4770 = p.x < n;
     }
     else
     {
-        _4321 = _4314;
+        _4770 = _4763;
     }
-    bool _4328;
-    if (_4321)
+    bool _4777;
+    if (_4770)
     {
-        _4328 = p.y < n;
+        _4777 = p.y < n;
     }
     else
     {
-        _4328 = _4321;
+        _4777 = _4770;
     }
-    if (_4328)
+    if (_4777)
     {
         return ivec3(face, p.x, p.y);
     }
     int param = face;
     highp vec2 param_1 = vec2((float(p.x) + 0.5) / float(n), (float(p.y) + 0.5) / float(n));
-    highp vec3 _4357 = cube_face_vector(param, param_1);
-    highp vec3 param_2 = _4357;
-    int _4361 = cube_face_of(param_2);
-    int param_3 = _4361;
-    highp vec3 param_4 = _4357;
-    highp vec2 _4367 = cube_face_st(param_3, param_4);
-    return ivec3(_4361, clamp(int(floor(_4367.x * float(n))), 0, n - 1), clamp(int(floor(_4367.y * float(n))), 0, n - 1));
+    highp vec3 _4806 = cube_face_vector(param, param_1);
+    highp vec3 param_2 = _4806;
+    int _4810 = cube_face_of(param_2);
+    int param_3 = _4810;
+    highp vec3 param_4 = _4806;
+    highp vec2 _4816 = cube_face_st(param_3, param_4);
+    return ivec3(_4810, clamp(int(floor(_4816.x * float(n))), 0, n - 1), clamp(int(floor(_4816.y * float(n))), 0, n - 1));
 }
 
 ivec2 envmap_face_texel_in_image(int mapping, int face, ivec2 p, int n)
@@ -27291,37 +27291,37 @@ ivec2 envmap_face_texel_in_image(int mapping, int face, ivec2 p, int n)
     if (mapping == 5)
     {
         int param = face;
-        ivec2 _2709;
+        ivec2 _3159;
         if (column_flips_s(param))
         {
-            _2709 = ivec2((n - 1) - p.x, (face * n) + p.y);
+            _3159 = ivec2((n - 1) - p.x, (face * n) + p.y);
         }
         else
         {
-            _2709 = ivec2(p.x, (((face * n) + n) - 1) - p.y);
+            _3159 = ivec2(p.x, (((face * n) + n) - 1) - p.y);
         }
-        return _2709;
+        return _3159;
     }
     int param_1 = face;
-    ivec2 _2742 = cross_cell(param_1);
-    return ivec2((_2742.x * n) + p.x, (_2742.y * n) + p.y);
+    ivec2 _3192 = cross_cell(param_1);
+    return ivec2((_3192.x * n) + p.x, (_3192.y * n) + p.y);
 }
 
 highp float fetch_channel(ivec2 p, int level, highp sampler2D SPIRV_Cross_Combinedtexsmp)
 {
-    ivec2 _4013 = textureSize(SPIRV_Cross_Combinedtexsmp, 0);
-    bool _4017 = _4013.x == 1;
-    bool _4023;
-    if (_4017)
+    ivec2 _4462 = textureSize(SPIRV_Cross_Combinedtexsmp, 0);
+    bool _4466 = _4462.x == 1;
+    bool _4472;
+    if (_4466)
     {
-        _4023 = _4013.y == 1;
+        _4472 = _4462.y == 1;
     }
     else
     {
-        _4023 = _4017;
+        _4472 = _4466;
     }
-    bvec2 _4030 = bvec2(_4023);
-    return texelFetch(SPIRV_Cross_Combinedtexsmp, ivec2(_4030.x ? ivec2(0).x : p.x, _4030.y ? ivec2(0).y : p.y), _4023 ? 0 : level).x;
+    bvec2 _4479 = bvec2(_4472);
+    return texelFetch(SPIRV_Cross_Combinedtexsmp, ivec2(_4479.x ? ivec2(0).x : p.x, _4479.y ? ivec2(0).y : p.y), _4472 ? 0 : level).x;
 }
 
 highp vec4 fetch_shown(ivec2 p, int level)
@@ -27340,20 +27340,20 @@ highp vec4 fetch_shown(ivec2 p, int level)
 highp vec4 envmap_fetch(EnvSource src, int level, int chart, ivec2 size, ivec2 p)
 {
     int param = src.mapping;
-    ivec2 _4100;
+    ivec2 _4549;
     if (envmap_is_cube(param))
     {
         int param_1 = src.mapping;
         int param_2 = chart;
         ivec2 param_3 = p;
         int param_4 = size.x;
-        _4100 = envmap_face_texel_in_image(param_1, param_2, param_3, param_4);
+        _4549 = envmap_face_texel_in_image(param_1, param_2, param_3, param_4);
     }
     else
     {
-        _4100 = p;
+        _4549 = p;
     }
-    ivec2 param_5 = _4100;
+    ivec2 param_5 = _4549;
     int param_6 = level;
     return fetch_shown(param_5, param_6);
 }
@@ -27375,30 +27375,30 @@ ivec2 envmap_wrap_texel(int mapping, ivec2 p, ivec2 size)
     {
         if ((x < 0) || (x >= size.x))
         {
-            int _4213;
+            int _4662;
             if (x < 0)
             {
-                _4213 = (-1) - x;
+                _4662 = (-1) - x;
             }
             else
             {
-                _4213 = ((2 * size.x) - 1) - x;
+                _4662 = ((2 * size.x) - 1) - x;
             }
-            x = _4213;
+            x = _4662;
             y = (size.y - 1) - y;
         }
         if ((y < 0) || (y >= size.y))
         {
-            int _4240;
+            int _4689;
             if (y < 0)
             {
-                _4240 = (-1) - y;
+                _4689 = (-1) - y;
             }
             else
             {
-                _4240 = ((2 * size.y) - 1) - y;
+                _4689 = ((2 * size.y) - 1) - y;
             }
-            y = _4240;
+            y = _4689;
             x = (size.x - 1) - x;
         }
     }
@@ -27408,16 +27408,16 @@ ivec2 envmap_wrap_texel(int mapping, ivec2 p, ivec2 size)
         {
             if ((y < 0) || (y >= size.y))
             {
-                int _4274;
+                int _4723;
                 if (y < 0)
                 {
-                    _4274 = (-1) - y;
+                    _4723 = (-1) - y;
                 }
                 else
                 {
-                    _4274 = ((2 * size.y) - 1) - y;
+                    _4723 = ((2 * size.y) - 1) - y;
                 }
-                y = _4274;
+                y = _4723;
                 x += (size.x / 2);
             }
             int param = x;
@@ -27436,12 +27436,12 @@ highp vec4 envmap_texel(EnvSource src, int level, int chart, ivec2 size, ivec2 p
         int param_1 = chart;
         ivec2 param_2 = p;
         int param_3 = size.x;
-        ivec3 _4407 = envmap_wrap_face_texel(param_1, param_2, param_3);
+        ivec3 _4856 = envmap_wrap_face_texel(param_1, param_2, param_3);
         EnvSource param_4 = src;
         int param_5 = level;
-        int param_6 = _4407.x;
+        int param_6 = _4856.x;
         ivec2 param_7 = size;
-        ivec2 param_8 = ivec2(_4407.yz);
+        ivec2 param_8 = ivec2(_4856.yz);
         return envmap_fetch(param_4, param_5, param_6, param_7, param_8);
     }
     int param_9 = src.mapping;
@@ -27459,45 +27459,45 @@ highp vec4 envmap_bilinear(EnvSource src, int level, int chart, ivec2 size, high
 {
     highp vec3 at = vec3(st.x, st.y, float(chart));
     int param = src.mapping;
-    bool _4505 = envmap_is_cube(param);
-    bool _4532;
-    if (_4505)
+    bool _4954 = envmap_is_cube(param);
+    bool _4981;
+    if (_4954)
     {
-        bool _4510 = st.x < 0.0;
-        bool _4517;
-        if (!_4510)
+        bool _4959 = st.x < 0.0;
+        bool _4966;
+        if (!_4959)
         {
-            _4517 = st.x > 1.0;
+            _4966 = st.x > 1.0;
         }
         else
         {
-            _4517 = _4510;
+            _4966 = _4959;
         }
-        bool _4524;
-        if (!_4517)
+        bool _4973;
+        if (!_4966)
         {
-            _4524 = st.y < 0.0;
+            _4973 = st.y < 0.0;
         }
         else
         {
-            _4524 = _4517;
+            _4973 = _4966;
         }
-        bool _4531;
-        if (!_4524)
+        bool _4980;
+        if (!_4973)
         {
-            _4531 = st.y > 1.0;
+            _4980 = st.y > 1.0;
         }
         else
         {
-            _4531 = _4524;
+            _4980 = _4973;
         }
-        _4532 = _4531;
+        _4981 = _4980;
     }
     else
     {
-        _4532 = _4505;
+        _4981 = _4954;
     }
-    if (_4532)
+    if (_4981)
     {
         int param_1 = chart;
         highp vec2 param_2 = st;
@@ -27505,44 +27505,44 @@ highp vec4 envmap_bilinear(EnvSource src, int level, int chart, ivec2 size, high
         highp vec3 param_4 = cube_face_vector(param_1, param_2);
         at = envmap_locate(param_3, param_4);
     }
-    int _4548 = int(at.z);
-    highp float _4556 = (at.x * float(size.x)) - 0.5;
-    highp float _4564 = (at.y * float(size.y)) - 0.5;
-    highp float _4567 = floor(_4556);
-    highp float _4570 = floor(_4564);
-    highp float _4574 = _4556 - _4567;
-    highp float _4578 = _4564 - _4570;
-    int _4581 = int(_4567);
-    int _4584 = int(_4570);
+    int _4997 = int(at.z);
+    highp float _5005 = (at.x * float(size.x)) - 0.5;
+    highp float _5013 = (at.y * float(size.y)) - 0.5;
+    highp float _5016 = floor(_5005);
+    highp float _5019 = floor(_5013);
+    highp float _5023 = _5005 - _5016;
+    highp float _5027 = _5013 - _5019;
+    int _5030 = int(_5016);
+    int _5033 = int(_5019);
     highp vec4 sum = vec4(0.0);
-    highp float _4603;
-    highp float _4613;
+    highp float _5052;
+    highp float _5062;
     for (int k = 0; k < 4; k++)
     {
-        int _4597 = k % 2;
-        int _4600 = k / 2;
-        if (_4597 == 0)
+        int _5046 = k % 2;
+        int _5049 = k / 2;
+        if (_5046 == 0)
         {
-            _4603 = 1.0 - _4574;
+            _5052 = 1.0 - _5023;
         }
         else
         {
-            _4603 = _4574;
+            _5052 = _5023;
         }
-        if (_4600 == 0)
+        if (_5049 == 0)
         {
-            _4613 = 1.0 - _4578;
+            _5062 = 1.0 - _5027;
         }
         else
         {
-            _4613 = _4578;
+            _5062 = _5027;
         }
         EnvSource param_5 = src;
         int param_6 = level;
-        int param_7 = _4548;
+        int param_7 = _4997;
         ivec2 param_8 = size;
-        ivec2 param_9 = ivec2(_4581 + _4597, _4584 + _4600);
-        sum += (envmap_texel(param_5, param_6, param_7, param_8, param_9) * (_4603 * _4613));
+        ivec2 param_9 = ivec2(_5030 + _5046, _5033 + _5049);
+        sum += (envmap_texel(param_5, param_6, param_7, param_8, param_9) * (_5052 * _5062));
     }
     return sum;
 }
@@ -27551,29 +27551,29 @@ highp vec4 envmap_probe_line(EnvSource src, int level, int chart, highp vec2 st,
 {
     EnvSource param = src;
     int param_1 = level;
-    ivec2 _4789 = envmap_chart_size(param, param_1);
+    ivec2 _5238 = envmap_chart_size(param, param_1);
     EnvSource param_2 = src;
     int param_3 = level;
-    highp float _4796 = sqrt(envmap_read_variance(param_2, param_3));
+    highp float _5245 = sqrt(envmap_read_variance(param_2, param_3));
     int half_n = 0;
     highp float spacing = 0.0;
     highp float a = 0.0;
-    bool _4806 = (sigma > 0.0) && (sigma <= _4796);
-    if (_4806)
+    bool _5255 = (sigma > 0.0) && (sigma <= _5245);
+    if (_5255)
     {
         half_n = 1;
-        spacing = _4796;
-        a = ((0.5 * sigma) * sigma) / (_4796 * _4796);
+        spacing = _5245;
+        a = ((0.5 * sigma) * sigma) / (_5245 * _5245);
     }
     else
     {
         if (sigma > 0.0)
         {
-            highp float _4827 = min(2.0 * _4796, sigma);
-            spacing = _4827;
-            int _4833 = int(ceil((3.0 * sigma) / _4827));
-            half_n = _4833;
-            if (_4833 > max_half)
+            highp float _5276 = min(2.0 * _5245, sigma);
+            spacing = _5276;
+            int _5282 = int(ceil((3.0 * sigma) / _5276));
+            half_n = _5282;
+            if (_5282 > max_half)
             {
                 half_n = max_half;
                 spacing = (3.0 * sigma) / float(max_half);
@@ -27582,200 +27582,200 @@ highp vec4 envmap_probe_line(EnvSource src, int level, int chart, highp vec2 st,
     }
     highp vec4 sum = vec4(0.0);
     highp float total = 0.0;
-    int _4849 = -half_n;
-    highp float _4865;
-    highp float _4870;
-    highp float _4882;
-    for (int i = _4849; i <= half_n; i++)
+    int _5298 = -half_n;
+    highp float _5314;
+    highp float _5319;
+    highp float _5331;
+    for (int i = _5298; i <= half_n; i++)
     {
-        highp float _4862 = float(i) * spacing;
-        if (_4806)
+        highp float _5311 = float(i) * spacing;
+        if (_5255)
         {
             if (i == 0)
             {
-                _4870 = 1.0 - (2.0 * a);
+                _5319 = 1.0 - (2.0 * a);
             }
             else
             {
-                _4870 = a;
+                _5319 = a;
             }
-            _4865 = _4870;
+            _5314 = _5319;
         }
         else
         {
             if (half_n == 0)
             {
-                _4882 = 1.0;
+                _5331 = 1.0;
             }
             else
             {
-                _4882 = exp((((-0.5) * _4862) * _4862) / (sigma * sigma));
+                _5331 = exp((((-0.5) * _5311) * _5311) / (sigma * sigma));
             }
-            _4865 = _4882;
+            _5314 = _5331;
         }
         EnvSource param_4 = src;
         int param_5 = level;
         int param_6 = chart;
-        ivec2 param_7 = _4789;
-        highp vec2 param_8 = st + (dir * _4862);
-        sum += (envmap_bilinear(param_4, param_5, param_6, param_7, param_8) * _4865);
-        total += _4865;
+        ivec2 param_7 = _5238;
+        highp vec2 param_8 = st + (dir * _5311);
+        sum += (envmap_bilinear(param_4, param_5, param_6, param_7, param_8) * _5314);
+        total += _5314;
     }
-    highp vec4 _4923;
-    if (_4806)
+    highp vec4 _5372;
+    if (_5255)
     {
-        _4923 = sum;
+        _5372 = sum;
     }
     else
     {
-        _4923 = sum / vec4(total);
+        _5372 = sum / vec4(total);
     }
-    return _4923;
+    return _5372;
 }
 
 highp vec4 envmap_ewa(EnvSource src, int dst, highp mat3 rotation, ivec2 pixel, ivec2 size, int max_aniso)
 {
     int param = dst;
     highp vec2 param_1 = vec2((float(pixel.x) + 0.5) / float(size.x), (float(pixel.y) + 0.5) / float(size.y));
-    highp vec2 _5006 = nearest_valid_envmap_uv(param, param_1);
+    highp vec2 _5455 = nearest_valid_envmap_uv(param, param_1);
     int param_2 = dst;
     highp mat3 param_3 = rotation;
-    highp vec2 param_4 = _5006;
+    highp vec2 param_4 = _5455;
     int param_5 = src.mapping;
     highp vec3 param_6 = envmap_remap_dir(param_2, param_3, param_4);
-    highp vec3 _5019 = envmap_locate(param_5, param_6);
-    int _5023 = int(_5019.z);
-    highp vec2 _5029 = vec2(_5019.xy);
+    highp vec3 _5468 = envmap_locate(param_5, param_6);
+    int _5472 = int(_5468.z);
+    highp vec2 _5478 = vec2(_5468.xy);
     EnvSource param_7 = src;
     int param_8 = 0;
-    ivec2 _5034 = envmap_chart_size(param_7, param_8);
-    highp vec2 _5042 = vec2(float(_5034.x), float(_5034.y));
+    ivec2 _5483 = envmap_chart_size(param_7, param_8);
+    highp vec2 _5491 = vec2(float(_5483.x), float(_5483.y));
     int param_9 = src.mapping;
-    int param_10 = _5023;
+    int param_10 = _5472;
     int param_11 = dst;
     highp mat3 param_12 = rotation;
-    highp vec2 param_13 = _5006;
+    highp vec2 param_13 = _5455;
     highp vec2 param_14 = vec2(0.5 / float(size.x), 0.0);
-    highp vec2 param_15 = _5029;
-    highp vec2 _5065 = envmap_pixel_step(param_9, param_10, param_11, param_12, param_13, param_14, param_15) * _5042;
+    highp vec2 param_15 = _5478;
+    highp vec2 _5514 = envmap_pixel_step(param_9, param_10, param_11, param_12, param_13, param_14, param_15) * _5491;
     int param_16 = src.mapping;
-    int param_17 = _5023;
+    int param_17 = _5472;
     int param_18 = dst;
     highp mat3 param_19 = rotation;
-    highp vec2 param_20 = _5006;
+    highp vec2 param_20 = _5455;
     highp vec2 param_21 = vec2(0.0, 0.5 / float(size.y));
-    highp vec2 param_22 = _5029;
-    highp vec2 _5088 = envmap_pixel_step(param_16, param_17, param_18, param_19, param_20, param_21, param_22) * _5042;
-    highp float _5091 = _5065.x;
-    highp float _5096 = _5088.x;
-    highp float _5101 = 0.25 * ((_5091 * _5091) + (_5096 * _5096));
-    highp float _5104 = _5065.y;
-    highp float _5109 = _5088.y;
-    highp float _5114 = 0.25 * ((_5104 * _5104) + (_5109 * _5109));
-    highp float _5127 = 0.25 * ((_5091 * _5104) + (_5096 * _5109));
-    highp float _5132 = 0.5 * (_5101 + _5114);
-    highp float _5136 = _5101 - _5114;
-    highp float _5147 = sqrt(max(0.0, ((0.25 * _5136) * _5136) + (_5127 * _5127)));
-    highp float _5151 = _5132 + _5147;
-    highp float minor = max(0.0, _5132 - _5147);
-    highp vec2 _5164;
-    if (abs(_5127) > (9.9999999600419720025001879548654e-13 * _5151))
+    highp vec2 param_22 = _5478;
+    highp vec2 _5537 = envmap_pixel_step(param_16, param_17, param_18, param_19, param_20, param_21, param_22) * _5491;
+    highp float _5540 = _5514.x;
+    highp float _5545 = _5537.x;
+    highp float _5550 = 0.25 * ((_5540 * _5540) + (_5545 * _5545));
+    highp float _5553 = _5514.y;
+    highp float _5558 = _5537.y;
+    highp float _5563 = 0.25 * ((_5553 * _5553) + (_5558 * _5558));
+    highp float _5576 = 0.25 * ((_5540 * _5553) + (_5545 * _5558));
+    highp float _5581 = 0.5 * (_5550 + _5563);
+    highp float _5585 = _5550 - _5563;
+    highp float _5596 = sqrt(max(0.0, ((0.25 * _5585) * _5585) + (_5576 * _5576)));
+    highp float _5600 = _5581 + _5596;
+    highp float minor = max(0.0, _5581 - _5596);
+    highp vec2 _5613;
+    if (abs(_5576) > (9.9999999600419720025001879548654e-13 * _5600))
     {
-        _5164 = normalize(vec2(_5151 - _5114, _5127));
+        _5613 = normalize(vec2(_5600 - _5563, _5576));
     }
     else
     {
-        bvec2 _5179 = bvec2(_5101 >= _5114);
-        _5164 = vec2(_5179.x ? vec2(1.0, 0.0).x : vec2(0.0, 1.0).x, _5179.y ? vec2(1.0, 0.0).y : vec2(0.0, 1.0).y);
+        bvec2 _5628 = bvec2(_5550 >= _5563);
+        _5613 = vec2(_5628.x ? vec2(1.0, 0.0).x : vec2(0.0, 1.0).x, _5628.y ? vec2(1.0, 0.0).y : vec2(0.0, 1.0).y);
     }
-    int _5184 = max(1, max_aniso);
+    int _5633 = max(1, max_aniso);
     int lo = 0;
     int hi = 0;
     highp float w = 0.0;
     highp float g_lo = 0.0;
     highp float g_hi = 0.0;
-    if (_5151 > 0.0)
+    if (_5600 > 0.0)
     {
-        highp float _5194 = minor;
-        highp float _5201 = max(_5194, _5151 / float(_5184 * _5184));
-        minor = _5201;
-        highp float _5207 = src.ratio * src.ratio;
-        highp float _5213 = src.spread / (_5207 - 1.0);
-        int _5231 = clamp(int(floor((log((_5201 + _5213) / (_5213 + 0.16666667163372039794921875)) / log(_5207)) + 9.9999997473787516355514526367188e-05)), 0, src.levels - 1);
-        lo = _5231;
-        hi = min((_5231 + 1), (src.levels - 1));
+        highp float _5643 = minor;
+        highp float _5650 = max(_5643, _5600 / float(_5633 * _5633));
+        minor = _5650;
+        highp float _5656 = src.ratio * src.ratio;
+        highp float _5662 = src.spread / (_5656 - 1.0);
+        int _5680 = clamp(int(floor((log((_5650 + _5662) / (_5662 + 0.16666667163372039794921875)) / log(_5656)) + 9.9999997473787516355514526367188e-05)), 0, src.levels - 1);
+        lo = _5680;
+        hi = min((_5680 + 1), (src.levels - 1));
         EnvSource param_23 = src;
-        int param_24 = _5231;
-        highp float _5243 = envmap_read_variance(param_23, param_24);
+        int param_24 = _5680;
+        highp float _5692 = envmap_read_variance(param_23, param_24);
         EnvSource param_25 = src;
         int param_26 = hi;
-        highp float _5249 = envmap_read_variance(param_25, param_26);
-        highp float _5253;
+        highp float _5698 = envmap_read_variance(param_25, param_26);
+        highp float _5702;
         if (hi > lo)
         {
-            _5253 = clamp((minor - _5243) / (_5249 - _5243), 0.0, 1.0);
+            _5702 = clamp((minor - _5692) / (_5698 - _5692), 0.0, 1.0);
         }
         else
         {
-            _5253 = 0.0;
+            _5702 = 0.0;
         }
-        w = _5253;
-        g_hi = max(0.0, _5151 - _5249);
-        highp float _5272;
-        if (_5253 < 1.0)
+        w = _5702;
+        g_hi = max(0.0, _5600 - _5698);
+        highp float _5721;
+        if (_5702 < 1.0)
         {
-            _5272 = max(0.0, ((_5151 - (w * (_5249 + g_hi))) / (1.0 - w)) - _5243);
+            _5721 = max(0.0, ((_5600 - (w * (_5698 + g_hi))) / (1.0 - w)) - _5692);
         }
         else
         {
-            _5272 = 0.0;
+            _5721 = 0.0;
         }
-        g_lo = _5272;
+        g_lo = _5721;
     }
-    highp vec2 _5293 = _5164 / _5042;
+    highp vec2 _5742 = _5613 / _5491;
     highp vec4 result = vec4(0.0);
-    int _5298 = (w < 1.0) ? 0 : 1;
-    highp float _5313;
-    for (int i = _5298; i < ((w > 0.0) ? 2 : 1); i++)
+    int _5747 = (w < 1.0) ? 0 : 1;
+    highp float _5762;
+    for (int i = _5747; i < ((w > 0.0) ? 2 : 1); i++)
     {
-        bool _5311 = i == 0;
-        if (_5311)
+        bool _5760 = i == 0;
+        if (_5760)
         {
-            _5313 = 1.0 - w;
+            _5762 = 1.0 - w;
         }
         else
         {
-            _5313 = w;
+            _5762 = w;
         }
         EnvSource param_27 = src;
-        int param_28 = _5311 ? lo : hi;
-        int param_29 = _5023;
-        highp vec2 param_30 = _5029;
-        highp vec2 param_31 = _5293;
-        highp float param_32 = sqrt(_5311 ? g_lo : g_hi);
-        int param_33 = 3 * _5184;
-        result += (envmap_probe_line(param_27, param_28, param_29, param_30, param_31, param_32, param_33) * _5313);
+        int param_28 = _5760 ? lo : hi;
+        int param_29 = _5472;
+        highp vec2 param_30 = _5478;
+        highp vec2 param_31 = _5742;
+        highp float param_32 = sqrt(_5760 ? g_lo : g_hi);
+        int param_33 = 3 * _5633;
+        result += (envmap_probe_line(param_27, param_28, param_29, param_30, param_31, param_32, param_33) * _5762);
     }
     return result;
 }
 
 highp vec2 envmap_gaussian_point(int i, int j, int n)
 {
-    highp float _3753 = ((2.0 * (float(i) + 0.5)) / float(n)) - 1.0;
-    highp float _3762 = ((2.0 * (float(j) + 0.5)) / float(n)) - 1.0;
+    highp float _4202 = ((2.0 * (float(i) + 0.5)) / float(n)) - 1.0;
+    highp float _4211 = ((2.0 * (float(j) + 0.5)) / float(n)) - 1.0;
     highp float r;
     highp float phi;
-    if (abs(_3753) > abs(_3762))
+    if (abs(_4202) > abs(_4211))
     {
-        r = _3753;
-        phi = 0.785398185253143310546875 * (_3762 / _3753);
+        r = _4202;
+        phi = 0.785398185253143310546875 * (_4211 / _4202);
     }
     else
     {
-        if (_3762 != 0.0)
+        if (_4211 != 0.0)
         {
-            r = _3762;
-            phi = 1.57079637050628662109375 - (0.785398185253143310546875 * (_3753 / _3762));
+            r = _4211;
+            phi = 1.57079637050628662109375 - (0.785398185253143310546875 * (_4202 / _4211));
         }
         else
         {
@@ -27792,119 +27792,119 @@ highp vec3 envmap_moved_dir(int dst, ivec2 size, highp vec2 uv, highp vec2 o)
     {
         int param_1 = dst;
         highp vec2 param_2 = uv;
-        highp vec3 _3828 = envmap_uv_to_xyz(param_1, param_2);
-        highp vec3 param_3 = _3828;
-        int _3832 = cube_face_of(param_3);
+        highp vec3 _4277 = envmap_uv_to_xyz(param_1, param_2);
+        highp vec3 param_3 = _4277;
+        int _4281 = cube_face_of(param_3);
         int param_4 = dst;
         ivec2 param_5 = size;
-        highp vec2 _3843;
+        highp vec2 _4292;
         if (dst == 5)
         {
-            int param_6 = _3832;
-            highp vec2 _3849;
+            int param_6 = _4281;
+            highp vec2 _4298;
             if (column_flips_s(param_6))
             {
-                _3849 = vec2(-o.x, o.y);
+                _4298 = vec2(-o.x, o.y);
             }
             else
             {
-                _3849 = vec2(o.x, -o.y);
+                _4298 = vec2(o.x, -o.y);
             }
-            _3843 = _3849;
+            _4292 = _4298;
         }
         else
         {
-            _3843 = o;
+            _4292 = o;
         }
-        int param_7 = _3832;
-        highp vec3 param_8 = _3828;
-        int param_9 = _3832;
-        highp vec2 param_10 = cube_face_st(param_7, param_8) + (_3843 / vec2(float(envmap_face_size(param_4, param_5))));
+        int param_7 = _4281;
+        highp vec3 param_8 = _4277;
+        int param_9 = _4281;
+        highp vec2 param_10 = cube_face_st(param_7, param_8) + (_4292 / vec2(float(envmap_face_size(param_4, param_5))));
         return normalize(cube_face_vector(param_9, param_10));
     }
     highp vec2 p = uv + (o / vec2(float(size.x), float(size.y)));
-    bool _3898 = dst == 3;
-    bool _3911;
-    if (_3898)
+    bool _4347 = dst == 3;
+    bool _4360;
+    if (_4347)
     {
-        bool _3903 = p.y < 0.0;
-        bool _3910;
-        if (!_3903)
+        bool _4352 = p.y < 0.0;
+        bool _4359;
+        if (!_4352)
         {
-            _3910 = p.y > 1.0;
+            _4359 = p.y > 1.0;
         }
         else
         {
-            _3910 = _3903;
+            _4359 = _4352;
         }
-        _3911 = _3910;
+        _4360 = _4359;
     }
     else
     {
-        _3911 = _3898;
+        _4360 = _4347;
     }
-    if (_3911)
+    if (_4360)
     {
-        highp float _3920;
+        highp float _4369;
         if (p.y < 0.0)
         {
-            _3920 = -p.y;
+            _4369 = -p.y;
         }
         else
         {
-            _3920 = 2.0 - p.y;
+            _4369 = 2.0 - p.y;
         }
-        p = vec2(p.x + 0.5, _3920);
+        p = vec2(p.x + 0.5, _4369);
     }
     else
     {
         if (dst == 6)
         {
-            bool _3939 = p.x < 0.0;
-            bool _3946;
-            if (!_3939)
+            bool _4388 = p.x < 0.0;
+            bool _4395;
+            if (!_4388)
             {
-                _3946 = p.x > 1.0;
+                _4395 = p.x > 1.0;
             }
             else
             {
-                _3946 = _3939;
+                _4395 = _4388;
             }
-            if (_3946)
+            if (_4395)
             {
-                highp float _3952;
+                highp float _4401;
                 if (p.x < 0.0)
                 {
-                    _3952 = -p.x;
+                    _4401 = -p.x;
                 }
                 else
                 {
-                    _3952 = 2.0 - p.x;
+                    _4401 = 2.0 - p.x;
                 }
-                p = vec2(_3952, 1.0 - p.y);
+                p = vec2(_4401, 1.0 - p.y);
             }
-            bool _3969 = p.y < 0.0;
-            bool _3976;
-            if (!_3969)
+            bool _4418 = p.y < 0.0;
+            bool _4425;
+            if (!_4418)
             {
-                _3976 = p.y > 1.0;
+                _4425 = p.y > 1.0;
             }
             else
             {
-                _3976 = _3969;
+                _4425 = _4418;
             }
-            if (_3976)
+            if (_4425)
             {
-                highp float _3985;
+                highp float _4434;
                 if (p.y < 0.0)
                 {
-                    _3985 = -p.y;
+                    _4434 = -p.y;
                 }
                 else
                 {
-                    _3985 = 2.0 - p.y;
+                    _4434 = 2.0 - p.y;
                 }
-                p = vec2(1.0 - p.x, _3985);
+                p = vec2(1.0 - p.x, _4434);
             }
         }
     }
@@ -27919,10 +27919,10 @@ highp vec4 envmap_supersample(EnvSource src, int dst, highp mat3 rotation, ivec2
 {
     EnvSource param = src;
     int param_1 = 0;
-    ivec2 _4660 = envmap_chart_size(param, param_1);
+    ivec2 _5109 = envmap_chart_size(param, param_1);
     int param_2 = dst;
     highp vec2 param_3 = vec2((float(pixel.x) + 0.5) / float(size.x), (float(pixel.y) + 0.5) / float(size.y));
-    highp vec2 _4682 = nearest_valid_envmap_uv(param_2, param_3);
+    highp vec2 _5131 = nearest_valid_envmap_uv(param_2, param_3);
     highp vec4 sum = vec4(0.0);
     for (int sy = 0; sy < ss; sy++)
     {
@@ -27933,16 +27933,16 @@ highp vec4 envmap_supersample(EnvSource src, int dst, highp mat3 rotation, ivec2
             int param_6 = ss;
             int param_7 = dst;
             ivec2 param_8 = size;
-            highp vec2 param_9 = _4682;
+            highp vec2 param_9 = _5131;
             highp vec2 param_10 = envmap_gaussian_point(param_4, param_5, param_6) * scale;
             int param_11 = src.mapping;
             highp vec3 param_12 = rotation * envmap_moved_dir(param_7, param_8, param_9, param_10);
-            highp vec3 _4728 = envmap_locate(param_11, param_12);
+            highp vec3 _5177 = envmap_locate(param_11, param_12);
             EnvSource param_13 = src;
             int param_14 = 0;
-            int param_15 = int(_4728.z);
-            ivec2 param_16 = _4660;
-            highp vec2 param_17 = vec2(_4728.xy);
+            int param_15 = int(_5177.z);
+            ivec2 param_16 = _5109;
+            highp vec2 param_17 = vec2(_5177.xy);
             sum += envmap_bilinear(param_13, param_14, param_15, param_16, param_17);
         }
     }
@@ -27969,17 +27969,17 @@ int resample_wrap(int p, int extent, int mode)
     {
         int param_2 = p;
         int param_3 = 2 * extent;
-        int _5397 = floor_mod(param_2, param_3);
-        int _5401;
-        if (_5397 < extent)
+        int _5846 = floor_mod(param_2, param_3);
+        int _5850;
+        if (_5846 < extent)
         {
-            _5401 = _5397;
+            _5850 = _5846;
         }
         else
         {
-            _5401 = ((2 * extent) - 1) - _5397;
+            _5850 = ((2 * extent) - 1) - _5846;
         }
-        return _5401;
+        return _5850;
     }
     return -1;
 }
@@ -27996,33 +27996,33 @@ highp vec4 resample_bordered(ResampleSource src, int x, int y, int mx, int my)
     int param = x;
     int param_1 = src.size.x;
     int param_2 = mx;
-    int _5466 = resample_wrap(param, param_1, param_2);
+    int _5915 = resample_wrap(param, param_1, param_2);
     int param_3 = y;
     int param_4 = src.size.y;
     int param_5 = my;
-    int _5475 = resample_wrap(param_3, param_4, param_5);
-    if ((_5466 < 0) || (_5475 < 0))
+    int _5924 = resample_wrap(param_3, param_4, param_5);
+    if ((_5915 < 0) || (_5924 < 0))
     {
         return vec4(0.0);
     }
     ResampleSource param_6 = src;
-    ivec2 param_7 = ivec2(_5466, _5475);
+    ivec2 param_7 = ivec2(_5915, _5924);
     return resample_fetch(param_6, param_7);
 }
 
 highp float resample_cubic_weight(highp float d)
 {
-    highp float _5419 = abs(d);
-    highp float _5422;
-    if (_5419 <= 1.0)
+    highp float _5868 = abs(d);
+    highp float _5871;
+    if (_5868 <= 1.0)
     {
-        _5422 = ((((1.25 * _5419) - 2.25) * _5419) * _5419) + 1.0;
+        _5871 = ((((1.25 * _5868) - 2.25) * _5868) * _5868) + 1.0;
     }
     else
     {
-        _5422 = ((((((-0.75) * _5419) - (-3.75)) * _5419) + (-6.0)) * _5419) - (-3.0);
+        _5871 = ((((((-0.75) * _5868) - (-3.75)) * _5868) + (-6.0)) * _5868) - (-3.0);
     }
-    return _5422;
+    return _5871;
 }
 
 highp vec4 resample_at(ResampleSource src, highp vec2 s, int interp, int mx, int my)
@@ -28036,95 +28036,95 @@ highp vec4 resample_at(ResampleSource src, highp vec2 s, int interp, int mx, int
         int param_4 = my;
         return resample_bordered(param, param_1, param_2, param_3, param_4);
     }
-    highp float _5520 = floor(s.x);
-    highp float _5524 = floor(s.y);
-    highp float _5529 = s.x - _5520;
-    highp float _5534 = s.y - _5524;
-    int _5537 = int(_5520);
-    int _5540 = int(_5524);
+    highp float _5969 = floor(s.x);
+    highp float _5973 = floor(s.y);
+    highp float _5978 = s.x - _5969;
+    highp float _5983 = s.y - _5973;
+    int _5986 = int(_5969);
+    int _5989 = int(_5973);
     if (interp == 1)
     {
-        highp float _5548 = 1.0 - _5529;
+        highp float _5997 = 1.0 - _5978;
         ResampleSource param_5 = src;
-        int param_6 = _5537;
-        int param_7 = _5540;
+        int param_6 = _5986;
+        int param_7 = _5989;
         int param_8 = mx;
         int param_9 = my;
-        int _5563 = _5537 + 1;
+        int _6012 = _5986 + 1;
         ResampleSource param_10 = src;
-        int param_11 = _5563;
-        int param_12 = _5540;
+        int param_11 = _6012;
+        int param_12 = _5989;
         int param_13 = mx;
         int param_14 = my;
-        int _5581 = _5540 + 1;
+        int _6030 = _5989 + 1;
         ResampleSource param_15 = src;
-        int param_16 = _5537;
-        int param_17 = _5581;
+        int param_16 = _5986;
+        int param_17 = _6030;
         int param_18 = mx;
         int param_19 = my;
         ResampleSource param_20 = src;
-        int param_21 = _5563;
-        int param_22 = _5581;
+        int param_21 = _6012;
+        int param_22 = _6030;
         int param_23 = mx;
         int param_24 = my;
-        return (((resample_bordered(param_5, param_6, param_7, param_8, param_9) * _5548) + (resample_bordered(param_10, param_11, param_12, param_13, param_14) * _5529)) * (1.0 - _5534)) + (((resample_bordered(param_15, param_16, param_17, param_18, param_19) * _5548) + (resample_bordered(param_20, param_21, param_22, param_23, param_24) * _5529)) * _5534);
+        return (((resample_bordered(param_5, param_6, param_7, param_8, param_9) * _5997) + (resample_bordered(param_10, param_11, param_12, param_13, param_14) * _5978)) * (1.0 - _5983)) + (((resample_bordered(param_15, param_16, param_17, param_18, param_19) * _5997) + (resample_bordered(param_20, param_21, param_22, param_23, param_24) * _5978)) * _5983);
     }
     highp vec4 value = vec4(0.0);
     highp float total = 0.0;
     for (int j = -1; j <= 2; j++)
     {
-        highp float param_25 = _5534 - float(j);
-        highp float _5628 = resample_cubic_weight(param_25);
+        highp float param_25 = _5983 - float(j);
+        highp float _6077 = resample_cubic_weight(param_25);
         for (int i = -1; i <= 2; i++)
         {
-            highp float param_26 = _5529 - float(i);
-            highp float _5645 = resample_cubic_weight(param_26) * _5628;
+            highp float param_26 = _5978 - float(i);
+            highp float _6094 = resample_cubic_weight(param_26) * _6077;
             ResampleSource param_27 = src;
-            int param_28 = _5537 + i;
-            int param_29 = _5540 + j;
+            int param_28 = _5986 + i;
+            int param_29 = _5989 + j;
             int param_30 = mx;
             int param_31 = my;
-            value += (resample_bordered(param_27, param_28, param_29, param_30, param_31) * _5645);
-            total += _5645;
+            value += (resample_bordered(param_27, param_28, param_29, param_30, param_31) * _6094);
+            total += _6094;
         }
     }
-    highp vec4 _5674;
+    highp vec4 _6123;
     if (total != 0.0)
     {
-        _5674 = value / vec4(total);
+        _6123 = value / vec4(total);
     }
     else
     {
-        _5674 = value;
+        _6123 = value;
     }
-    return _5674;
+    return _6123;
 }
 
 highp vec4 resample_shifted(ResampleSource src, ivec2 p, highp vec2 d, int interp, int mx, int my)
 {
-    highp float _5692 = float(p.x) - d.x;
-    highp float _5698 = float(p.y) - d.y;
-    bool _5705 = d.x == floor(d.x);
-    bool _5714;
-    if (_5705)
+    highp float _6141 = float(p.x) - d.x;
+    highp float _6147 = float(p.y) - d.y;
+    bool _6154 = d.x == floor(d.x);
+    bool _6163;
+    if (_6154)
     {
-        _5714 = d.y == floor(d.y);
+        _6163 = d.y == floor(d.y);
     }
     else
     {
-        _5714 = _5705;
+        _6163 = _6154;
     }
-    if (_5714)
+    if (_6163)
     {
         ResampleSource param = src;
-        int param_1 = int(_5692);
-        int param_2 = int(_5698);
+        int param_1 = int(_6141);
+        int param_2 = int(_6147);
         int param_3 = mx;
         int param_4 = my;
         return resample_bordered(param, param_1, param_2, param_3, param_4);
     }
     ResampleSource param_5 = src;
-    highp vec2 param_6 = vec2(_5692, _5698);
+    highp vec2 param_6 = vec2(_6141, _6147);
     int param_7 = interp;
     int param_8 = mx;
     int param_9 = my;
@@ -28136,334 +28136,78 @@ highp vec3 bump_normal(highp float h, highp float h_across, highp float h_down, 
     return (normalize(vec3((-scale.x) * (h_across - h), scale.y * (h_down - h), 1.0)) * 0.5) + vec3(0.5);
 }
 
-highp float brightness_contrast_linear(highp float v, highp float slope, highp float midpoint)
+highp float gradient_factor(int type, bool clamped, bool eased, highp vec2 start, highp vec2 end, highp vec2 pixel)
 {
-    return ((v - midpoint) * slope) + 0.5;
-}
-
-highp float bias_Schlick(highp float t, highp float a)
-{
-    return t / ((((1.0 / a) - 2.0) * (1.0 - t)) + 1.0);
-}
-
-highp float gain_Schlick(highp float t, highp float a)
-{
-    highp float _1552;
-    if (t < 0.5)
+    highp vec2 _2392 = end - start;
+    highp vec2 _2396 = pixel - start;
+    highp float _2401 = 1.0 / dot(_2392, _2392);
+    highp float factor;
+    if (type == 0)
     {
-        highp float param = 2.0 * t;
-        highp float param_1 = a;
-        _1552 = 0.5 * bias_Schlick(param, param_1);
+        factor = dot(_2396, _2392) * _2401;
     }
     else
     {
-        highp float param_2 = 2.0 - (2.0 * t);
-        highp float param_3 = a;
-        _1552 = 1.0 - (0.5 * bias_Schlick(param_2, param_3));
-    }
-    return _1552;
-}
-
-highp float brightness_contrast_rational(highp float v, highp float slope, highp float bias)
-{
-    highp float _1579 = clamp(bias, 9.9999999747524270787835121154785e-07, 0.999998986721038818359375);
-    highp float _1587 = 1.0 - _1579;
-    highp float _1591 = clamp(1.0 / (1.0 + (((slope * 4.0) * _1579) * _1587)), 9.9999999747524270787835121154785e-07, 0.999998986721038818359375);
-    highp float _1596 = _1591 / (1.0 - _1591);
-    if (v < 0.0)
-    {
-        return ((_1596 * _1579) / _1587) * v;
-    }
-    if (v > 1.0)
-    {
-        return 1.0 + (((_1596 * _1587) / _1579) * (v - 1.0));
-    }
-    highp float param = v;
-    highp float param_1 = _1579;
-    highp float param_2 = bias_Schlick(param, param_1);
-    highp float param_3 = _1591;
-    return gain_Schlick(param_2, param_3);
-}
-
-highp float brightness_contrast(highp float v, highp vec4 p0)
-{
-    int _1957 = int(p0.w);
-    bool _1960 = _1957 >= 2;
-    int _1963;
-    if (_1960)
-    {
-        _1963 = _1957 - 2;
-    }
-    else
-    {
-        _1963 = _1957;
-    }
-    highp float _1972;
-    if (_1963 == 1)
-    {
-        highp float param = v;
-        highp float param_1 = p0.x;
-        highp float param_2 = p0.y;
-        _1972 = brightness_contrast_linear(param, param_1, param_2);
-    }
-    else
-    {
-        highp float param_3 = v;
-        highp float param_4 = p0.x;
-        highp float param_5 = p0.z;
-        _1972 = brightness_contrast_rational(param_3, param_4, param_5);
-    }
-    highp float _1996;
-    if (_1960)
-    {
-        _1996 = clamp(_1972, 0.0, 1.0);
-    }
-    else
-    {
-        _1996 = _1972;
-    }
-    return _1996;
-}
-
-highp float Lab_f(highp float t)
-{
-    highp float _1639;
-    if (t > 0.008856452070176601409912109375)
-    {
-        _1639 = pow(t, 0.3333333432674407958984375);
-    }
-    else
-    {
-        _1639 = ((903.29632568359375 * t) + 16.0) * 0.008620689623057842254638671875;
-    }
-    return _1639;
-}
-
-highp vec3 XYZ_to_Lab(highp vec3 XYZ, highp vec3 white)
-{
-    highp float param = XYZ.x / white.x;
-    highp float param_1 = XYZ.y / white.y;
-    highp float _1690 = Lab_f(param_1);
-    highp float param_2 = XYZ.z / white.z;
-    return vec3((116.0 * _1690) - 16.0, 500.0 * (Lab_f(param) - _1690), 200.0 * (_1690 - Lab_f(param_2)));
-}
-
-highp vec3 normalize_Lab(highp vec3 Lab)
-{
-    return (Lab - vec3(0.0, -128.0, -128.0)) * vec3(0.00999999977648258209228515625, 0.00390625, 0.00390625);
-}
-
-highp vec3 unnormalize_Lab(highp vec3 Lab)
-{
-    return (Lab * vec3(100.0, 256.0, 256.0)) + vec3(0.0, -128.0, -128.0);
-}
-
-highp float Lab_f_inv(highp float t)
-{
-    highp float _1660 = (t * t) * t;
-    highp float _1663;
-    if (_1660 > 0.008856452070176601409912109375)
-    {
-        _1663 = _1660;
-    }
-    else
-    {
-        _1663 = ((116.0 * t) - 16.0) * 0.00110705639235675334930419921875;
-    }
-    return _1663;
-}
-
-highp vec3 Lab_to_XYZ(highp vec3 Lab, highp vec3 white)
-{
-    highp float _1719 = (Lab.x + 16.0) * 0.008620689623057842254638671875;
-    highp float _1737;
-    if (Lab.x > 8.0)
-    {
-        _1737 = (_1719 * _1719) * _1719;
-    }
-    else
-    {
-        _1737 = Lab.x * 0.00110705639235675334930419921875;
-    }
-    highp float param = (Lab.y * 0.00200000009499490261077880859375) + _1719;
-    highp float param_1 = _1719 - (Lab.z * 0.004999999888241291046142578125);
-    return vec3(Lab_f_inv(param) * white.x, _1737 * white.y, Lab_f_inv(param_1) * white.z);
-}
-
-highp float hexcone_hue(highp vec3 rgb, highp float mx, highp float C)
-{
-    highp float _1788;
-    if (rgb.x == mx)
-    {
-        _1788 = (rgb.y - rgb.z) / C;
-    }
-    else
-    {
-        highp float _1803;
-        if (rgb.y == mx)
+        if (type == 1)
         {
-            _1803 = ((rgb.z - rgb.x) / C) + 2.0;
+            factor = sqrt(dot(_2396, _2396) * _2401);
         }
         else
         {
-            _1803 = ((rgb.x - rgb.y) / C) + 4.0;
-        }
-        _1788 = _1803;
-    }
-    return _1788 * 0.16666667163372039794921875;
-}
-
-highp float hue_to_RGB(highp float x, highp float y, highp float hue)
-{
-    highp float _1836;
-    if ((hue < 0.0) || (hue > 1.0))
-    {
-        _1836 = hue - floor(hue);
-    }
-    else
-    {
-        _1836 = hue;
-    }
-    if ((6.0 * _1836) < 1.0)
-    {
-        return x + ((6.0 * (y - x)) * _1836);
-    }
-    if ((2.0 * _1836) < 1.0)
-    {
-        return y;
-    }
-    if ((3.0 * _1836) < 2.0)
-    {
-        return x + ((6.0 * (y - x)) * (0.666666686534881591796875 - _1836));
-    }
-    return x;
-}
-
-highp vec3 rotate_hue(highp vec3 rgb, highp float turns)
-{
-    highp float _1894 = min(rgb.x, min(rgb.y, rgb.z));
-    highp float _1903 = max(rgb.x, max(rgb.y, rgb.z));
-    highp float _1907 = _1903 - _1894;
-    if ((turns == 0.0) || (_1907 <= 0.0))
-    {
-        return rgb;
-    }
-    highp vec3 param = rgb;
-    highp float param_1 = _1903;
-    highp float param_2 = _1907;
-    highp float _1926 = hexcone_hue(param, param_1, param_2) + turns;
-    highp float param_3 = 0.0;
-    highp float param_4 = 1.0;
-    highp float param_5 = _1926 + 0.3333333432674407958984375;
-    highp float param_6 = 0.0;
-    highp float param_7 = 1.0;
-    highp float param_8 = _1926;
-    highp float param_9 = 0.0;
-    highp float param_10 = 1.0;
-    highp float param_11 = _1926 - 0.3333333432674407958984375;
-    return vec3(_1894) + (vec3(hue_to_RGB(param_3, param_4, param_5), hue_to_RGB(param_6, param_7, param_8), hue_to_RGB(param_9, param_10, param_11)) * _1907);
-}
-
-highp vec4 edit_color(int op, highp vec4 c, highp vec4 p0, highp vec4 p1, highp mat3 m0, highp mat3 m1)
-{
-    highp vec3 _2088 = vec3(c.x, c.y, c.z);
-    if (op == 6)
-    {
-        int _2097 = int(p1.x);
-        if (_2097 == 0)
-        {
-            highp float param = c.x;
-            highp vec4 param_1 = p0;
-            highp float param_2 = c.y;
-            highp vec4 param_3 = p0;
-            highp float param_4 = c.z;
-            highp vec4 param_5 = p0;
-            return vec4(brightness_contrast(param, param_1), brightness_contrast(param_2, param_3), brightness_contrast(param_4, param_5), c.w);
-        }
-        highp vec3 _2131 = vec3(p1.y, p1.z, p1.w);
-        highp vec3 param_6 = m0 * _2088;
-        highp vec3 param_7 = _2131;
-        highp vec3 param_8 = XYZ_to_Lab(param_6, param_7);
-        highp vec3 lab = normalize_Lab(param_8);
-        if (_2097 == 1)
-        {
-            highp float param_9 = lab.x;
-            highp vec4 param_10 = p0;
-            lab = vec3(brightness_contrast(param_9, param_10), lab.yz);
-        }
-        else
-        {
-            highp float param_11 = lab.y;
-            highp vec4 param_12 = p0;
-            highp float param_13 = lab.z;
-            highp vec4 param_14 = p0;
-            lab = vec3(lab.x, brightness_contrast(param_11, param_12), brightness_contrast(param_13, param_14));
-        }
-        highp vec3 param_15 = lab;
-        highp vec3 param_16 = unnormalize_Lab(param_15);
-        highp vec3 param_17 = _2131;
-        return vec4(m1 * Lab_to_XYZ(param_16, param_17), c.w);
-    }
-    if (op == 7)
-    {
-        highp vec3 param_18 = _2088;
-        highp float param_19 = p0.x;
-        highp vec3 mapped = m0 * rotate_hue(param_18, param_19);
-        if (p0.z < 0.0)
-        {
-            mapped *= (1.0 + p0.z);
-        }
-        else
-        {
-            if (p0.z > 0.0)
+            highp float _2426 = _2392.y;
+            highp float _2428 = _2392.x;
+            highp float _2431 = _2396.y;
+            highp float _2433 = _2396.x;
+            highp float _2437 = (atan(_2426, _2428) - atan(_2431, _2433)) * 0.15915493667125701904296875;
+            factor = _2437 - floor(_2437);
+            highp float _2444 = sqrt(_2401);
+            highp float _2450 = dot(_2396, _2392) * _2444;
+            highp float _2464 = ((_2428 * _2431) - (_2426 * _2433)) * _2444;
+            bool _2466 = _2450 > 0.0;
+            bool _2472;
+            if (_2466)
             {
-                highp float _2226;
-                if (p1.x != 0.0)
-                {
-                    _2226 = c.w;
-                }
-                else
-                {
-                    _2226 = 1.0;
-                }
-                highp float _2246;
-                if (_2226 > 1.490116119384765625e-08)
-                {
-                    _2246 = max(mapped.x, max(mapped.y, mapped.z)) / _2226;
-                }
-                else
-                {
-                    _2246 = 0.0;
-                }
-                mapped += ((vec3(_2226 * max(1.0, _2246)) - mapped) * p0.z);
+                _2472 = abs(_2464) < 0.5;
+            }
+            else
+            {
+                _2472 = _2466;
+            }
+            if (_2472)
+            {
+                highp float _2477 = atan(0.5, _2450);
+                factor = (_2477 * 0.15915493667125701904296875) + ((1.0 - (_2477 * 0.3183098733425140380859375)) * (_2464 + 0.5));
             }
         }
-        return vec4(mapped, c.w);
     }
-    if (op == 8)
+    if (clamped || eased)
     {
-        return vec4(m0 * _2088, c.w);
+        factor = clamp(factor, 0.0, 1.0);
     }
-    if (op == 9)
+    highp float _2495;
+    if (eased)
     {
-        highp float _2303 = p0.w * (1.0 - c.w);
-        return vec4(c.x + (p0.x * _2303), c.y + (p0.y * _2303), c.z + (p0.z * _2303), c.w + _2303);
+        _2495 = ((factor * factor) * factor) * ((factor * ((factor * 6.0) - 15.0)) + 10.0);
     }
-    return c;
+    else
+    {
+        _2495 = factor;
+    }
+    return _2495;
 }
 
 highp float spow(highp float v, highp float p)
 {
-    highp float _670;
+    highp float _725;
     if (v < 0.0)
     {
-        _670 = -pow(-v, p);
+        _725 = -pow(-v, p);
     }
     else
     {
-        _670 = pow(v, p);
+        _725 = pow(v, p);
     }
-    return _670;
+    return _725;
 }
 
 highp float edit_sample(int op, highp float v, int slot, highp vec4 p0, highp vec4 p1)
@@ -28488,18 +28232,418 @@ highp float edit_sample(int op, highp float v, int slot, highp vec4 p0, highp ve
     }
     if (op == 5)
     {
-        highp float _2061;
+        highp float _2116;
         if (slot == int(p1.x))
         {
-            _2061 = 1.0;
+            _2116 = 1.0;
         }
         else
         {
-            _2061 = p0[slot % 4];
+            _2116 = p0[slot % 4];
         }
-        return (p0.w * _2061) + ((1.0 - p0.w) * v);
+        return (p0.w * _2116) + ((1.0 - p0.w) * v);
     }
     return v;
+}
+
+highp float gradient_sample(highp float v, int slot, highp float factor, highp vec4 from, highp vec4 to, highp float opacity, highp float alpha_slot)
+{
+    highp vec4 _2524 = from + ((to - from) * factor);
+    int param = 5;
+    highp float param_1 = v;
+    int param_2 = slot;
+    highp vec4 param_3 = vec4(_2524.xyz, _2524.w * opacity);
+    highp vec4 param_4 = vec4(alpha_slot, 0.0, 0.0, 0.0);
+    return edit_sample(param, param_1, param_2, param_3, param_4);
+}
+
+highp float brush_opacity(highp vec2 offset, highp float size, highp float hardness, highp float roundness, highp float angle)
+{
+    highp float _2550 = cos(angle);
+    highp float _2553 = sin(angle);
+    highp float _2579 = hardness * size;
+    highp float _2593 = cos(1.5707962512969970703125 * clamp((length(vec2((offset.x * _2550) + (offset.y * _2553), ((offset.y * _2550) - (offset.x * _2553)) / roundness)) - _2579) / ((size + 1.0) - _2579), 0.0, 1.0));
+    return _2593 * _2593;
+}
+
+highp float brush_sample(int mode, highp float v, int slot, highp float a, highp vec4 color, highp float alpha_slot)
+{
+    if (mode == 1)
+    {
+        return v * (1.0 - a);
+    }
+    if (mode == 2)
+    {
+        highp float _2616;
+        if (slot == int(alpha_slot))
+        {
+            _2616 = v * (1.0 - a);
+        }
+        else
+        {
+            _2616 = v;
+        }
+        return _2616;
+    }
+    int param = 5;
+    highp float param_1 = v;
+    int param_2 = slot;
+    highp vec4 param_3 = vec4(color.x, color.y, color.z, color.w * a);
+    highp vec4 param_4 = vec4(alpha_slot, 0.0, 0.0, 0.0);
+    return edit_sample(param, param_1, param_2, param_3, param_4);
+}
+
+highp float line_coverage(highp vec2 a, highp vec2 b, highp float width, highp float grow, highp float roundness, highp vec2 p)
+{
+    highp vec2 _2653 = b - a;
+    highp float _2656 = length(_2653);
+    highp float _2661 = (0.5 * width) + grow;
+    highp vec2 _2665 = p - a;
+    if (_2656 == 0.0)
+    {
+        return clamp((_2661 - length(_2665)) + 0.5, 0.0, 1.0);
+    }
+    highp vec2 _2681 = _2653 / vec2(_2656);
+    highp float _2687 = 0.5 * _2656;
+    highp float _2716 = _2661 * roundness;
+    highp float _2725 = abs(dot(_2665, _2681) - _2687) - ((_2687 + ((0.5 + grow) + (((_2661 - 0.5) - grow) * roundness))) - _2716);
+    highp float _2731 = abs((_2665.x * _2681.y) - (_2665.y * _2681.x)) - (_2661 - _2716);
+    highp float _2734 = max(_2725, 0.0);
+    highp float _2737 = max(_2731, 0.0);
+    return clamp(0.5 - ((sqrt((_2734 * _2734) + (_2737 * _2737)) + min(max(_2725, _2731), 0.0)) - _2716), 0.0, 1.0);
+}
+
+highp float line_sample(highp float v, int slot, highp float stroke_cover, highp float fill_cover, highp vec4 stroke, highp vec4 fill, highp float alpha_slot)
+{
+    int param = 0;
+    highp float param_1 = v;
+    int param_2 = slot;
+    highp float param_3 = stroke_cover;
+    highp vec4 param_4 = stroke;
+    highp float param_5 = alpha_slot;
+    int param_6 = 0;
+    highp float param_7 = brush_sample(param, param_1, param_2, param_3, param_4, param_5);
+    int param_8 = slot;
+    highp float param_9 = fill_cover;
+    highp vec4 param_10 = fill;
+    highp float param_11 = alpha_slot;
+    return brush_sample(param_6, param_7, param_8, param_9, param_10, param_11);
+}
+
+highp float brightness_contrast_linear(highp float v, highp float slope, highp float midpoint)
+{
+    return ((v - midpoint) * slope) + 0.5;
+}
+
+highp float bias_Schlick(highp float t, highp float a)
+{
+    return t / ((((1.0 / a) - 2.0) * (1.0 - t)) + 1.0);
+}
+
+highp float gain_Schlick(highp float t, highp float a)
+{
+    highp float _1607;
+    if (t < 0.5)
+    {
+        highp float param = 2.0 * t;
+        highp float param_1 = a;
+        _1607 = 0.5 * bias_Schlick(param, param_1);
+    }
+    else
+    {
+        highp float param_2 = 2.0 - (2.0 * t);
+        highp float param_3 = a;
+        _1607 = 1.0 - (0.5 * bias_Schlick(param_2, param_3));
+    }
+    return _1607;
+}
+
+highp float brightness_contrast_rational(highp float v, highp float slope, highp float bias)
+{
+    highp float _1634 = clamp(bias, 9.9999999747524270787835121154785e-07, 0.999998986721038818359375);
+    highp float _1642 = 1.0 - _1634;
+    highp float _1646 = clamp(1.0 / (1.0 + (((slope * 4.0) * _1634) * _1642)), 9.9999999747524270787835121154785e-07, 0.999998986721038818359375);
+    highp float _1651 = _1646 / (1.0 - _1646);
+    if (v < 0.0)
+    {
+        return ((_1651 * _1634) / _1642) * v;
+    }
+    if (v > 1.0)
+    {
+        return 1.0 + (((_1651 * _1642) / _1634) * (v - 1.0));
+    }
+    highp float param = v;
+    highp float param_1 = _1634;
+    highp float param_2 = bias_Schlick(param, param_1);
+    highp float param_3 = _1646;
+    return gain_Schlick(param_2, param_3);
+}
+
+highp float brightness_contrast(highp float v, highp vec4 p0)
+{
+    int _2012 = int(p0.w);
+    bool _2015 = _2012 >= 2;
+    int _2018;
+    if (_2015)
+    {
+        _2018 = _2012 - 2;
+    }
+    else
+    {
+        _2018 = _2012;
+    }
+    highp float _2027;
+    if (_2018 == 1)
+    {
+        highp float param = v;
+        highp float param_1 = p0.x;
+        highp float param_2 = p0.y;
+        _2027 = brightness_contrast_linear(param, param_1, param_2);
+    }
+    else
+    {
+        highp float param_3 = v;
+        highp float param_4 = p0.x;
+        highp float param_5 = p0.z;
+        _2027 = brightness_contrast_rational(param_3, param_4, param_5);
+    }
+    highp float _2051;
+    if (_2015)
+    {
+        _2051 = clamp(_2027, 0.0, 1.0);
+    }
+    else
+    {
+        _2051 = _2027;
+    }
+    return _2051;
+}
+
+highp float Lab_f(highp float t)
+{
+    highp float _1694;
+    if (t > 0.008856452070176601409912109375)
+    {
+        _1694 = pow(t, 0.3333333432674407958984375);
+    }
+    else
+    {
+        _1694 = ((903.29632568359375 * t) + 16.0) * 0.008620689623057842254638671875;
+    }
+    return _1694;
+}
+
+highp vec3 XYZ_to_Lab(highp vec3 XYZ, highp vec3 white)
+{
+    highp float param = XYZ.x / white.x;
+    highp float param_1 = XYZ.y / white.y;
+    highp float _1745 = Lab_f(param_1);
+    highp float param_2 = XYZ.z / white.z;
+    return vec3((116.0 * _1745) - 16.0, 500.0 * (Lab_f(param) - _1745), 200.0 * (_1745 - Lab_f(param_2)));
+}
+
+highp vec3 normalize_Lab(highp vec3 Lab)
+{
+    return (Lab - vec3(0.0, -128.0, -128.0)) * vec3(0.00999999977648258209228515625, 0.00390625, 0.00390625);
+}
+
+highp vec3 unnormalize_Lab(highp vec3 Lab)
+{
+    return (Lab * vec3(100.0, 256.0, 256.0)) + vec3(0.0, -128.0, -128.0);
+}
+
+highp float Lab_f_inv(highp float t)
+{
+    highp float _1715 = (t * t) * t;
+    highp float _1718;
+    if (_1715 > 0.008856452070176601409912109375)
+    {
+        _1718 = _1715;
+    }
+    else
+    {
+        _1718 = ((116.0 * t) - 16.0) * 0.00110705639235675334930419921875;
+    }
+    return _1718;
+}
+
+highp vec3 Lab_to_XYZ(highp vec3 Lab, highp vec3 white)
+{
+    highp float _1774 = (Lab.x + 16.0) * 0.008620689623057842254638671875;
+    highp float _1792;
+    if (Lab.x > 8.0)
+    {
+        _1792 = (_1774 * _1774) * _1774;
+    }
+    else
+    {
+        _1792 = Lab.x * 0.00110705639235675334930419921875;
+    }
+    highp float param = (Lab.y * 0.00200000009499490261077880859375) + _1774;
+    highp float param_1 = _1774 - (Lab.z * 0.004999999888241291046142578125);
+    return vec3(Lab_f_inv(param) * white.x, _1792 * white.y, Lab_f_inv(param_1) * white.z);
+}
+
+highp float hexcone_hue(highp vec3 rgb, highp float mx, highp float C)
+{
+    highp float _1843;
+    if (rgb.x == mx)
+    {
+        _1843 = (rgb.y - rgb.z) / C;
+    }
+    else
+    {
+        highp float _1858;
+        if (rgb.y == mx)
+        {
+            _1858 = ((rgb.z - rgb.x) / C) + 2.0;
+        }
+        else
+        {
+            _1858 = ((rgb.x - rgb.y) / C) + 4.0;
+        }
+        _1843 = _1858;
+    }
+    return _1843 * 0.16666667163372039794921875;
+}
+
+highp float hue_to_RGB(highp float x, highp float y, highp float hue)
+{
+    highp float _1891;
+    if ((hue < 0.0) || (hue > 1.0))
+    {
+        _1891 = hue - floor(hue);
+    }
+    else
+    {
+        _1891 = hue;
+    }
+    if ((6.0 * _1891) < 1.0)
+    {
+        return x + ((6.0 * (y - x)) * _1891);
+    }
+    if ((2.0 * _1891) < 1.0)
+    {
+        return y;
+    }
+    if ((3.0 * _1891) < 2.0)
+    {
+        return x + ((6.0 * (y - x)) * (0.666666686534881591796875 - _1891));
+    }
+    return x;
+}
+
+highp vec3 rotate_hue(highp vec3 rgb, highp float turns)
+{
+    highp float _1949 = min(rgb.x, min(rgb.y, rgb.z));
+    highp float _1958 = max(rgb.x, max(rgb.y, rgb.z));
+    highp float _1962 = _1958 - _1949;
+    if ((turns == 0.0) || (_1962 <= 0.0))
+    {
+        return rgb;
+    }
+    highp vec3 param = rgb;
+    highp float param_1 = _1958;
+    highp float param_2 = _1962;
+    highp float _1981 = hexcone_hue(param, param_1, param_2) + turns;
+    highp float param_3 = 0.0;
+    highp float param_4 = 1.0;
+    highp float param_5 = _1981 + 0.3333333432674407958984375;
+    highp float param_6 = 0.0;
+    highp float param_7 = 1.0;
+    highp float param_8 = _1981;
+    highp float param_9 = 0.0;
+    highp float param_10 = 1.0;
+    highp float param_11 = _1981 - 0.3333333432674407958984375;
+    return vec3(_1949) + (vec3(hue_to_RGB(param_3, param_4, param_5), hue_to_RGB(param_6, param_7, param_8), hue_to_RGB(param_9, param_10, param_11)) * _1962);
+}
+
+highp vec4 edit_color(int op, highp vec4 c, highp vec4 p0, highp vec4 p1, highp mat3 m0, highp mat3 m1)
+{
+    highp vec3 _2143 = vec3(c.x, c.y, c.z);
+    if (op == 6)
+    {
+        int _2152 = int(p1.x);
+        if (_2152 == 0)
+        {
+            highp float param = c.x;
+            highp vec4 param_1 = p0;
+            highp float param_2 = c.y;
+            highp vec4 param_3 = p0;
+            highp float param_4 = c.z;
+            highp vec4 param_5 = p0;
+            return vec4(brightness_contrast(param, param_1), brightness_contrast(param_2, param_3), brightness_contrast(param_4, param_5), c.w);
+        }
+        highp vec3 _2186 = vec3(p1.y, p1.z, p1.w);
+        highp vec3 param_6 = m0 * _2143;
+        highp vec3 param_7 = _2186;
+        highp vec3 param_8 = XYZ_to_Lab(param_6, param_7);
+        highp vec3 lab = normalize_Lab(param_8);
+        if (_2152 == 1)
+        {
+            highp float param_9 = lab.x;
+            highp vec4 param_10 = p0;
+            lab = vec3(brightness_contrast(param_9, param_10), lab.yz);
+        }
+        else
+        {
+            highp float param_11 = lab.y;
+            highp vec4 param_12 = p0;
+            highp float param_13 = lab.z;
+            highp vec4 param_14 = p0;
+            lab = vec3(lab.x, brightness_contrast(param_11, param_12), brightness_contrast(param_13, param_14));
+        }
+        highp vec3 param_15 = lab;
+        highp vec3 param_16 = unnormalize_Lab(param_15);
+        highp vec3 param_17 = _2186;
+        return vec4(m1 * Lab_to_XYZ(param_16, param_17), c.w);
+    }
+    if (op == 7)
+    {
+        highp vec3 param_18 = _2143;
+        highp float param_19 = p0.x;
+        highp vec3 mapped = m0 * rotate_hue(param_18, param_19);
+        if (p0.z < 0.0)
+        {
+            mapped *= (1.0 + p0.z);
+        }
+        else
+        {
+            if (p0.z > 0.0)
+            {
+                highp float _2281;
+                if (p1.x != 0.0)
+                {
+                    _2281 = c.w;
+                }
+                else
+                {
+                    _2281 = 1.0;
+                }
+                highp float _2301;
+                if (_2281 > 1.490116119384765625e-08)
+                {
+                    _2301 = max(mapped.x, max(mapped.y, mapped.z)) / _2281;
+                }
+                else
+                {
+                    _2301 = 0.0;
+                }
+                mapped += ((vec3(_2281 * max(1.0, _2301)) - mapped) * p0.z);
+            }
+        }
+        return vec4(mapped, c.w);
+    }
+    if (op == 8)
+    {
+        return vec4(m0 * _2143, c.w);
+    }
+    if (op == 9)
+    {
+        highp float _2358 = p0.w * (1.0 - c.w);
+        return vec4(c.x + (p0.x * _2358), c.y + (p0.y * _2358), c.z + (p0.z * _2358), c.w + _2358);
+    }
+    return c;
 }
 
 highp vec4 edit_preview(highp vec4 value, highp vec2 uv, bool in_img)
@@ -28510,81 +28654,81 @@ highp vec4 edit_preview(highp vec4 value, highp vec2 uv, bool in_img)
     }
     if (fsp.edit_op == 13)
     {
-        ivec2 _5765 = ivec2(fsp.edit_p1.xy);
-        highp vec2 _5773 = vec2(_5765);
+        ivec2 _6214 = ivec2(fsp.edit_p1.xy);
+        highp vec2 _6222 = vec2(_6214);
         int param = fsp.edit_i0.x;
-        highp vec2 param_1 = (vec2(clamp(ivec2(floor(uv * _5773)), ivec2(0), _5765 - ivec2(1))) + vec2(0.5)) / _5773;
+        highp vec2 param_1 = (vec2(clamp(ivec2(floor(uv * _6222)), ivec2(0), _6214 - ivec2(1))) + vec2(0.5)) / _6222;
         highp vec3 param_2 = envmap_uv_to_xyz(param, param_1);
-        highp mat3 _5794 = envmap_irradiance_weights(param_2);
-        highp vec4 _5851 = ((((((((fsp.edit_m0[0] * _5794[0].x) + (fsp.edit_m0[1] * _5794[0].y)) + (fsp.edit_m0[2] * _5794[0].z)) + (fsp.edit_m0[3] * _5794[1].x)) + (fsp.edit_m1[0] * _5794[1].y)) + (fsp.edit_m1[1] * _5794[1].z)) + (fsp.edit_m1[2] * _5794[2].x)) + (fsp.edit_m1[3] * _5794[2].y)) + (fsp.edit_p0 * _5794[2].z);
-        bvec4 _5861 = notEqual((ivec4(fsp.edit_i0.y) & ivec4(1, 2, 4, 8)), ivec4(0));
-        return vec4(_5861.x ? _5851.x : value.x, _5861.y ? _5851.y : value.y, _5861.z ? _5851.z : value.z, _5861.w ? _5851.w : value.w);
+        highp mat3 _6243 = envmap_irradiance_weights(param_2);
+        highp vec4 _6300 = ((((((((fsp.edit_m0[0] * _6243[0].x) + (fsp.edit_m0[1] * _6243[0].y)) + (fsp.edit_m0[2] * _6243[0].z)) + (fsp.edit_m0[3] * _6243[1].x)) + (fsp.edit_m1[0] * _6243[1].y)) + (fsp.edit_m1[1] * _6243[1].z)) + (fsp.edit_m1[2] * _6243[2].x)) + (fsp.edit_m1[3] * _6243[2].y)) + (fsp.edit_p0 * _6243[2].z);
+        bvec4 _6310 = notEqual((ivec4(fsp.edit_i0.y) & ivec4(1, 2, 4, 8)), ivec4(0));
+        return vec4(_6310.x ? _6300.x : value.x, _6310.y ? _6300.y : value.y, _6310.z ? _6300.z : value.z, _6310.w ? _6300.w : value.w);
     }
     if (fsp.edit_op == 11)
     {
-        ivec2 _5877 = ivec2(fsp.edit_p0.xy);
-        highp mat3 _5888 = mat3(fsp.edit_m0[0].xyz, fsp.edit_m0[1].xyz, fsp.edit_m0[2].xyz);
-        ivec2 _5914 = clamp(ivec2(floor(uv * vec2(_5877))), ivec2(0), _5877 - ivec2(1));
-        ivec2 _5920 = shown_size();
-        int _6730 = fsp.primary_levels;
+        ivec2 _6326 = ivec2(fsp.edit_p0.xy);
+        highp mat3 _6337 = mat3(fsp.edit_m0[0].xyz, fsp.edit_m0[1].xyz, fsp.edit_m0[2].xyz);
+        ivec2 _6363 = clamp(ivec2(floor(uv * vec2(_6326))), ivec2(0), _6326 - ivec2(1));
+        ivec2 _6369 = shown_size();
+        int _7490 = fsp.primary_levels;
         int param_3 = fsp.edit_i0.x;
         if (envmap_is_cube(param_3))
         {
             int param_4 = fsp.edit_i0.x;
-            ivec2 param_5 = _5920;
-            int _5935 = envmap_face_size(param_4, param_5);
-            _6730 = min(_6730, (int(log2(float(_5935 & (-_5935)))) + 1));
+            ivec2 param_5 = _6369;
+            int _6384 = envmap_face_size(param_4, param_5);
+            _7490 = min(_7490, (int(log2(float(_6384 & (-_6384)))) + 1));
         }
-        highp vec4 _5950;
+        highp vec4 _6399;
         if (fsp.edit_i0.z == 1)
         {
-            EnvSource param_6 = EnvSource(fsp.edit_i0.x, _6730, 2.0, 0.25, _5920);
+            EnvSource param_6 = EnvSource(fsp.edit_i0.x, _7490, 2.0, 0.25, _6369);
             int param_7 = fsp.edit_i0.y;
-            highp mat3 param_8 = _5888;
-            ivec2 param_9 = _5914;
-            ivec2 param_10 = _5877;
+            highp mat3 param_8 = _6337;
+            ivec2 param_9 = _6363;
+            ivec2 param_10 = _6326;
             int param_11 = fsp.edit_i0.w;
-            _5950 = envmap_ewa(param_6, param_7, param_8, param_9, param_10, param_11);
+            _6399 = envmap_ewa(param_6, param_7, param_8, param_9, param_10, param_11);
         }
         else
         {
-            EnvSource param_12 = EnvSource(fsp.edit_i0.x, _6730, 2.0, 0.25, _5920);
+            EnvSource param_12 = EnvSource(fsp.edit_i0.x, _7490, 2.0, 0.25, _6369);
             int param_13 = fsp.edit_i0.y;
-            highp mat3 param_14 = _5888;
-            ivec2 param_15 = _5914;
-            ivec2 param_16 = _5877;
+            highp mat3 param_14 = _6337;
+            ivec2 param_15 = _6363;
+            ivec2 param_16 = _6326;
             int param_17 = fsp.edit_i0.w;
             highp float param_18 = fsp.edit_p0.z;
-            _5950 = envmap_supersample(param_12, param_13, param_14, param_15, param_16, param_17, param_18);
+            _6399 = envmap_supersample(param_12, param_13, param_14, param_15, param_16, param_17, param_18);
         }
-        return _5950;
+        return _6399;
     }
-    bool _5991 = !all(greaterThanEqual(uv, fsp.edit_rect.xy));
-    bool _6002;
-    if (!_5991)
+    bool _6440 = !all(greaterThanEqual(uv, fsp.edit_rect.xy));
+    bool _6451;
+    if (!_6440)
     {
-        _6002 = !all(lessThan(uv, fsp.edit_rect.zw));
+        _6451 = !all(lessThan(uv, fsp.edit_rect.zw));
     }
     else
     {
-        _6002 = _5991;
+        _6451 = _6440;
     }
-    if (_6002)
+    if (_6451)
     {
         return value;
     }
     if (fsp.edit_op == 10)
     {
-        ivec2 _6026 = shown_size();
-        ResampleSource param_19 = ResampleSource(_6026);
-        ivec2 param_20 = ivec2(floor(uv * vec2(_6026)));
+        ivec2 _6475 = shown_size();
+        ResampleSource param_19 = ResampleSource(_6475);
+        ivec2 param_20 = ivec2(floor(uv * vec2(_6475)));
         highp vec2 param_21 = fsp.edit_p0.xy;
         int param_22 = fsp.edit_i0.x;
         int param_23 = fsp.edit_i0.y;
         int param_24 = fsp.edit_i0.z;
-        highp vec4 _6049 = resample_shifted(param_19, param_20, param_21, param_22, param_23, param_24);
-        bvec4 _6055 = greaterThanEqual(fsp.edit_slots, ivec4(0));
-        return vec4(_6055.x ? _6049.x : value.x, _6055.y ? _6049.y : value.y, _6055.z ? _6049.z : value.z, _6055.w ? _6049.w : value.w);
+        highp vec4 _6498 = resample_shifted(param_19, param_20, param_21, param_22, param_23, param_24);
+        bvec4 _6504 = greaterThanEqual(fsp.edit_slots, ivec4(0));
+        return vec4(_6504.x ? _6498.x : value.x, _6504.y ? _6498.y : value.y, _6504.z ? _6498.z : value.z, _6504.w ? _6498.w : value.w);
     }
     if (fsp.edit_op == 12)
     {
@@ -28592,24 +28736,24 @@ highp vec4 edit_preview(highp vec4 value, highp vec2 uv, bool in_img)
         {
             return value;
         }
-        ivec2 _6081 = shown_size();
-        ivec2 _6090 = ivec2(floor(uv * vec2(_6081)));
-        ResampleSource _6758 = ResampleSource(_6081);
-        ResampleSource param_25 = _6758;
-        int _6096 = _6090.x;
-        int param_26 = _6096;
-        int _6099 = _6090.y;
-        int param_27 = _6099;
+        ivec2 _6530 = shown_size();
+        ivec2 _6539 = ivec2(floor(uv * vec2(_6530)));
+        ResampleSource _7518 = ResampleSource(_6530);
+        ResampleSource param_25 = _7518;
+        int _6545 = _6539.x;
+        int param_26 = _6545;
+        int _6548 = _6539.y;
+        int param_27 = _6548;
         int param_28 = fsp.edit_i0.x;
         int param_29 = fsp.edit_i0.y;
-        ResampleSource param_30 = _6758;
-        int param_31 = _6096 + 1;
-        int param_32 = _6099;
+        ResampleSource param_30 = _7518;
+        int param_31 = _6545 + 1;
+        int param_32 = _6548;
         int param_33 = fsp.edit_i0.x;
         int param_34 = fsp.edit_i0.y;
-        ResampleSource param_35 = _6758;
-        int param_36 = _6096;
-        int param_37 = _6099 + 1;
+        ResampleSource param_35 = _7518;
+        int param_36 = _6545;
+        int param_37 = _6548 + 1;
         int param_38 = fsp.edit_i0.x;
         int param_39 = fsp.edit_i0.y;
         highp float param_40 = dot(resample_bordered(param_25, param_26, param_27, param_28, param_29).xyz, vec3(0.3333333432674407958984375));
@@ -28618,40 +28762,158 @@ highp vec4 edit_preview(highp vec4 value, highp vec2 uv, bool in_img)
         highp vec2 param_43 = fsp.edit_p0.xy;
         return vec4(bump_normal(param_40, param_41, param_42, param_43), 1.0);
     }
+    if (fsp.edit_op == 14)
+    {
+        int param_44 = fsp.edit_i0.x;
+        bool param_45 = fsp.edit_i0.y != 0;
+        bool param_46 = fsp.edit_i0.z != 0;
+        highp vec2 param_47 = fsp.edit_p0.xy;
+        highp vec2 param_48 = fsp.edit_p0.zw;
+        highp vec2 param_49 = floor(uv * vec2(shown_size()));
+        highp float _6644 = gradient_factor(param_44, param_45, param_46, param_47, param_48, param_49);
+        highp vec4 laid = value;
+        for (int k = 0; k < 4; k++)
+        {
+            if (fsp.edit_slots[k] >= 0)
+            {
+                highp float param_50 = value[k];
+                int param_51 = fsp.edit_slots[k];
+                highp float param_52 = _6644;
+                highp vec4 param_53 = fsp.edit_m0[0];
+                highp vec4 param_54 = fsp.edit_m0[1];
+                highp float param_55 = fsp.edit_p1.y;
+                highp float param_56 = fsp.edit_p1.x;
+                laid[k] = gradient_sample(param_50, param_51, param_52, param_53, param_54, param_55, param_56);
+            }
+        }
+        return laid;
+    }
+    if (fsp.edit_op == 15)
+    {
+        highp vec2 _6701 = floor(uv * vec2(shown_size()));
+        highp vec2 param_57 = _6701 - fsp.edit_p0.xy;
+        highp float param_58 = fsp.edit_p0.z;
+        highp float param_59 = fsp.edit_p0.w;
+        highp float param_60 = fsp.edit_p1.z;
+        highp float param_61 = fsp.edit_p1.w;
+        highp float _6724 = fsp.edit_p1.y * brush_opacity(param_57, param_58, param_59, param_60, param_61);
+        if (fsp.edit_i0.x == 3)
+        {
+            ivec2 _6731 = shown_size();
+            ivec2 _6739 = ivec2(_6701) + fsp.edit_i0.yz;
+            bool _6742 = any(lessThan(_6739, ivec2(0)));
+            bool _6751;
+            if (!_6742)
+            {
+                _6751 = any(greaterThanEqual(_6739, _6731));
+            }
+            else
+            {
+                _6751 = _6742;
+            }
+            if (_6751)
+            {
+                return value;
+            }
+            ResampleSource param_62 = ResampleSource(_6731);
+            int param_63 = _6739.x;
+            int param_64 = _6739.y;
+            int param_65 = 1;
+            int param_66 = 1;
+            return mix(value, resample_bordered(param_62, param_63, param_64, param_65, param_66), vec4(greaterThanEqual(fsp.edit_slots, ivec4(0))) * _6724);
+        }
+        highp vec4 laid_1 = value;
+        for (int k_1 = 0; k_1 < 4; k_1++)
+        {
+            if (fsp.edit_slots[k_1] >= 0)
+            {
+                int param_67 = fsp.edit_i0.x;
+                highp float param_68 = value[k_1];
+                int param_69 = fsp.edit_slots[k_1];
+                highp float param_70 = _6724;
+                highp vec4 param_71 = fsp.edit_m0[0];
+                highp float param_72 = fsp.edit_p1.x;
+                laid_1[k_1] = brush_sample(param_67, param_68, param_69, param_70, param_71, param_72);
+            }
+        }
+        return laid_1;
+    }
+    if (fsp.edit_op == 16)
+    {
+        highp vec2 _6830 = floor(uv * vec2(shown_size()));
+        highp vec2 param_73 = fsp.edit_p0.xy;
+        highp vec2 param_74 = fsp.edit_p0.zw;
+        highp float param_75 = fsp.edit_p1.z;
+        highp float param_76 = 0.0;
+        highp float param_77 = fsp.edit_p1.w;
+        highp vec2 param_78 = _6830;
+        highp float _6851 = line_coverage(param_73, param_74, param_75, param_76, param_77, param_78);
+        highp float _6856;
+        if (fsp.edit_p1.y > 0.0)
+        {
+            highp vec2 param_79 = fsp.edit_p0.xy;
+            highp vec2 param_80 = fsp.edit_p0.zw;
+            highp float param_81 = fsp.edit_p1.z;
+            highp float param_82 = fsp.edit_p1.y;
+            highp float param_83 = fsp.edit_p1.w;
+            highp vec2 param_84 = _6830;
+            _6856 = line_coverage(param_79, param_80, param_81, param_82, param_83, param_84);
+        }
+        else
+        {
+            _6856 = 0.0;
+        }
+        highp vec4 laid_2 = value;
+        for (int k_2 = 0; k_2 < 4; k_2++)
+        {
+            if (fsp.edit_slots[k_2] >= 0)
+            {
+                highp float param_85 = value[k_2];
+                int param_86 = fsp.edit_slots[k_2];
+                highp float param_87 = _6856;
+                highp float param_88 = _6851;
+                highp vec4 param_89 = fsp.edit_m0[1];
+                highp vec4 param_90 = fsp.edit_m0[0];
+                highp float param_91 = fsp.edit_p1.x;
+                laid_2[k_2] = line_sample(param_85, param_86, param_87, param_88, param_89, param_90, param_91);
+            }
+        }
+        return laid_2;
+    }
     if (fsp.edit_op == 0)
     {
         return value;
     }
     if (fsp.edit_op >= 6)
     {
-        highp vec4 _6176;
+        highp vec4 _6939;
         if (fsp.edit_color != 0)
         {
-            int param_44 = fsp.edit_op;
-            highp vec4 param_45 = value;
-            highp vec4 param_46 = fsp.edit_p0;
-            highp vec4 param_47 = fsp.edit_p1;
-            highp mat3 param_48 = mat3(fsp.edit_m0[0].xyz, fsp.edit_m0[1].xyz, fsp.edit_m0[2].xyz);
-            highp mat3 param_49 = mat3(fsp.edit_m1[0].xyz, fsp.edit_m1[1].xyz, fsp.edit_m1[2].xyz);
-            _6176 = edit_color(param_44, param_45, param_46, param_47, param_48, param_49);
+            int param_92 = fsp.edit_op;
+            highp vec4 param_93 = value;
+            highp vec4 param_94 = fsp.edit_p0;
+            highp vec4 param_95 = fsp.edit_p1;
+            highp mat3 param_96 = mat3(fsp.edit_m0[0].xyz, fsp.edit_m0[1].xyz, fsp.edit_m0[2].xyz);
+            highp mat3 param_97 = mat3(fsp.edit_m1[0].xyz, fsp.edit_m1[1].xyz, fsp.edit_m1[2].xyz);
+            _6939 = edit_color(param_92, param_93, param_94, param_95, param_96, param_97);
         }
         else
         {
-            _6176 = value;
+            _6939 = value;
         }
-        return _6176;
+        return _6939;
     }
     highp vec4 edited = value;
-    for (int k = 0; k < 4; k++)
+    for (int k_3 = 0; k_3 < 4; k_3++)
     {
-        if (fsp.edit_slots[k] >= 0)
+        if (fsp.edit_slots[k_3] >= 0)
         {
-            int param_50 = fsp.edit_op;
-            highp float param_51 = value[k];
-            int param_52 = fsp.edit_slots[k];
-            highp vec4 param_53 = fsp.edit_p0;
-            highp vec4 param_54 = fsp.edit_p1;
-            edited[k] = edit_sample(param_50, param_51, param_52, param_53, param_54);
+            int param_98 = fsp.edit_op;
+            highp float param_99 = value[k_3];
+            int param_100 = fsp.edit_slots[k_3];
+            highp vec4 param_101 = fsp.edit_p0;
+            highp vec4 param_102 = fsp.edit_p1;
+            edited[k_3] = edit_sample(param_98, param_99, param_100, param_101, param_102);
         }
     }
     return edited;
@@ -28659,23 +28921,23 @@ highp vec4 edit_preview(highp vec4 value, highp vec2 uv, bool in_img)
 
 highp vec3 YC_to_RGB(highp vec3 c, highp vec3 Yw)
 {
-    bool _588 = c.x == 0.0;
-    bool _595;
-    if (_588)
+    bool _643 = c.x == 0.0;
+    bool _650;
+    if (_643)
     {
-        _595 = c.z == 0.0;
+        _650 = c.z == 0.0;
     }
     else
     {
-        _595 = _588;
+        _650 = _643;
     }
-    if (_595)
+    if (_650)
     {
         return vec3(c.y, c.y, c.y);
     }
-    highp float _614 = (c.x + 1.0) * c.y;
-    highp float _621 = (c.z + 1.0) * c.y;
-    return vec3(_614, ((c.y - (_614 * Yw.x)) - (_621 * Yw.z)) / Yw.y, _621);
+    highp float _669 = (c.x + 1.0) * c.y;
+    highp float _676 = (c.z + 1.0) * c.y;
+    return vec3(_669, ((c.y - (_669 * Yw.x)) - (_676 * Yw.z)) / Yw.y, _676);
 }
 
 highp vec3 rgb_of(highp vec4 c)
@@ -28686,17 +28948,17 @@ highp vec3 rgb_of(highp vec4 c)
 highp vec4 isolate(highp vec4 rgba, bool straight_alpha)
 {
     highp vec4 param = rgba;
-    highp vec3 _844 = rgb_of(param);
-    highp vec3 _846;
+    highp vec3 _899 = rgb_of(param);
+    highp vec3 _901;
     if (straight_alpha)
     {
-        _846 = _844 / vec3(max(1.490116119384765625e-08, rgba.w));
+        _901 = _899 / vec3(max(1.490116119384765625e-08, rgba.w));
     }
     else
     {
-        _846 = _844;
+        _901 = _899;
     }
-    return vec4(_846, 1.0);
+    return vec4(_901, 1.0);
 }
 
 highp float RGB_to_Y(highp vec3 rgb, highp vec3 weights)
@@ -28741,8 +29003,8 @@ highp vec4 choose_channel(highp vec4 rgba, int channel, bool straight_alpha)
             highp vec4 param_8 = rgba;
             highp vec3 param_9 = rgb_of(param_8);
             highp vec3 param_10 = vec3(0.21267099678516387939453125, 0.71516001224517822265625, 0.072168998420238494873046875);
-            highp float _941 = RGB_to_Y(param_9, param_10);
-            return vec4(_941, _941, _941, rgba.w);
+            highp float _996 = RGB_to_Y(param_9, param_10);
+            return vec4(_996, _996, _996, rgba.w);
         }
         default:
         {
@@ -28754,24 +29016,24 @@ highp vec4 choose_channel(highp vec4 rgba, int channel, bool straight_alpha)
 highp vec4 blend(highp vec4 top, highp vec4 bottom, int mode)
 {
     highp vec4 param = top;
-    highp vec3 _955 = rgb_of(param);
+    highp vec3 _1010 = rgb_of(param);
     highp vec4 param_1 = bottom;
-    highp vec3 _959 = rgb_of(param_1);
-    highp vec3 _963 = _955 - _959;
-    highp float _973 = top.w + (bottom.w * (1.0 - top.w));
+    highp vec3 _1014 = rgb_of(param_1);
+    highp vec3 _1018 = _1010 - _1014;
+    highp float _1028 = top.w + (bottom.w * (1.0 - top.w));
     switch (mode)
     {
         case 1:
         {
-            return vec4(_955 * _959, _973);
+            return vec4(_1010 * _1014, _1028);
         }
         case 2:
         {
-            return vec4(_955 / _959, _973);
+            return vec4(_1010 / _1014, _1028);
         }
         case 3:
         {
-            return vec4(_955 + _959, _973);
+            return vec4(_1010 + _1014, _1028);
         }
         case 4:
         {
@@ -28779,23 +29041,23 @@ highp vec4 blend(highp vec4 top, highp vec4 bottom, int mode)
         }
         case 5:
         {
-            return vec4(_963, _973);
+            return vec4(_1018, _1028);
         }
         case 6:
         {
-            return vec4(_963 / (_959 + vec3(0.00999999977648258209228515625)), _973);
+            return vec4(_1018 / (_1014 + vec3(0.00999999977648258209228515625)), _1028);
         }
         case 7:
         {
-            return vec4(abs(_963), _973);
+            return vec4(abs(_1018), _1028);
         }
         case 8:
         {
-            return vec4(abs(_963) / (_959 + vec3(0.00999999977648258209228515625)), _973);
+            return vec4(abs(_1018) / (_1014 + vec3(0.00999999977648258209228515625)), _1028);
         }
         default:
         {
-            return vec4(_955 + (_959 * (1.0 - top.w)), _973);
+            return vec4(_1010 + (_1014 * (1.0 - top.w)), _1028);
         }
     }
 }
@@ -28808,26 +29070,26 @@ highp vec4 expose(highp vec4 value, highp float gain, highp float offset)
 
 highp float colormap_coordinate(highp vec3 rgb, int mode, bool reverse)
 {
-    highp float _1094 = dot(rgb, vec3(0.3333333432674407958984375));
-    highp float _1099;
+    highp float _1149 = dot(rgb, vec3(0.3333333432674407958984375));
+    highp float _1154;
     if (mode == 2)
     {
-        _1099 = (0.5 * _1094) + 0.5;
+        _1154 = (0.5 * _1149) + 0.5;
     }
     else
     {
-        _1099 = _1094;
+        _1154 = _1149;
     }
-    highp float _1109;
+    highp float _1164;
     if (reverse)
     {
-        _1109 = 1.0 - _1099;
+        _1164 = 1.0 - _1154;
     }
     else
     {
-        _1109 = _1099;
+        _1164 = _1154;
     }
-    return _1109;
+    return _1164;
 }
 
 highp float linear_to_gamma_positive(highp float linear, highp float inv_gamma)
@@ -28837,20 +29099,20 @@ highp float linear_to_gamma_positive(highp float linear, highp float inv_gamma)
 
 highp float linear_to_gamma(highp float linear, highp float inv_gamma)
 {
-    highp float _742;
+    highp float _797;
     if (linear < 0.0)
     {
         highp float param = -linear;
         highp float param_1 = inv_gamma;
-        _742 = -linear_to_gamma_positive(param, param_1);
+        _797 = -linear_to_gamma_positive(param, param_1);
     }
     else
     {
         highp float param_2 = linear;
         highp float param_3 = inv_gamma;
-        _742 = linear_to_gamma_positive(param_2, param_3);
+        _797 = linear_to_gamma_positive(param_2, param_3);
     }
-    return _742;
+    return _797;
 }
 
 highp vec3 linear_to_gamma(highp vec3 linear, highp float inv_gamma)
@@ -28882,11 +29144,11 @@ highp vec4 apply_tonemap(highp vec4 color)
     highp vec3 colormap_sRGB = vec3(0.0);
     if (fsp.tonemap_mode != 0)
     {
-        highp float _1429 = float(textureSize(colormap_colormap_sampler, 0).x);
+        highp float _1484 = float(textureSize(colormap_colormap_sampler, 0).x);
         highp vec3 param = color.xyz;
         int param_1 = fsp.tonemap_mode;
         bool param_2 = fsp.reverse_colormap != 0;
-        colormap_sRGB = texture(colormap_colormap_sampler, vec2(mix(0.5 / _1429, (_1429 - 0.5) / _1429, colormap_coordinate(param, param_1, param_2)), 0.5)).xyz;
+        colormap_sRGB = texture(colormap_colormap_sampler, vec2(mix(0.5 / _1484, (_1484 - 0.5) / _1484, colormap_coordinate(param, param_1, param_2)), 0.5)).xyz;
     }
     highp vec4 param_3 = color;
     int param_4 = fsp.tonemap_mode;
@@ -28909,8 +29171,8 @@ highp float rolloff_stops(highp float stops, highp float ceiling, bool has_peak,
     highp float param = ceiling;
     bool param_1 = has_peak;
     highp float param_2 = peak;
-    highp float _1181 = rolloff_knee(param, param_1, param_2);
-    if (stops <= _1181)
+    highp float _1236 = rolloff_knee(param, param_1, param_2);
+    if (stops <= _1236)
     {
         return min(stops, ceiling);
     }
@@ -28918,13 +29180,13 @@ highp float rolloff_stops(highp float stops, highp float ceiling, bool has_peak,
     {
         return ceiling;
     }
-    highp float _1201 = peak - _1181;
-    highp float _1207 = (stops - _1181) / _1201;
-    highp float _1211 = _1207 * _1207;
-    highp float _1215 = _1211 * _1207;
-    highp float _1218 = 2.0 * _1215;
-    highp float _1221 = 3.0 * _1211;
-    return ((((_1218 - _1221) + 1.0) * _1181) + (((_1215 - (2.0 * _1211)) + _1207) * _1201)) + ((_1221 - _1218) * ceiling);
+    highp float _1256 = peak - _1236;
+    highp float _1262 = (stops - _1236) / _1256;
+    highp float _1266 = _1262 * _1262;
+    highp float _1270 = _1266 * _1262;
+    highp float _1273 = 2.0 * _1270;
+    highp float _1276 = 3.0 * _1266;
+    return ((((_1273 - _1276) + 1.0) * _1236) + (((_1270 - (2.0 * _1266)) + _1262) * _1256)) + ((_1276 - _1273) * ceiling);
 }
 
 highp float roll_off_value(highp float v, highp float ceiling, bool has_peak, highp float peak)
@@ -28933,22 +29195,22 @@ highp float roll_off_value(highp float v, highp float ceiling, bool has_peak, hi
     {
         return v;
     }
-    highp float _1253 = log2(v);
-    highp float param = _1253;
+    highp float _1308 = log2(v);
+    highp float param = _1308;
     highp float param_1 = ceiling;
     bool param_2 = has_peak;
     highp float param_3 = peak;
-    highp float _1263 = rolloff_stops(param, param_1, param_2, param_3);
-    highp float _1267;
-    if (_1263 >= _1253)
+    highp float _1318 = rolloff_stops(param, param_1, param_2, param_3);
+    highp float _1322;
+    if (_1318 >= _1308)
     {
-        _1267 = v;
+        _1322 = v;
     }
     else
     {
-        _1267 = exp2(_1263);
+        _1322 = exp2(_1318);
     }
-    return _1267;
+    return _1322;
 }
 
 highp vec4 roll_off(highp vec4 color, int mode, highp float preserve_hue, highp float ceiling, bool has_peak, highp float peak)
@@ -28957,44 +29219,44 @@ highp vec4 roll_off(highp vec4 color, int mode, highp float preserve_hue, highp 
     {
         return color;
     }
-    highp float _1288;
+    highp float _1343;
     if (color.w > 1.490116119384765625e-08)
     {
-        _1288 = color.w;
+        _1343 = color.w;
     }
     else
     {
-        _1288 = 1.0;
+        _1343 = 1.0;
     }
     highp vec4 param = color;
-    highp vec3 _1301 = rgb_of(param) / vec3(_1288);
-    highp float _1304 = _1301.x;
-    highp float _1306 = _1301.y;
-    highp float _1308 = _1301.z;
-    highp float _1310 = max(_1304, max(_1306, _1308));
-    highp float param_1 = _1310;
+    highp vec3 _1356 = rgb_of(param) / vec3(_1343);
+    highp float _1359 = _1356.x;
+    highp float _1361 = _1356.y;
+    highp float _1363 = _1356.z;
+    highp float _1365 = max(_1359, max(_1361, _1363));
+    highp float param_1 = _1365;
     highp float param_2 = ceiling;
     bool param_3 = has_peak;
     highp float param_4 = peak;
-    highp float _1320 = roll_off_value(param_1, param_2, param_3, param_4);
-    if (_1320 == _1310)
+    highp float _1375 = roll_off_value(param_1, param_2, param_3, param_4);
+    if (_1375 == _1365)
     {
         return color;
     }
-    highp float param_5 = _1304;
+    highp float param_5 = _1359;
     highp float param_6 = ceiling;
     bool param_7 = has_peak;
     highp float param_8 = peak;
-    highp float param_9 = _1306;
+    highp float param_9 = _1361;
     highp float param_10 = ceiling;
     bool param_11 = has_peak;
     highp float param_12 = peak;
-    highp float param_13 = _1308;
+    highp float param_13 = _1363;
     highp float param_14 = ceiling;
     bool param_15 = has_peak;
     highp float param_16 = peak;
-    highp vec3 _1365 = vec3(roll_off_value(param_5, param_6, param_7, param_8), roll_off_value(param_9, param_10, param_11, param_12), roll_off_value(param_13, param_14, param_15, param_16));
-    return vec4((_1365 + (((_1301 * (_1320 / _1310)) - _1365) * preserve_hue)) * _1288, color.w);
+    highp vec3 _1420 = vec3(roll_off_value(param_5, param_6, param_7, param_8), roll_off_value(param_9, param_10, param_11, param_12), roll_off_value(param_13, param_14, param_15, param_16));
+    return vec4((_1420 + (((_1356 * (_1375 / _1365)) - _1420) * preserve_hue)) * _1343, color.w);
 }
 
 highp float linear_to_sRGB_positive(highp float linear)
@@ -29011,18 +29273,18 @@ highp float linear_to_sRGB_positive(highp float linear)
 
 highp float linear_to_sRGB(highp float linear)
 {
-    highp float _687;
+    highp float _742;
     if (linear < 0.0)
     {
         highp float param = -linear;
-        _687 = -linear_to_sRGB_positive(param);
+        _742 = -linear_to_sRGB_positive(param);
     }
     else
     {
         highp float param_1 = linear;
-        _687 = linear_to_sRGB_positive(param_1);
+        _742 = linear_to_sRGB_positive(param_1);
     }
-    return _687;
+    return _742;
 }
 
 highp vec3 linear_to_sRGB(highp vec3 v)
@@ -29046,9 +29308,9 @@ highp float box_from_rank(highp float rank)
 
 highp float tent_from_box(highp float box)
 {
-    highp float _1392 = 2.0 * box;
-    highp float param = 1.0 - sqrt(1.0 - abs(_1392));
-    highp float param_1 = _1392;
+    highp float _1447 = 2.0 * box;
+    highp float param = 1.0 - sqrt(1.0 - abs(_1447));
+    highp float param_1 = _1447;
     return 0.5 * shim_copysign(param, param_1);
 }
 
@@ -29060,186 +29322,186 @@ highp vec4 dither(highp vec4 color)
     }
     highp float param = texture(dither_texture_dither_sampler, (gl_FragCoord.xy + fsp.randomness) * vec2(0.00390625)).x * 255.0;
     highp float param_1 = box_from_rank(param);
-    highp float _1510 = (2.0 * tent_from_box(param_1)) * fsp.dither_step;
-    return color + vec4(_1510, _1510, _1510, 0.0);
+    highp float _1565 = (2.0 * tent_from_box(param_1)) * fsp.dither_step;
+    return color + vec4(_1565, _1565, _1565, 0.0);
 }
 
 void main()
 {
-    highp float _6262 = -gl_FragCoord.y;
+    highp float _7025 = -gl_FragCoord.y;
     highp vec4 background = vec4(fsp.bg_color.xyz, 1.0);
     if (fsp.bg_mode == 0)
     {
-        highp vec4 _6763 = background;
-        _6763.x = 0.0;
-        _6763.y = 0.0;
-        _6763.z = 0.0;
-        background = _6763;
+        highp vec4 _7527 = background;
+        _7527.x = 0.0;
+        _7527.y = 0.0;
+        _7527.z = 0.0;
+        background = _7527;
     }
     else
     {
         if (fsp.bg_mode == 1)
         {
-            highp vec4 _6769 = background;
-            _6769.x = 1.0;
-            _6769.y = 1.0;
-            _6769.z = 1.0;
-            background = _6769;
+            highp vec4 _7533 = background;
+            _7533.x = 1.0;
+            _7533.y = 1.0;
+            _7533.z = 1.0;
+            background = _7533;
         }
         else
         {
-            bool _6301 = fsp.bg_mode == 2;
-            bool _6308;
-            if (!_6301)
+            bool _7062 = fsp.bg_mode == 2;
+            bool _7069;
+            if (!_7062)
             {
-                _6308 = fsp.bg_mode == 3;
+                _7069 = fsp.bg_mode == 3;
             }
             else
             {
-                _6308 = _6301;
+                _7069 = _7062;
             }
-            if (_6308)
+            if (_7069)
             {
-                highp vec3 param = vec3((mod(floor(gl_FragCoord.x * 0.125) + floor(gl_FragCoord.y * (-0.125)), 2.0) == 0.0) ? (_6301 ? 0.100000001490116119384765625 : 0.5) : (_6301 ? 0.20000000298023223876953125 : 0.550000011920928955078125));
-                highp vec3 _6342 = sRGB_to_linear(param);
-                highp vec4 _6777 = background;
-                _6777.x = _6342.x;
-                _6777.y = _6342.y;
-                _6777.z = _6342.z;
-                background = _6777;
+                highp vec3 param = vec3((mod(floor(gl_FragCoord.x * 0.125) + floor(gl_FragCoord.y * (-0.125)), 2.0) == 0.0) ? (_7062 ? 0.100000001490116119384765625 : 0.5) : (_7062 ? 0.20000000298023223876953125 : 0.550000011920928955078125));
+                highp vec3 _7103 = sRGB_to_linear(param);
+                highp vec4 _7541 = background;
+                _7541.x = _7103.x;
+                _7541.y = _7103.y;
+                _7541.z = _7103.z;
+                background = _7541;
             }
         }
     }
-    highp float _6359 = 30.0 * fsp.time;
-    bool _6390 = primary_uv.x < 1.0;
-    bool _6396;
-    if (_6390)
+    highp float _7120 = 30.0 * fsp.time;
+    bool _7151 = primary_uv.x < 1.0;
+    bool _7157;
+    if (_7151)
     {
-        _6396 = primary_uv.y < 1.0;
+        _7157 = primary_uv.y < 1.0;
     }
     else
     {
-        _6396 = _6390;
+        _7157 = _7151;
     }
-    bool _6402;
-    if (_6396)
+    bool _7163;
+    if (_7157)
     {
-        _6402 = primary_uv.x > 0.0;
-    }
-    else
-    {
-        _6402 = _6396;
-    }
-    bool _6408;
-    if (_6402)
-    {
-        _6408 = primary_uv.y > 0.0;
+        _7163 = primary_uv.x > 0.0;
     }
     else
     {
-        _6408 = _6402;
+        _7163 = _7157;
     }
-    bool _6413 = secondary_uv.x < 1.0;
-    bool _6419;
-    if (_6413)
+    bool _7169;
+    if (_7163)
     {
-        _6419 = secondary_uv.y < 1.0;
-    }
-    else
-    {
-        _6419 = _6413;
-    }
-    bool _6425;
-    if (_6419)
-    {
-        _6425 = secondary_uv.x > 0.0;
+        _7169 = primary_uv.y > 0.0;
     }
     else
     {
-        _6425 = _6419;
+        _7169 = _7163;
     }
-    bool _6431;
-    if (_6425)
+    bool _7174 = secondary_uv.x < 1.0;
+    bool _7180;
+    if (_7174)
     {
-        _6431 = secondary_uv.y > 0.0;
+        _7180 = secondary_uv.y < 1.0;
     }
     else
     {
-        _6431 = _6425;
+        _7180 = _7174;
+    }
+    bool _7186;
+    if (_7180)
+    {
+        _7186 = secondary_uv.x > 0.0;
+    }
+    else
+    {
+        _7186 = _7180;
+    }
+    bool _7192;
+    if (_7186)
+    {
+        _7192 = secondary_uv.y > 0.0;
+    }
+    else
+    {
+        _7192 = _7186;
     }
     highp vec2 param_1 = primary_uv;
-    bool param_2 = _6408;
+    bool param_2 = _7169;
     highp vec2 param_3 = primary_uv;
-    bool param_4 = _6408;
+    bool param_4 = _7169;
     highp vec2 param_5 = primary_uv;
-    bool param_6 = _6408;
+    bool param_6 = _7169;
     highp vec2 param_7 = primary_uv;
-    bool param_8 = _6408;
-    highp vec4 _6453 = vec4(sample_channel(param_1, param_2, primary_0_texture_primary_0_sampler), sample_channel(param_3, param_4, primary_1_texture_primary_1_sampler), sample_channel(param_5, param_6, primary_2_texture_primary_2_sampler), sample_channel(param_7, param_8, primary_3_texture_primary_3_sampler));
-    highp vec4 value = _6453;
-    highp vec4 param_9 = _6453;
+    bool param_8 = _7169;
+    highp vec4 _7214 = vec4(sample_channel(param_1, param_2, primary_0_texture_primary_0_sampler), sample_channel(param_3, param_4, primary_1_texture_primary_1_sampler), sample_channel(param_5, param_6, primary_2_texture_primary_2_sampler), sample_channel(param_7, param_8, primary_3_texture_primary_3_sampler));
+    highp vec4 value = _7214;
+    highp vec4 param_9 = _7214;
     highp vec2 param_10 = primary_uv;
-    bool param_11 = _6408;
+    bool param_11 = _7169;
     value = edit_preview(param_9, param_10, param_11);
     if (fsp.primary_luminance_chroma != 0)
     {
         highp vec3 param_12 = value.xyz;
         highp vec3 param_13 = fsp.primary_yw;
-        highp vec3 _6475 = YC_to_RGB(param_12, param_13);
-        highp vec4 _6787 = value;
-        _6787.x = _6475.x;
-        _6787.y = _6475.y;
-        _6787.z = _6475.z;
-        value = _6787;
+        highp vec3 _7236 = YC_to_RGB(param_12, param_13);
+        highp vec4 _7551 = value;
+        _7551.x = _7236.x;
+        _7551.y = _7236.y;
+        _7551.z = _7236.z;
+        value = _7551;
     }
-    highp vec4 _6485 = value;
-    highp vec4 _6486 = fsp.primary_M_to_sRGB * _6485;
-    value = _6486;
-    highp vec4 param_14 = _6486;
+    highp vec4 _7246 = value;
+    highp vec4 _7247 = fsp.primary_M_to_sRGB * _7246;
+    value = _7247;
+    highp vec4 param_14 = _7247;
     int param_15 = fsp.channel;
     bool param_16 = fsp.primary_straight_alpha != 0;
     value = choose_channel(param_14, param_15, param_16);
-    bool _6500 = fsp.has_reference != 0;
-    if (_6500)
+    bool _7261 = fsp.has_reference != 0;
+    if (_7261)
     {
         highp vec2 param_17 = secondary_uv;
-        bool param_18 = _6431;
+        bool param_18 = _7192;
         highp vec2 param_19 = secondary_uv;
-        bool param_20 = _6431;
+        bool param_20 = _7192;
         highp vec2 param_21 = secondary_uv;
-        bool param_22 = _6431;
+        bool param_22 = _7192;
         highp vec2 param_23 = secondary_uv;
-        bool param_24 = _6431;
+        bool param_24 = _7192;
         highp vec4 reference_val = vec4(sample_channel(param_17, param_18, secondary_0_texture_secondary_0_sampler), sample_channel(param_19, param_20, secondary_1_texture_secondary_1_sampler), sample_channel(param_21, param_22, secondary_2_texture_secondary_2_sampler), sample_channel(param_23, param_24, secondary_3_texture_secondary_3_sampler));
         if (fsp.secondary_luminance_chroma != 0)
         {
             highp vec3 param_25 = reference_val.xyz;
             highp vec3 param_26 = fsp.secondary_yw;
-            highp vec3 _6546 = YC_to_RGB(param_25, param_26);
-            highp vec4 _6793 = reference_val;
-            _6793.x = _6546.x;
-            _6793.y = _6546.y;
-            _6793.z = _6546.z;
-            reference_val = _6793;
+            highp vec3 _7307 = YC_to_RGB(param_25, param_26);
+            highp vec4 _7557 = reference_val;
+            _7557.x = _7307.x;
+            _7557.y = _7307.y;
+            _7557.z = _7307.z;
+            reference_val = _7557;
         }
-        highp vec4 _6556 = reference_val;
-        highp vec4 _6557 = fsp.secondary_M_to_sRGB * _6556;
-        reference_val = _6557;
-        highp vec4 param_27 = _6557;
+        highp vec4 _7317 = reference_val;
+        highp vec4 _7318 = fsp.secondary_M_to_sRGB * _7317;
+        reference_val = _7318;
+        highp vec4 param_27 = _7318;
         int param_28 = fsp.channel;
         bool param_29 = fsp.secondary_straight_alpha != 0;
-        highp vec4 _6568 = choose_channel(param_27, param_28, param_29);
-        reference_val = _6568;
+        highp vec4 _7329 = choose_channel(param_27, param_28, param_29);
+        reference_val = _7329;
         highp vec4 param_30 = value;
-        highp vec4 param_31 = _6568;
+        highp vec4 param_31 = _7329;
         int param_32 = fsp.blend_mode;
         value = blend(param_30, param_31, param_32);
     }
     highp vec4 param_33 = value;
     highp float param_34 = fsp.gain;
     highp float param_35 = fsp.offset;
-    highp vec4 _6586 = expose(param_33, param_34, param_35);
-    highp vec4 param_36 = _6586;
+    highp vec4 _7347 = expose(param_33, param_34, param_35);
+    highp vec4 param_36 = _7347;
     highp vec4 shown = apply_tonemap(param_36);
     if (fsp.rolloff != 0)
     {
@@ -29251,61 +29513,61 @@ void main()
         highp float param_42 = fsp.rolloff_peak;
         shown = roll_off(param_37, param_38, param_39, param_40, param_41, param_42);
     }
-    highp vec3 _6628 = _6586.xyz;
-    bvec3 _6633 = greaterThan(_6628, fsp.clip_range.yyy);
-    bvec3 _6640 = lessThan(_6628, fsp.clip_range.xxx);
-    highp vec4 param_43 = shown + (background * (1.0 - _6586.w));
+    highp vec3 _7388 = _7347.xyz;
+    bvec3 _7393 = greaterThan(_7388, fsp.clip_range.yyy);
+    bvec3 _7400 = lessThan(_7388, fsp.clip_range.xxx);
+    highp vec4 param_43 = shown + (background * (1.0 - _7347.w));
     highp vec4 param_44 = linear_to_sRGB(param_43);
-    bool _6652 = fsp.clamp_to_LDR != 0;
-    highp vec4 dithered = clamp(dither(param_44), vec4(_6652 ? 0.0 : (-64.0)), vec4(_6652 ? 1.0 : 64.0));
-    bool _6673;
-    if (!_6408)
+    bool _7412 = fsp.clamp_to_LDR != 0;
+    highp vec4 dithered = clamp(dither(param_44), vec4(_7412 ? 0.0 : (-64.0)), vec4(_7412 ? 1.0 : 64.0));
+    bool _7433;
+    if (!_7169)
     {
-        _6673 = _6500 && _6431;
+        _7433 = _7261 && _7192;
     }
     else
     {
-        _6673 = _6408;
+        _7433 = _7169;
     }
-    bool _6681;
-    if (_6673)
+    bool _7441;
+    if (_7433)
     {
-        _6681 = fsp.clip_warnings.y != 0;
-    }
-    else
-    {
-        _6681 = _6673;
-    }
-    if (_6681)
-    {
-        highp vec4 _6684 = dithered;
-        highp vec3 _6687 = vec3((mod(float(int(floor(((gl_FragCoord.x + _6262) - _6359) * 0.125))), 2.0) == 0.0) ? 0.0 : 1.0);
-        highp vec3 _6689 = vec3(_6633.x ? _6687.x : _6684.xyz.x, _6633.y ? _6687.y : _6684.xyz.y, _6633.z ? _6687.z : _6684.xyz.z);
-        highp vec4 _6801 = _6684;
-        _6801.x = _6689.x;
-        _6801.y = _6689.y;
-        _6801.z = _6689.z;
-        dithered = _6801;
-    }
-    bool _6702;
-    if (_6673)
-    {
-        _6702 = fsp.clip_warnings.x != 0;
+        _7441 = fsp.clip_warnings.y != 0;
     }
     else
     {
-        _6702 = _6673;
+        _7441 = _7433;
     }
-    if (_6702)
+    if (_7441)
     {
-        highp vec4 _6705 = dithered;
-        highp vec3 _6708 = vec3((mod(float(int(floor(((gl_FragCoord.x - _6262) - _6359) * 0.125))), 2.0) == 0.0) ? 0.0 : 1.0);
-        highp vec3 _6710 = vec3(_6640.x ? _6708.x : _6705.xyz.x, _6640.y ? _6708.y : _6705.xyz.y, _6640.z ? _6708.z : _6705.xyz.z);
-        highp vec4 _6807 = _6705;
-        _6807.x = _6710.x;
-        _6807.y = _6710.y;
-        _6807.z = _6710.z;
-        dithered = _6807;
+        highp vec4 _7444 = dithered;
+        highp vec3 _7447 = vec3((mod(float(int(floor(((gl_FragCoord.x + _7025) - _7120) * 0.125))), 2.0) == 0.0) ? 0.0 : 1.0);
+        highp vec3 _7449 = vec3(_7393.x ? _7447.x : _7444.xyz.x, _7393.y ? _7447.y : _7444.xyz.y, _7393.z ? _7447.z : _7444.xyz.z);
+        highp vec4 _7565 = _7444;
+        _7565.x = _7449.x;
+        _7565.y = _7449.y;
+        _7565.z = _7449.z;
+        dithered = _7565;
+    }
+    bool _7462;
+    if (_7433)
+    {
+        _7462 = fsp.clip_warnings.x != 0;
+    }
+    else
+    {
+        _7462 = _7433;
+    }
+    if (_7462)
+    {
+        highp vec4 _7465 = dithered;
+        highp vec3 _7468 = vec3((mod(float(int(floor(((gl_FragCoord.x - _7025) - _7120) * 0.125))), 2.0) == 0.0) ? 0.0 : 1.0);
+        highp vec3 _7470 = vec3(_7400.x ? _7468.x : _7465.xyz.x, _7400.y ? _7468.y : _7465.xyz.y, _7400.z ? _7468.z : _7465.xyz.z);
+        highp vec4 _7571 = _7465;
+        _7571.x = _7470.x;
+        _7571.y = _7470.y;
+        _7571.z = _7470.z;
+        dithered = _7571;
     }
     frag_color = vec4(dithered.xyz, 1.0);
 }
