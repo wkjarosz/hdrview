@@ -329,8 +329,11 @@ void HDRViewApp::draw_tool_decorations() const
         ImGui::PopFont();
         // in the font the ruler draws the one it is dragging in
         for (int i = 0; i < (int)m_toolbox.measurements.size(); ++i)
-            draw_measurement(draw_list, m_toolbox.measurements[i], app_pos_at_pixel(float2(m_toolbox.measurements[i].start) + 0.5f),
-                             app_pos_at_pixel(float2(m_toolbox.measurements[i].end) + 0.5f), fmt::format(" {}", i + 1));
+        {
+            const Measurement &m = m_toolbox.measurements[i];
+            draw_measurement(draw_list, m, app_pos_at_pixel(float2(m.start) + 0.5f),
+                             app_pos_at_pixel(float2(m.end) + 0.5f), fmt::format(" {}", i + 1));
+        }
     }
 
     ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 18.f / 14.f);

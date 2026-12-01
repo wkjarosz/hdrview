@@ -94,6 +94,13 @@ struct ToolContext
             ImVec4(std::clamp(c.x, 0.f, 1.f), std::clamp(c.y, 0.f, 1.f), std::clamp(c.z, 0.f, 1.f), 1.f));
     }
 
+    /// Whether the mouse is near enough to \p pixel's center on screen for a drag begun there to take hold of it.
+    bool mouse_near(int2 pixel) const
+    {
+        const float2 at = app_pos_at_pixel(float2(pixel) + 0.5f) - float2{ImGui::GetIO().MousePos};
+        return la::length(at) < 8.f;
+    }
+
     /// The image pixel under the mouse.
     int2 mouse_pixel() const
     {
@@ -101,6 +108,15 @@ struct ToolContext
         return int2{int(std::floor(p.x)), int(std::floor(p.y))};
     }
 };
+
+/// Whether \p chord was pressed for the tool in hand, by Dear ImGui's shortcut routing.
+/**
+    A global route, the lowest: a focused window's use of the chord outranks it, as does an item taking text or
+    every key. A route is granted the frame after it is first asked for, so a tool asks every frame it wants the
+    chord, not only once it expects it. The winner owns the key, which keeps keyboard navigation from acting on it
+    too; so none is asked for while a popup is open, whose Escape then closes the popup and nothing else.
+*/
+bool tool_shortcut(ImGuiKeyChord chord, ImGuiInputFlags flags = 0);
 
 /// One of the things the mouse can do over the viewport: what it is called, what it draws, and what it does.
 /**

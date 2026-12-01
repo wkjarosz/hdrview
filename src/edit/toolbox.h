@@ -42,6 +42,9 @@ struct Toolbox
 };
 
 /// Whether Space is held, which lends the mouse to panning whatever the tool in hand.
+/**
+    Not when Space went down after the mouse button did: a stroke or a drag under way keeps the mouse.
+*/
 bool space_pans();
 
 /// Draw the tool palette's contents into the window just begun: its title bar's widen button, the tools, the wells.

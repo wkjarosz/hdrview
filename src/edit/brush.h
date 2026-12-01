@@ -13,6 +13,9 @@
 class Brush
 {
 public:
+    /// The largest brush, whose mask is this many pixels to each side of its center.
+    static constexpr int k_max_radius = 300;
+
     Brush(int radius = 15, float hardness = 0.0f, float flow = 1.0f);
 
     int   radius() const { return m_size + 1; }

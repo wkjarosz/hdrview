@@ -28,14 +28,6 @@ bool is_valid(const int2 &p) { return p.x != k_invalid; }
 
 } // namespace
 
-float4 paint_over(const float4 &dst, const float4 &color, float a, int n, int alpha_slot)
-{
-    const float4 p0{color.x, color.y, color.z, color.w * a}, p1{float(alpha_slot), 0.f, 0.f, 0.f};
-    float4       out = dst;
-    for (int k = 0; k < n; ++k) out[k] = shader::edit_sample(shader::EDIT_FILL_BLEND, dst[k], k, p0, p1);
-    return out;
-}
-
 /// A square of the stroke's channels: what it held before the stroke, and how much the brush has covered it.
 struct PaintStroke::Tile
 {
@@ -47,7 +39,7 @@ struct PaintStroke::Tile
     bool             dirty = false; ///< Whether a stamp has reached it since the last flush()
 };
 
-// the image shader's brush preview branches on these
+// composite() hands a stroke's mode to brush_sample(), which the image shader's brush preview calls too
 static_assert(shader::BRUSH_PAINT == PaintMode_Paint && shader::BRUSH_ERASE == PaintMode_Erase &&
               shader::BRUSH_ERASE_ALPHA == PaintMode_EraseAlpha && shader::BRUSH_CLONE == PaintMode_Clone);
 
@@ -267,25 +259,17 @@ void PaintStroke::composite(Tile &tile, const vector<Stamp> &stamps) const
             float4 dst{0.f, 0.f, 0.f, 1.f};
             for (int k = 0; k < n; ++k) dst[k] = tile.original[size_t(k)](x, y);
 
+            // a clone reads other pixels; the rest is the brush preview's own arithmetic
             float4 out = dst;
-            if (a > 0.f)
-                switch (mode)
-                {
-                default:
-                case PaintMode_Paint: out = paint_over(dst, fg, a, n, m_alpha_slot); break;
-                case PaintMode_Erase: out = dst * (1.f - a); break;
-                case PaintMode_EraseAlpha:
-                    if (m_alpha_slot >= 0)
-                        out[m_alpha_slot] = dst[m_alpha_slot] * (1.f - a);
-                    break;
-                case PaintMode_Clone:
-                {
-                    const int2 src = tile.box.min + int2{x, y} + m_settings.clone_offset;
-                    if (whole.contains(src))
-                        out = lerp(dst, original(src), a);
-                }
-                break;
-                }
+            if (mode == PaintMode_Clone)
+            {
+                const int2 src = tile.box.min + int2{x, y} + m_settings.clone_offset;
+                if (a > 0.f && whole.contains(src))
+                    out = lerp(dst, original(src), a);
+            }
+            else if (a > 0.f)
+                for (int k = 0; k < n; ++k)
+                    out[k] = shader::brush_sample(mode, dst[k], k, a, fg, float(m_alpha_slot));
 
             for (int k = 0; k < n; ++k) tile.painted[size_t(k)](x, y) = out[k];
         }

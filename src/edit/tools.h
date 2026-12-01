@@ -8,6 +8,8 @@
 
 #include "edit/tool.h"
 
+#include <optional>
+
 /** \name The tools that edit an image or measure it
     Each is free of the application, which it sees through the ToolContext it is handed.
 */
@@ -20,6 +22,13 @@ ToolPtr make_line_tool();
 ToolPtr make_gradient_tool();
 ToolPtr make_ruler_tool();
 ///@}
+
+/// The context a tool's edit runs in: the visible group, within the selection and \p reach.
+/**
+    Nothing when the two share no pixel: a rectangle without volume would mean "no selection" to the edit, which
+    would then run over the whole image.
+*/
+std::optional<EditContext> edit_within(const ToolContext &ctx, Box2i reach);
 
 /// Draw the foreground and background color wells as one control \p size across, each opening an HDR color picker.
 /**

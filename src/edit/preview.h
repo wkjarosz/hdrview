@@ -27,7 +27,8 @@ struct EditPreview
     std::optional<float3x3>       M_to_sRGB; ///< What the image shows its samples through once the edit retags them
     std::optional<EnvmapRemap>    remap;     ///< A remap of the whole image, in place of a point-wise edit
     std::optional<ShiftEdit>      shift;     ///< A shift of the subject's channels, in place of a point-wise edit
-    std::optional<BumpEdit>       bump; ///< A bump map's normals in place of the shown group, if the subject has it
+    /// A bump map's normals in place of the shown group, if the subject has it
+    std::optional<BumpEdit>       bump;
     std::optional<IrradianceEdit> irradiance; ///< An irradiance map of the whole image, in place of a point-wise edit
     std::optional<GradientEdit>   gradient;   ///< A gradient over the shown group, in place of a point-wise edit
     std::optional<BrushEdit>      brush;      ///< A brush's stamp over the shown group, in place of a point-wise edit

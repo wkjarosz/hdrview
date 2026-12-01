@@ -111,7 +111,6 @@ TEST_CASE("A stroke paints where the brush covers, only inside the selection, an
         s.color = color;
         {
             PaintStroke stroke(context(img, roi), hard_brush(10), s, "Brush", center);
-            REQUIRE(stroke.valid());
             // no statistics start while the stroke is live, however long they are given
             img->chromaticity_bins(Box2i{});
             std::this_thread::sleep_for(std::chrono::milliseconds(n == 3 ? 50 : 0));
@@ -220,7 +219,7 @@ TEST_CASE("A measurement's length is between its pixels, and its angle countercl
     CHECK(Measurement{int2{10, 20}, int2{15, 25}}.angle() == doctest::Approx(315.f));
 }
 
-TEST_CASE("A line covers the pixels along it, out to half its width and no further, with ends square to it")
+TEST_CASE("A line covers the pixels along it, out to half its width and no further, its ends square or rounded")
 {
     // along x, 4 wide: whole on the line and a pixel to either side, half two away, nothing beyond
     const float2 a{10.f, 20.f}, b{40.f, 20.f};

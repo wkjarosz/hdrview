@@ -109,7 +109,7 @@ void HDRViewApp::create_tools()
             {
                 grabbed = m_watched_pixels.size() - 1;
                 for (size_t i = 0; i < m_watched_pixels.size(); ++i)
-                    if (length(app_pos_at_pixel(float2(m_watched_pixels[i].pixel) + 0.5f) - float2{io.MousePos}) < 8.f)
+                    if (ctx.mouse_near(m_watched_pixels[i].pixel))
                         grabbed = i;
             }
             else if (ImGui::IsMouseDragging(ImGuiMouseButton_Left) && grabbed < m_watched_pixels.size())

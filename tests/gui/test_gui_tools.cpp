@@ -1,9 +1,9 @@
 /** \file test_gui_tools.cpp
     \author Wojciech Jarosz
 
-    Mouse-mode actions, driven from the Tools menu and the floating tool palette: one of
-    Pan/Rectangular-select/Pixel-inspector is active at a time, and the palette stays a compact box inside
-    the image viewport, snaps to the corner it is dropped nearest, and can be widened to two buttons across and hidden.
+    The tools, chosen from the Tools menu and the floating tool palette, one in hand at a time, and what each does
+    over a drag. The palette stays a compact box inside the image viewport, snaps to the corner it is dropped
+    nearest, and can be widened to two buttons across and hidden.
 */
 
 #include "app.h"
@@ -44,32 +44,31 @@ static string palette_tool_ref(const char *action_name)
 }
 
 /// True when the palette shows its buttons.
-static bool palette_expanded(ImGuiTestContext *ctx)
+static bool palette_shown(ImGuiTestContext *ctx)
 {
     return ctx->ItemExists(palette_tool_ref("Rectangular select").c_str());
 }
 
-/// Puts the palette in a known state: its visibility comes from the user's settings.
-static void show_and_expand_palette(ImGuiTestContext *ctx)
+/// Shows the palette, whose visibility comes from the user's settings.
+static void show_palette(ImGuiTestContext *ctx)
 {
     ctx->SetRef("##MainMenuBar");
     if (!*hdrview()->action("Show tool palette").p_selected)
         ctx->MenuClick("Windows/Show tool palette");
 
     ctx->SetRef("");
-    ctx->WindowCollapse(palette_window_ref, false);
     ctx->Yield(4);
-    IM_CHECK(palette_expanded(ctx));
+    IM_CHECK(palette_shown(ctx));
 }
 
-/// A point on the palette's title bar clear of its arrow, which sits at the bar's center here.
+/// A point on the palette's title bar clear of the widen button at its start.
 static float2 palette_grab_point(ImGuiTestContext *ctx)
 {
     ImGuiWindow *w = ctx->WindowInfo(palette_window_ref).Window;
     IM_CHECK_SILENT_RETV(w != nullptr, float2{0.f});
 
-    const float arrow_right = ImGui::GetStyle().FramePadding.x + ImGui::GetFontSize();
-    return float2{w->Pos} + float2{0.5f * (arrow_right + w->Size.x), 0.5f * w->TitleBarHeight};
+    const float button_right = ImGui::GetStyle().FramePadding.x + ImGui::GetFontSize();
+    return float2{w->Pos} + float2{0.5f * (button_right + w->Size.x), 0.5f * w->TitleBarHeight};
 }
 
 /// Drag the palette by its title bar to \p target, where the snapping logic then takes over.
@@ -93,7 +92,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
     ImGuiTest *t = IM_REGISTER_TEST(engine, "tools", "the palette and the menu select one mouse mode at a time");
     t->TestFunc  = [](ImGuiTestContext *ctx)
     {
-        show_and_expand_palette(ctx);
+        show_palette(ctx);
 
         for (int i = 0; i < MouseMode_COUNT; ++i)
         {
@@ -123,7 +122,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
     t           = IM_REGISTER_TEST(engine, "tools", "palette_is_compact_and_snaps_to_corners");
     t->TestFunc = [](ImGuiTestContext *ctx)
     {
-        show_and_expand_palette(ctx);
+        show_palette(ctx);
 
         const float2 vp_min  = hdrview()->app_pos_at_vp_pos(float2{0.f});
         const float2 vp_size = hdrview()->viewport_size();
@@ -149,7 +148,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             const float  well   = ctx->ItemInfo(PALETTE "/background/##swatch").RectFull.GetWidth();
             ctx->ItemClick(PALETTE "/#WIDEN");
             ctx->Yield(4);
-            IM_CHECK(palette_expanded(ctx));
+            IM_CHECK(palette_shown(ctx));
             ImGuiTestItemInfo first  = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(0)).c_str());
             ImGuiTestItemInfo second = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(1)).c_str());
             ImGuiTestItemInfo wells  = ctx->ItemInfo(PALETTE "/background/##swatch");
@@ -206,7 +205,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
     t           = IM_REGISTER_TEST(engine, "tools", "palette_hides_from_the_windows_menu");
     t->TestFunc = [](ImGuiTestContext *ctx)
     {
-        show_and_expand_palette(ctx);
+        show_palette(ctx);
 
         // there is no close button: the Windows menu hides the palette and brings it back
         ctx->SetRef("##MainMenuBar");
@@ -220,7 +219,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         ctx->MenuClick("Windows/Show tool palette");
         ctx->SetRef("");
         ctx->Yield(4);
-        IM_CHECK(palette_expanded(ctx));
+        IM_CHECK(palette_shown(ctx));
     };
 
     // The tools that edit: whatever one does over a drag is one entry in the history under the tool's name, which
@@ -229,7 +228,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
     t->TestFunc = [](ImGuiTestContext *ctx)
     {
         auto *app = hdrview();
-        show_and_expand_palette(ctx);
+        show_palette(ctx);
         const OnExit restore{[app]
                              {
                                  app->set_mouse_mode(MouseMode_PanZoom);

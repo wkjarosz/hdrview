@@ -7,8 +7,6 @@
 #include "common.h"
 
 #include "edit/edit_ops.h"
-#include "edit/rasterdraw.h"
-#include "edit/stroke.h"
 #include "edit/tools.h"
 #include "fonts.h"
 #include "image.h"
@@ -18,6 +16,20 @@
 #include <hello_imgui/hello_imgui.h>
 #include <limits>
 #include <optional>
+
+std::optional<EditContext> edit_within(const ToolContext &ctx, Box2i reach)
+{
+    EditContext edit            = ctx.edit;
+    edit.subject.scope          = EditSubject::Scope_CurrentGroup;
+    edit.subject.selection_only = true;
+    // an empty selection means "no selection", not "select nothing"
+    if (edit.roi.has_volume())
+        reach.intersect(edit.roi);
+    if (!reach.has_volume())
+        return std::nullopt;
+    edit.roi = reach;
+    return edit;
+}
 
 void draw_measurement(ImDrawList *draw_list, const Measurement &m, float2 start, float2 end,
                       const std::string &label)
@@ -81,7 +93,7 @@ public:
             return;
         }
 
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape))
+        if (tool_shortcut(ImGuiKey_Escape))
         {
             finish();
             return;
@@ -128,25 +140,6 @@ public:
 
 protected:
     static bool is_valid(const int2 &p) { return p.x != k_invalid; }
-
-    /// The context an edit along the ruler runs in: the visible group, within the selection and \p reach.
-    /**
-        Nothing when the two share no pixel: a rectangle without volume would mean "no selection" to the edit, which
-        would then run over the whole image.
-    */
-    static std::optional<EditContext> edit_within(const ToolContext &ctx, Box2i reach)
-    {
-        EditContext edit            = ctx.edit;
-        edit.subject.scope          = EditSubject::Scope_CurrentGroup;
-        edit.subject.selection_only = true;
-        // an empty selection means "no selection", not "select nothing"
-        if (edit.roi.has_volume())
-            reach.intersect(edit.roi);
-        if (!reach.has_volume())
-            return std::nullopt;
-        edit.roi = reach;
-        return edit;
-    }
 
     int2 m_start_pixel{k_invalid}, m_end_pixel{k_invalid};
     bool m_dragging = false;
@@ -219,11 +212,9 @@ public:
         {
             // a drag begun on an end of a measurement moves that end, the other staying where it is
             m_grab.reset();
-            const float2 mouse{ImGui::GetIO().MousePos};
             for (size_t i = 0; i < list.size() && !m_grab; ++i)
                 for (bool start : {false, true})
-                    if (length(ctx.app_pos_at_pixel(float2(start ? list[i].start : list[i].end) + 0.5f) - mouse) <
-                        k_grab_radius)
+                    if (ctx.mouse_near(start ? list[i].start : list[i].end))
                     {
                         m_grab        = Grab{&list, i, start, list[i]};
                         m_start_pixel = start ? list[i].end : list[i].start;
@@ -268,9 +259,6 @@ public:
     }
 
 private:
-    /// How near an end, in screen pixels, a drag has to begin to move it.
-    static constexpr float k_grab_radius = 8.f;
-
     /// The end of a measurement that the drag under way moves.
     struct Grab
     {
@@ -299,11 +287,14 @@ public:
         const bool was_waiting = waiting();
         const int2 from = m_start_pixel, to = m_end_pixel;
         const bool begins = !m_dragging && ctx.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
-        if (was_waiting && !ImGui::GetIO().WantTextInput)
+        if (was_waiting)
         {
-            if (ImGui::IsKeyPressed(ImGuiKey_Escape))
+            // each asked for whether or not the one before it was pressed, to keep all three routed here
+            const bool cancel = tool_shortcut(ImGuiKey_Escape);
+            const bool enter  = tool_shortcut(ImGuiKey_Enter), keypad = tool_shortcut(ImGuiKey_KeypadEnter);
+            if (cancel)
                 return finish();
-            if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter))
+            if (enter || keypad)
                 return apply(ctx);
         }
 
@@ -316,10 +307,8 @@ public:
         {
             m_moves_start = false;
             m_began       = true;
-            const float2 mouse{ImGui::GetIO().MousePos};
             for (bool start : {false, true})
-                if (was_waiting &&
-                    length(ctx.app_pos_at_pixel(float2(start ? from : to) + 0.5f) - mouse) < k_grab_radius)
+                if (was_waiting && ctx.mouse_near(start ? from : to))
                 {
                     m_moves_start = start;
                     m_began       = false;
@@ -409,9 +398,6 @@ protected:
     bool m_began = false; ///< Whether this frame's update() began a drag that is not of an end
 
 private:
-    /// How near an end, in screen pixels, a drag has to begin to move it.
-    static constexpr float k_grab_radius = 8.f;
-
     /// Whether something has been dragged out and is waiting to be applied.
     bool waiting() const
     {
@@ -469,13 +455,10 @@ public:
 
     void update(ToolContext &ctx) override
     {
-        if (!ImGui::GetIO().WantTextInput)
-        {
-            if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket))
-                m_width = std::clamp(m_width + std::min(-1.f, std::ceil(m_width / 1.1f - m_width)), 1.f, 50.f);
-            if (ImGui::IsKeyPressed(ImGuiKey_RightBracket))
-                m_width = std::clamp(m_width + std::max(1.f, std::ceil(m_width * 1.1f - m_width)), 1.f, 50.f);
-        }
+        if (tool_shortcut(ImGuiKey_LeftBracket, ImGuiInputFlags_Repeat))
+            m_width = std::clamp(m_width + std::min(-1.f, std::ceil(m_width / 1.1f - m_width)), 1.f, 50.f);
+        if (tool_shortcut(ImGuiKey_RightBracket, ImGuiInputFlags_Repeat))
+            m_width = std::clamp(m_width + std::max(1.f, std::ceil(m_width * 1.1f - m_width)), 1.f, 50.f);
 
         LaidTool::update(ctx);
         if (m_began)
@@ -485,15 +468,15 @@ public:
     void save(json &j) const override
     {
         LaidTool::save(j);
-        j["width"]      = m_width;
-        j["stroke"]     = m_stroke;
+        j["width"]         = m_width;
+        j["stroke"]        = m_stroke;
         j["cap roundness"] = m_roundness;
     }
     void load(const json &j) override
     {
         LaidTool::load(j);
-        m_width      = std::clamp(j.value("width", m_width), 1.f, 50.f);
-        m_stroke     = std::clamp(j.value("stroke", m_stroke), 0.f, 50.f);
+        m_width     = std::clamp(j.value("width", m_width), 1.f, 50.f);
+        m_stroke    = std::clamp(j.value("stroke", m_stroke), 0.f, 50.f);
         m_roundness = std::clamp(j.value("cap roundness", m_roundness), 0.f, 1.f);
     }
 
@@ -519,16 +502,14 @@ protected:
 
     void lay(const EditContext &edit, const ToolContext &ctx) override
     {
-        const LineEdit l   = line(ctx);
-        const Image   &img = *ctx.edit.image;
-        const int      g   = img.active_group_index(Target_Primary);
-        const int      n   = img.is_valid_group(g) ? img.groups[size_t(g)].num_channels : 0;
+        const LineEdit l = line(ctx);
+        // every slot, as the gradient does: modify_group() keeps those the group has
         modify_group(edit, m_info.name,
-                     [&](const float4 &c, int2 p)
+                     [&l](const float4 &c, int2 p)
                      {
                          const float2 cover = l.coverage(float2(p));
                          float4       out   = c;
-                         for (int k = 0; k < n; ++k)
+                         for (int k = 0; k < 4; ++k)
                              out[k] = shader::line_sample(c[k], k, cover.x, cover.y, l.stroke_color, l.color,
                                                           float(l.alpha_slot));
                          return out;

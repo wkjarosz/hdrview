@@ -344,7 +344,7 @@ void HDRViewApp::handle_mouse_interaction()
     // under a dialog or with Space held the tool in hand gets no mouse, and a drag pans as it does for the tools
     // that take none
     update_tool();
-    if (space_pans())
+    if (space_pans() && mouse_over_viewport())
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
     if (navigate_only || space_pans() || m_toolbox.current().pans())
     {

@@ -16,7 +16,7 @@ Brush::Brush(int radius, float hardness, float flow) :
 
 void Brush::set_radius(int radius)
 {
-    radius = std::max(1, radius);
+    radius = std::clamp(radius, 1, k_max_radius);
     if (m_size != radius - 1)
     {
         m_size = radius - 1;

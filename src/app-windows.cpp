@@ -200,8 +200,9 @@ void HDRViewApp::draw_tool_palette()
 
     // The stock title bar supplies the drag handle, and a "##" name suppresses its text; NoCollapse leaves out
     // its arrow, for draw_tool_palette_contents()'s button. AlwaysAutoResize keeps this a compact box hugging its
-    // buttons; NoDocking is required, since the app runs in ProvideFullScreenDockSpace mode and the dockspace would otherwise swallow the
-    // window; NoSavedSettings keeps a stale position in imgui.ini from fighting the anchoring above.
+    // buttons; NoDocking is required, since the app runs in ProvideFullScreenDockSpace mode and the dockspace would
+    // otherwise swallow the window; NoSavedSettings keeps a stale position in imgui.ini from fighting the anchoring
+    // above.
     bool open = ImGui::Begin("##ToolPalette", nullptr,
                              ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar |
                                  ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings |

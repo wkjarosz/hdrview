@@ -53,7 +53,19 @@ void Toolbox::load(const json &j)
                 tool->load(*it);
 }
 
-bool space_pans() { return ImGui::IsKeyDown(ImGuiKey_Space) && !ImGui::GetIO().WantTextInput; }
+bool space_pans()
+{
+    const auto &io = ImGui::GetIO();
+    return ImGui::IsKeyDown(ImGuiKey_Space) && !io.WantTextInput &&
+           ImGui::GetKeyData(ImGuiKey_Space)->DownDuration >= io.MouseDownDuration[ImGuiMouseButton_Left];
+}
+
+bool tool_shortcut(ImGuiKeyChord chord, ImGuiInputFlags flags)
+{
+    if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
+        return false;
+    return ImGui::Shortcut(chord, flags | ImGuiInputFlags_RouteGlobal, ImHashStr("HDRView tool"));
+}
 
 void draw_tool_palette_contents(Toolbox &box, bool vertical, bool open,
                                 const std::function<void(MouseMode)> &button,

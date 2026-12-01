@@ -31,9 +31,6 @@ namespace
 
 constexpr int k_invalid = std::numeric_limits<int>::lowest();
 
-/// The largest brush, whose mask is this many pixels to each side of its center.
-constexpr int k_max_radius = 300;
-
 /// How wide every slider in the options bar is, in ems.
 constexpr float k_slider_width = 7.f;
 
@@ -84,8 +81,8 @@ public:
 
         int radius = m_brush.radius();
         ImGui::SetNextItemWidth(HelloImGui::EmSize(k_slider_width));
-        if (ImGui::SliderInt("##BrushSize", &radius, 1, k_max_radius, ICON_MY_BRUSH_SIZE " %d px",
-                             ImGuiSliderFlags_Logarithmic))
+        if (ImGui::SliderInt("##BrushSize", &radius, 1, Brush::k_max_radius, ICON_MY_BRUSH_SIZE " %d px",
+                             ImGuiSliderFlags_Logarithmic | ImGuiSliderFlags_AlwaysClamp))
             m_brush.set_radius(radius);
         ImGui::Tooltip("Size: decrease ([) or increase (]) the brush radius.");
         ImGui::SameLine();
@@ -130,29 +127,18 @@ public:
         if (m_stroke && m_stroke->image() != ctx.edit.image)
             finish();
 
-        if (!io.WantTextInput)
-        {
-            if (ImGui::IsKeyPressed(ImGuiKey_LeftBracket))
-                m_brush.set_radius(m_brush.radius() +
-                                   std::min(-1, (int)ceil(m_brush.radius() / 1.1 - m_brush.radius())));
-            if (ImGui::IsKeyPressed(ImGuiKey_RightBracket))
-                m_brush.set_radius(std::min(
-                    k_max_radius, m_brush.radius() + std::max(1, (int)ceil(m_brush.radius() * 1.1 - m_brush.radius()))));
-        }
+        if (tool_shortcut(ImGuiKey_LeftBracket, ImGuiInputFlags_Repeat))
+            m_brush.set_radius(m_brush.radius() + std::min(-1, (int)ceil(m_brush.radius() / 1.1 - m_brush.radius())));
+        if (tool_shortcut(ImGuiKey_RightBracket, ImGuiInputFlags_Repeat))
+            m_brush.set_radius(m_brush.radius() + std::max(1, (int)ceil(m_brush.radius() * 1.1 - m_brush.radius())));
 
         const int2 pixel = ctx.mouse_pixel();
 
         // one stamp of the brush under the mouse, until a stroke shows the paint itself
         if (!m_stroke && ctx.hovered && ctx.preview && can_edit(ctx.edit.image))
             if (const auto stamp = stamp_preview(ctx, pixel))
-            {
-                // an empty selection means "no selection", and one clear of the image leaves nothing to paint
-                Box2i reach = ctx.edit.image->data_window;
-                if (ctx.edit.roi.has_volume())
-                    reach.intersect(ctx.edit.roi);
-                if (reach.has_volume())
-                    ctx.preview(make_brush_preview(ctx.edit, *stamp));
-            }
+                if (const auto edit = edit_within(ctx, ctx.edit.image->data_window))
+                    ctx.preview(make_brush_preview(*edit, *stamp));
 
         if (!m_stroke)
         {
@@ -169,7 +155,7 @@ public:
             if (line)
                 m_stroke->add_line(m_last, pixel);
         }
-        else if (ImGui::IsKeyPressed(ImGuiKey_Escape))
+        else if (tool_shortcut(ImGuiKey_Escape))
         {
             m_stroke->cancel();
             m_stroke.reset();
@@ -210,7 +196,7 @@ public:
 
     void load(const json &j) override
     {
-        m_brush.set_radius(std::clamp(j.value("size", m_brush.radius()), 1, k_max_radius));
+        m_brush.set_radius(std::clamp(j.value("size", m_brush.radius()), 1, Brush::k_max_radius));
         m_brush.set_hardness(j.value("hardness", m_brush.hardness()));
         m_brush.set_flow(j.value("flow", m_brush.flow()));
         m_brush.set_angle(j.value("angle", m_brush.angle()));
