@@ -138,12 +138,12 @@ void HDRViewApp::create_tools()
         {
             ctx.icon(ICON_MY_ANNOTATE);
             const int active = active_annotation();
-            // a child, since the controls take all the width they are given
-            if (ImGui::BeginChild("##AnnotationOptions", ImVec2(HelloImGui::EmSize(18.f), ImGui::GetFrameHeight()),
-                                  ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground))
-                draw_annotation_controls(active >= 0 ? ctx.edit.image->annotations[size_t(active)]
-                                                     : m_annotation_style);
-            ImGui::EndChild();
+            // The controls sit in a table, whose cells pad their rows above and below: here that would push the row
+            // down and off the bar, which is a frame tall.
+            ImGui::PushStyleVarY(ImGuiStyleVar_CellPadding, 0.f);
+            draw_annotation_controls(active >= 0 ? ctx.edit.image->annotations[size_t(active)] : m_annotation_style,
+                                     HelloImGui::EmSize(18.f));
+            ImGui::PopStyleVar();
             ImGui::SameLine();
             ImGui::Checkbox("Show in viewport", &m_draw_annotations);
         });

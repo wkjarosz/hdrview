@@ -702,7 +702,10 @@ private:
     void draw_history_window();
     void draw_annotations_window();
     /// The one row of controls the annotations panel edits an annotation, or the next one's look, through.
-    void draw_annotation_controls(Annotation &a);
+    /**
+        As wide as \p width, or as the room left on the line when that is 0.
+    */
+    void draw_annotation_controls(Annotation &a, float width = 0.f);
     void draw_shape_picker(bool named, bool labeled);
     /// Face and size for a text annotation, in a popup off its row's font button.
     void draw_font_popup(Annotation &a, const ImVec2 &frame_padding, float item_spacing_x);

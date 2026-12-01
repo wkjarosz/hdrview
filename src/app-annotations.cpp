@@ -803,7 +803,7 @@ void HDRViewApp::draw_font_popup(Annotation &a, const ImVec2 &frame_padding, flo
     ImGui::EndPopup();
 }
 
-void HDRViewApp::draw_annotation_controls(Annotation &a)
+void HDRViewApp::draw_annotation_controls(Annotation &a, float width)
 {
     const auto &style = ImGui::GetStyle();
 
@@ -828,7 +828,7 @@ void HDRViewApp::draw_annotation_controls(Annotation &a)
 
     // Spare width all goes to the width drag, until there is enough of it for the picker to spell its
     // names out as well.
-    const float avail = ImGui::GetContentRegionAvail().x;
+    const float avail = width > 0.f ? width : ImGui::GetContentRegionAvail().x;
     const bool  named = avail >= colors_w + width_min + add_text_w + combo_wide + 3.f * style.CellPadding.x;
 
     // Narrower still and the word goes too, before the columns start running over one another; the picker's
@@ -838,7 +838,8 @@ void HDRViewApp::draw_annotation_controls(Annotation &a)
 
     if (ImGui::BeginTable("##AnnotationControls", 3,
                           ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_NoPadOuterX |
-                              ImGuiTableFlags_SizingFixedFit))
+                              ImGuiTableFlags_SizingFixedFit,
+                          ImVec2(width, 0.f)))
     {
         ImGui::TableSetupColumn("add", ImGuiTableColumnFlags_WidthFixed, add_w);
         ImGui::TableSetupColumn("colors", ImGuiTableColumnFlags_WidthFixed, colors_w);
