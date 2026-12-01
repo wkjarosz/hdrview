@@ -332,7 +332,8 @@ protected:
     /// The Auto-apply checkbox, and the Apply and Cancel buttons it makes redundant, at the end of the options bar.
     void draw_apply_options(ToolContext &ctx)
     {
-        ImGui::Checkbox("Auto-apply", &m_auto_apply);
+        // turned on over something waiting, it lays that down too
+        const bool turned_on = ImGui::Checkbox("Auto-apply", &m_auto_apply) && m_auto_apply;
         ImGui::Tooltip("Lay it down as the mouse is released. Otherwise it waits, its ends draggable and its settings "
                        "and colors adjustable, until it is applied.");
         ImGui::SameLine();
@@ -343,7 +344,7 @@ protected:
         const bool cancel = ImGui::Button("Cancel");
         ImGui::Tooltip("Put it away without laying it down (Escape).");
         ImGui::EndDisabled();
-        if (apply_it)
+        if (apply_it || turned_on)
             apply(ctx);
         else if (cancel)
             finish();

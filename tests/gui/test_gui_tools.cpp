@@ -315,6 +315,14 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                      app->app_pos_at_pixel(0.5f * size) - to);
                 ctx->ItemClick("//##Top_2123243/Apply");
                 IM_CHECK(holds(float2{0.6f}, colors.exposed(true)));
+
+                // turning Auto-apply on lays down what is waiting, as Apply does
+                on_main_thread(ctx, [app] { app->undo(); });
+                drag(ctx, from, to - from);
+                IM_CHECK(!img->history.has_undo());
+                ctx->ItemClick("//##Top_2123243/Auto-apply");
+                IM_CHECK(holds(float2{0.7f}, colors.exposed(true)));
+                app->tool(c.mode).load(settings);
             }
             IM_CHECK_EQ(img->history.size(), 1);
             IM_CHECK_STR_EQ(img->history.undo_name().c_str(), name);
