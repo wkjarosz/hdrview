@@ -58,7 +58,8 @@ float4 paint_over(const float4 &dst, const float4 &color, float a, int n, int al
 
     add_point() only collects where the brush stamps. flush() rasterizes those stamps across the worker threads,
     one tile to a task, and then uploads the tiles from the calling thread, which has to be the main one: the
-    upload touches the graphics API. Nothing else may write the image between the first stamp and end().
+    upload touches the graphics API. Nothing else may write the image between the first stamp and end(), and its
+    statistics are paused for as long (Image::stats_paused), to be computed once the stroke is over.
 */
 class PaintStroke
 {

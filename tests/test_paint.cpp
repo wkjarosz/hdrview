@@ -19,7 +19,9 @@
 
 #include "test_support.h"
 
+#include <chrono>
 #include <cmath>
+#include <thread>
 #include <vector>
 
 using namespace hdrview_test;
@@ -107,8 +109,17 @@ TEST_CASE("A stroke paints where the brush covers, only inside the selection, an
         {
             PaintStroke stroke(context(img, roi), hard_brush(10), s, "Brush", center);
             REQUIRE(stroke.valid());
+            // no statistics start while the stroke is live, however long they are given
+            img->chromaticity_bins(Box2i{});
+            std::this_thread::sleep_for(std::chrono::milliseconds(n == 3 ? 50 : 0));
+            CHECK_FALSE(img->chromaticity_bins(Box2i{})->computed);
             CHECK(stroke.end());
         }
+        // and they do once it is over
+        const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!img->chromaticity_bins(Box2i{})->computed && std::chrono::steady_clock::now() < deadline)
+            std::this_thread::yield();
+        CHECK(img->chromaticity_bins(Box2i{})->computed);
         CHECK(img->history.undo_name() == "Brush");
 
         int painted = 0;

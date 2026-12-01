@@ -87,6 +87,10 @@ PaintStroke::PaintStroke(const EditContext &ctx, const Brush &brush, const Strok
 
     m_valid = true;
 
+    // a statistics task reads these pixels from a worker thread, so none may run until the stroke is over
+    img->cancel_stats();
+    img->stats_paused = true;
+
     m_p3 = pixel - img->data_window.min;
     stamp(m_p3.x, m_p3.y);
 }
@@ -177,7 +181,8 @@ bool PaintStroke::end()
     }
 
     flush();
-    m_finished = true;
+    m_finished                = true;
+    m_ctx.image->stats_paused = false;
 
     // the tiles as they were, which is all the entry needs: the image already holds the stroke
     vector<TilesUndo::Tile> saved;
@@ -206,7 +211,7 @@ void PaintStroke::cancel()
             saved.push_back({t->box, std::move(t->original)});
     m_tiles.clear();
 
-    m_ctx.image->cancel_stats();
+    m_ctx.image->stats_paused = false;
     TilesUndo(m_channels, std::move(saved), m_name).undo(*m_ctx.image);
 }
 
@@ -319,9 +324,6 @@ void PaintStroke::flush()
                 }
             }
     }
-
-    // a statistics task reads these pixels from a worker thread, so it has to be off them before the tiles are read
-    img.cancel_stats();
 
     // Save the new tiles before any is painted: a clone reads the saved pixels of tiles other than its own.
     stp::parallel_for(stp::blocked_range<int>(0, int(dirty.size()), 1),

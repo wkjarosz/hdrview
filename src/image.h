@@ -613,6 +613,13 @@ public:
     */
     int content_version = 0;
 
+    /// While set, no statistics computation starts, and the ones already cached keep being served.
+    /**
+        A paint stroke sets it from its first stamp to its end, since it rewrites pixels every frame and a pass over
+        the image would be canceled before it finished.
+    */
+    bool stats_paused = false;
+
     //
     // Layers, groups, and the layer node tree are built from the loaded channels in finalize().
     //
