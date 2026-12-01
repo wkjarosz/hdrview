@@ -28,8 +28,8 @@ ToolContext HDRViewApp::tool_context()
 
     ToolContext ctx;
     ctx.edit             = edit_context(current_image());
-    ctx.colors           = &m_paint_colors;
-    ctx.measurements     = &m_measurements;
+    ctx.colors           = &m_toolbox.colors;
+    ctx.measurements     = &m_toolbox.measurements;
     ctx.show_probes      = &m_draw_watched_pixels;
     ctx.zoom             = m_zoom;
     ctx.hovered          = !io.WantCaptureMouse && app_pos_in_viewport(io.MousePos) && !space_pans();
@@ -48,12 +48,6 @@ ToolContext HDRViewApp::tool_context()
     return ctx;
 }
 
-void HDRViewApp::finish_tool()
-{
-    if (!m_tools.empty())
-        m_tools[size_t(m_mouse_mode)]->finish();
-}
-
 void HDRViewApp::create_tools()
 {
     // an icon beside the mouse that says which tool it is in
@@ -70,13 +64,13 @@ void HDRViewApp::create_tools()
         };
     };
 
-    m_tools.resize(MouseMode_COUNT);
+    m_toolbox.tools.resize(MouseMode_COUNT);
 
-    m_tools[MouseMode_PanZoom] = make_unique<LambdaTool>(
+    m_toolbox.tools[MouseMode_PanZoom] = make_unique<LambdaTool>(
         Tool::Info{"Pan and zoom", ICON_MY_PAN_ZOOM_TOOL, ImGuiKey_P, "Pan around or zoom into the image."}, true,
         nullptr, nullptr);
 
-    m_tools[MouseMode_RectangularSelection] = make_unique<LambdaTool>(
+    m_toolbox.tools[MouseMode_RectangularSelection] = make_unique<LambdaTool>(
         Tool::Info{"Rectangular select", ICON_MY_SELECT, ImGuiKey_M, "Make a selection in the shape of a rectangle."},
         false,
         [this](ToolContext &ctx)
@@ -98,7 +92,7 @@ void HDRViewApp::create_tools()
         },
         indicator(ICON_MY_SELECT));
 
-    m_tools[MouseMode_ColorInspector] = make_unique<LambdaTool>(
+    m_toolbox.tools[MouseMode_ColorInspector] = make_unique<LambdaTool>(
         Tool::Info{"Pixel/color inspector", ICON_MY_WATCHED_PIXEL, ImGuiKey_I,
                    "Inspect the pixel under the mouse; double-click to keep watching one."},
         false,
@@ -146,7 +140,7 @@ void HDRViewApp::create_tools()
             ImGui::TextUnformatted("Double-click to watch a pixel, or drag a watched pixel to move it.");
         });
 
-    m_tools[MouseMode_Annotate] = make_unique<LambdaTool>(
+    m_toolbox.tools[MouseMode_Annotate] = make_unique<LambdaTool>(
         Tool::Info{"Annotate", ICON_MY_ANNOTATE, ImGuiKey_A, "Draw shapes and text over the image."}, false,
         [this](ToolContext &ctx)
         {
@@ -172,11 +166,11 @@ void HDRViewApp::create_tools()
             ImGui::Checkbox("Show in viewport", &m_draw_annotations);
         });
 
-    m_tools[MouseMode_Eyedropper] = make_eyedropper_tool();
-    m_tools[MouseMode_Brush]      = make_brush_tool();
-    m_tools[MouseMode_Eraser]     = make_eraser_tool();
-    m_tools[MouseMode_CloneStamp] = make_clone_stamp_tool();
-    m_tools[MouseMode_Line]       = make_line_tool();
-    m_tools[MouseMode_Gradient]   = make_gradient_tool();
-    m_tools[MouseMode_Ruler]      = make_ruler_tool();
+    m_toolbox.tools[MouseMode_Eyedropper] = make_eyedropper_tool();
+    m_toolbox.tools[MouseMode_Brush]      = make_brush_tool();
+    m_toolbox.tools[MouseMode_Eraser]     = make_eraser_tool();
+    m_toolbox.tools[MouseMode_CloneStamp] = make_clone_stamp_tool();
+    m_toolbox.tools[MouseMode_Line]       = make_line_tool();
+    m_toolbox.tools[MouseMode_Gradient]   = make_gradient_tool();
+    m_toolbox.tools[MouseMode_Ruler]      = make_ruler_tool();
 }

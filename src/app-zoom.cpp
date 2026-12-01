@@ -281,24 +281,22 @@ std::optional<float2> HDRViewApp::preview_uv(float2 vp_pos) const
     return (pixel_at_vp_pos(vp_pos, w) - w.min) / w.size();
 }
 
-bool HDRViewApp::space_pans() { return ImGui::IsKeyDown(ImGuiKey_Space) && !ImGui::GetIO().WantTextInput; }
-
-void HDRViewApp::update_tool()
-{
-    // A dialog may edit the image, so whatever the tool had under way ends first. A menu or a popup does not: the
-    // tool's own options open them, and an action chosen from one ends the tool itself if it edits.
-    if (ImGui::GetTopMostPopupModal())
-        finish_tool();
-
-    ToolContext ctx = tool_context();
-    m_tools[size_t(m_mouse_mode)]->update(ctx);
-}
-
 void HDRViewApp::handle_mouse_interaction()
 {
     auto &io = ImGui::GetIO();
     if (!current_image())
         return;
+
+    // let the tool in hand respond to this frame's input
+    auto update_tool = [this]
+    {
+        // A dialog may edit the image, so whatever the tool had under way ends first. A menu or a popup does not:
+        // the tool's own options open them, and an action chosen from one ends the tool itself if it edits.
+        if (ImGui::GetTopMostPopupModal())
+            m_toolbox.finish();
+        ToolContext ctx = tool_context();
+        m_toolbox.current().update(ctx);
+    };
 
     // A save or edit dialog is modal but lets the viewport be panned and zoomed around it: where the mouse is over the
     // viewport and no window (under a modal, only it and its popups can be hovered), and for a drag only if it began
@@ -348,7 +346,7 @@ void HDRViewApp::handle_mouse_interaction()
     update_tool();
     if (space_pans())
         ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
-    if (navigate_only || space_pans() || m_tools[size_t(m_mouse_mode)]->pans())
+    if (navigate_only || space_pans() || m_toolbox.current().pans())
     {
         if (may_drag && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
         {

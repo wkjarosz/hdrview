@@ -162,7 +162,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             IM_CHECK_EQ(first.RectFull.Min.x - w->Pos.x, (w->Pos.x + w->Size.x) - second.RectFull.Max.x);
 
             // and wide, the wells leave a corner for a button that swaps the two colors
-            auto &colors      = hdrview()->paint_colors();
+            auto &colors      = hdrview()->toolbox().colors;
             const auto before = colors;
             colors.foreground_exposure = 2.f;
             const float4 fg = colors.exposed(false), bg = colors.exposed(true);
@@ -233,7 +233,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         const OnExit restore{[app]
                              {
                                  app->set_mouse_mode(MouseMode_PanZoom);
-                                 app->paint_colors() = PaintColors{};
+                                 app->toolbox().colors = PaintColors{};
                                  app->roi()          = Box2i{};
                              }};
 
@@ -269,8 +269,8 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             // the line lays itself as the mouse is released; the gradient waits to be applied
             json settings          = brush;
             settings["auto apply"] = c.mode == MouseMode_Line;
-            app->tool(c.mode).load(settings);
-            app->paint_colors() = colors;
+            app->toolbox()[c.mode].load(settings);
+            app->toolbox().colors = colors;
 
             const char *name = mouse_mode_action_name(c.mode);
             ctx->LogInfo("%s", name);
@@ -322,7 +322,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                 IM_CHECK(!img->history.has_undo());
                 ctx->ItemClick("//##Top_2123243/Auto-apply");
                 IM_CHECK(holds(float2{0.7f}, colors.exposed(true)));
-                app->tool(c.mode).load(settings);
+                app->toolbox()[c.mode].load(settings);
             }
             IM_CHECK_EQ(img->history.size(), 1);
             IM_CHECK_STR_EQ(img->history.undo_name().c_str(), name);
@@ -403,10 +403,10 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         const float2 size{img->size()};
         const int2   pixel{0.6f * size};
         ctx->ItemClick(palette_tool_ref(mouse_mode_action_name(MouseMode_Eyedropper)).c_str());
-        app->tool(MouseMode_Eyedropper).load(json{{"size", 0}});
+        app->toolbox()[MouseMode_Eyedropper].load(json{{"size", 0}});
         ctx->MouseMoveToPos(ImVec2(app->app_pos_at_pixel(float2(pixel) + 0.5f)));
         ctx->MouseClick(ImGuiMouseButton_Left);
-        const float4 picked = app->paint_colors().exposed();
+        const float4 picked = app->toolbox().colors.exposed();
         for (int k = 0; k < 3; ++k)
             IM_CHECK_LT(
                 std::abs(picked[k] - img->channels[size_t(img->groups[size_t(img->selected_group)].channels[k])](
@@ -419,9 +419,9 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
              app->app_pos_at_pixel(float2(b) + 0.5f) - app->app_pos_at_pixel(float2(a) + 0.5f));
         IM_CHECK(!img->history.has_undo());
         // the measurement joins the pixel inspector's list, between the pixels the drag began and ended on
-        IM_CHECK_EQ(app->measurements().size(), size_t(1));
-        IM_CHECK(app->measurements()[0].start == a);
-        IM_CHECK(app->measurements()[0].end == b);
+        IM_CHECK_EQ(app->toolbox().measurements.size(), size_t(1));
+        IM_CHECK(app->toolbox().measurements[0].start == a);
+        IM_CHECK(app->toolbox().measurements[0].end == b);
         // and a drag begun on one of its ends moves that end, unless Escape puts it back
         const int2 c{float2{0.7f, 0.3f} * size};
         auto       pos = [app](int2 p) { return app->app_pos_at_pixel(float2(p) + 0.5f); };
@@ -429,15 +429,15 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         ctx->MouseDown(ImGuiMouseButton_Left);
         ctx->MouseMoveToPos(ImVec2(pos(c)));
         ctx->Yield(2);
-        IM_CHECK(app->measurements()[0].start == c);
+        IM_CHECK(app->toolbox().measurements[0].start == c);
         ctx->KeyPress(ImGuiKey_Escape);
         ctx->MouseUp(ImGuiMouseButton_Left);
-        IM_CHECK(app->measurements()[0].start == a);
+        IM_CHECK(app->toolbox().measurements[0].start == a);
         drag(ctx, pos(a), pos(c) - pos(a));
-        IM_CHECK_EQ(app->measurements().size(), size_t(1));
-        IM_CHECK(app->measurements()[0].start == c);
-        IM_CHECK(app->measurements()[0].end == b);
-        app->measurements().clear();
+        IM_CHECK_EQ(app->toolbox().measurements.size(), size_t(1));
+        IM_CHECK(app->toolbox().measurements[0].start == c);
+        IM_CHECK(app->toolbox().measurements[0].end == b);
+        app->toolbox().measurements.clear();
 
         // and with a tool that has no settings of its own, the options bar is the view's again
         ctx->ItemClick(palette_tool_ref("Pan and zoom").c_str());

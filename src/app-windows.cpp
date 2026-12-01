@@ -186,7 +186,6 @@ void HDRViewApp::draw_tool_palette()
 
     // Whole pixels: ImGui truncates the layout cursor to integers as it stacks items, so fractional padding
     // drifts out of step with the auto-fit size and leaves the bottom edge tighter than the top.
-    const float gap = ImTrunc(ImGui::GetStyle().ItemInnerSpacing.x);
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ImTrunc(EmSize(0.3f)), ImTrunc(EmSize(0.3f))));
 
     // Opaque: the palette sits over image content of arbitrary brightness.
@@ -200,8 +199,8 @@ void HDRViewApp::draw_tool_palette()
                         ImVec2(ImGui::GetStyle().FramePadding.x, 0.5f * (bar_height - ImGui::GetFontSize())));
 
     // The stock title bar supplies the drag handle, and a "##" name suppresses its text; NoCollapse leaves out
-    // its arrow, for the button below. AlwaysAutoResize keeps this a compact box hugging its buttons; NoDocking is
-    // required, since the app runs in ProvideFullScreenDockSpace mode and the dockspace would otherwise swallow the
+    // its arrow, for draw_tool_palette_contents()'s button. AlwaysAutoResize keeps this a compact box hugging its
+    // buttons; NoDocking is required, since the app runs in ProvideFullScreenDockSpace mode and the dockspace would otherwise swallow the
     // window; NoSavedSettings keeps a stale position in imgui.ini from fighting the anchoring above.
     bool open = ImGui::Begin("##ToolPalette", nullptr,
                              ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar |
@@ -211,65 +210,13 @@ void HDRViewApp::draw_tool_palette()
     ImGui::PopStyleVar(2);
     ImGui::PopFont();
 
-    // A button at the start of the title bar widens the palette to two buttons across and narrows it again: a
-    // pair of chevrons pointing the way the palette would grow or shrink. It is put together from Dear ImGui's
-    // internals as its own collapse button is, since an ordinary item cannot sit in a title bar.
-    {
-        ImGuiWindow *w   = ImGui::GetCurrentWindow();
-        const ImRect bar = w->TitleBarRect();
-        const float  r   = 0.5f * bar.GetHeight();
-        const ImVec2 c(bar.Min.x + ImGui::GetStyle().FramePadding.x + 0.6f * r, bar.Min.y + r);
-        const ImRect bb(c.x - r, bar.Min.y, c.x + r, bar.Max.y);
-        const ImGuiID id = w->GetID("#WIDEN");
-
-        ImGui::PushClipRect(bar.Min, bar.Max, false);
-        bool hovered = false, held = false;
-        if (ImGui::ItemAdd(bb, id) && ImGui::ButtonBehavior(bb, id, &hovered, &held))
-            m_tool_palette_wide = !m_tool_palette_wide;
-        if (hovered || held)
-            w->DrawList->AddCircleFilled(c, 0.8f * r,
-                                         ImGui::GetColorU32(held ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered));
-
-        // across the palette: outward to widen it, back to narrow it
-        const float  sign = m_tool_palette_wide ? -1.f : 1.f, s = 0.3f * r;
-        const ImVec2 out = m_tool_palette_vertical ? ImVec2(sign, 0.f) : ImVec2(0.f, sign), side(out.y, out.x);
-        for (float at : {-0.5f, 0.5f})
-        {
-            const ImVec2 tip(c.x + out.x * s * (at + 0.5f), c.y + out.y * s * (at + 0.5f));
-            const ImVec2 points[3] = {ImVec2(tip.x - (out.x + side.x) * s, tip.y - (out.y + side.y) * s), tip,
-                                      ImVec2(tip.x - (out.x - side.x) * s, tip.y - (out.y - side.y) * s)};
-            w->DrawList->AddPolyline(points, 3, ImGui::GetColorU32(ImGuiCol_Text), 1.5f);
-        }
-        ImGui::PopClipRect();
-        if (hovered)
-            ImGui::SetTooltip(m_tool_palette_wide ? "Narrow the palette to one button across."
-                                                  : "Widen the palette to two buttons across.");
-    }
+    draw_tool_palette_contents(
+        m_toolbox, m_tool_palette_vertical, open,
+        [this](MouseMode m) { ImGui::IconButton(action(mouse_mode_action_name(m))); },
+        [this](float4 v) { return tonemap_value(v); });
 
     if (open)
     {
-        // The same gap between buttons whichever way they run; ItemSpacing supplies it down a column.
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, gap));
-
-        // The buttons run along the palette, one or two across it, with the color wells after them, as large as
-        // the palette is across.
-        const int across = m_tool_palette_wide ? 2 : 1;
-        const int along  = (MouseMode_COUNT + across - 1) / across;
-        ImGui::BeginGroup();
-        for (int i = 0; i < MouseMode_COUNT; ++i)
-        {
-            if (i % (m_tool_palette_vertical ? across : along))
-                ImGui::SameLine(0.f, gap);
-            ImGui::IconButton(action(mouse_mode_action_name(i)));
-        }
-        ImGui::EndGroup();
-        if (!m_tool_palette_vertical)
-            ImGui::SameLine(0.f, gap);
-        // with a button to swap the two in the corner they leave free, once there is room for one
-        draw_paint_color_wells(m_paint_colors, [this](float4 v) { return tonemap_value(v); },
-                               across * ImGui::IconButtonSize().y + (across - 1) * gap, m_tool_palette_wide);
-        ImGui::PopStyleVar();
-
         if (ImGui::BeginPopupContextWindow())
         {
             if (ImGui::MenuItem("Vertical", nullptr, m_tool_palette_vertical))
@@ -768,9 +715,9 @@ void HDRViewApp::draw_statistics_window()
 
         // The measurements the ruler kept: length and angle on the row, its two ends beneath, each draggable.
         pe_delete_idx = -1;
-        for (int i = 0; i < (int)m_measurements.size(); ++i)
+        for (int i = 0; i < (int)m_toolbox.measurements.size(); ++i)
         {
-            Measurement &m = m_measurements[i];
+            Measurement &m = m_toolbox.measurements[i];
             ImGui::PushID("Measurement");
             ImGui::PushID(i);
             const bool open = ImGui::PE::TreeNode(fmt::format("{}{}", ICON_MY_RULER, i + 1).c_str(),
@@ -812,7 +759,7 @@ void HDRViewApp::draw_statistics_window()
             ImGui::PopID();
         }
         if (pe_delete_idx >= 0)
-            m_measurements.erase(m_measurements.begin() + pe_delete_idx);
+            m_toolbox.measurements.erase(m_toolbox.measurements.begin() + pe_delete_idx);
 
         ImGui::PE::PopLabelFont();
         ImGui::PE::End();

@@ -59,15 +59,7 @@ HDRViewApp *hdrview() { return g_hdrview; }
 
 const char *mouse_mode_action_name(MouseMode m)
 {
-    return hdrview()->tool(m >= 0 && m < MouseMode_COUNT ? m : MouseMode(MouseMode_PanZoom)).info().name.c_str();
-}
-
-void HDRViewApp::set_mouse_mode(MouseMode m)
-{
-    if (m != m_mouse_mode)
-        finish_tool();
-    m_mouse_mode = m;
-    for (int i = 0; i < MouseMode_COUNT; ++i) m_mouse_mode_enabled[i] = (i == m);
+    return hdrview()->toolbox()[m >= 0 && m < MouseMode_COUNT ? m : MouseMode(MouseMode_PanZoom)].info().name.c_str();
 }
 
 HDRViewApp::HDRViewApp(optional<float> force_exposure, optional<float> force_gamma, optional<bool> force_dither,
@@ -594,19 +586,11 @@ json HDRViewApp::user_settings() const
     j["histogram y scale"]       = m_y_scale;
     j["show developer menu"]     = m_show_developer_menu;
     j["show tool palette"]       = m_show_tool_palette;
-    j["tool palette wide"]       = m_tool_palette_wide;
     j["tool palette vertical"]   = m_tool_palette_vertical;
     j["tool palette corner"]     = m_tool_palette_corner;
     j["playback speed"]          = m_playback_speed;
     j["colormap index"]          = m_colormap_index;
-    j["paint colors"]            = {{"foreground", m_paint_colors.foreground},
-                                    {"background", m_paint_colors.background},
-                                    {"foreground exposure", m_paint_colors.foreground_exposure},
-                                    {"background exposure", m_paint_colors.background_exposure}};
-    // each tool's own settings, under its name, for the tools that have any
-    for (const auto &tool : m_tools)
-        if (json settings; tool->save(settings), !settings.is_null())
-            j["tools"][tool->info().name] = std::move(settings);
+    m_toolbox.save(j);
 
     m_theme.save(j, m_params.dpiAwareParams.dpiWindowSizeFactor);
     return j;
@@ -614,17 +598,7 @@ json HDRViewApp::user_settings() const
 
 void HDRViewApp::apply_user_settings(const json &j)
 {
-    if (const auto c = j.find("paint colors"); c != j.end() && c->is_object())
-    {
-        m_paint_colors.foreground          = c->value<float4>("foreground", m_paint_colors.foreground);
-        m_paint_colors.background          = c->value<float4>("background", m_paint_colors.background);
-        m_paint_colors.foreground_exposure = c->value<float>("foreground exposure", m_paint_colors.foreground_exposure);
-        m_paint_colors.background_exposure = c->value<float>("background exposure", m_paint_colors.background_exposure);
-    }
-    if (const auto tools = j.find("tools"); tools != j.end() && tools->is_object())
-        for (const auto &tool : m_tools)
-            if (const auto it = tools->find(tool->info().name); it != tools->end() && it->is_object())
-                tool->load(*it);
+    m_toolbox.load(j);
 
     m_image_loader.set_recent_files(j.value<vector<string>>("recent files", m_image_loader.recent_files()));
     m_bg_mode        = clamp(j.value<int>("background mode", m_bg_mode), 0, BackgroundMode_COUNT - 1);
@@ -664,7 +638,6 @@ void HDRViewApp::apply_user_settings(const json &j)
     m_colormap_index = clamp<int>(j.value<int>("colormap index", m_colormap_index), 0, (int)std::size(m_colormaps) - 1);
     m_show_developer_menu    = j.value<bool>("show developer menu", m_show_developer_menu);
     m_show_tool_palette      = j.value<bool>("show tool palette", m_show_tool_palette);
-    m_tool_palette_wide      = j.value<bool>("tool palette wide", m_tool_palette_wide);
     m_tool_palette_vertical  = j.value<bool>("tool palette vertical", m_tool_palette_vertical);
     m_tool_palette_corner    = clamp<int>(j.value<int>("tool palette corner", m_tool_palette_corner), 0, 3);
     ImGui::SetLogVerbosity(spdlog::level::level_enum(
@@ -1511,30 +1484,30 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    },
                    always_enabled});
 
-        // The tools are a radio group: each callback routes through set_mouse_mode(), which clears the other
+        // The tools are a radio group: each callback routes through Toolbox::select(), which clears the other
         // tools' selected flags.
         for (int i = 0; i < MouseMode_COUNT; ++i)
         {
-            const Tool::Info &info = m_tools[size_t(i)]->info();
+            const Tool::Info &info = m_toolbox[i].info();
             add(Action{{info.name},
                        info.icon,
                        info.chord,
                        0,
                        [this, i]()
                        {
-                           if (m_mouse_mode == i)
-                               m_tools[size_t(i)]->reselect();
+                           if (m_toolbox.mode == i)
+                               m_toolbox[i].reselect();
                            // also for the tool in hand: a button toggles the selected flag it is given
                            set_mouse_mode(i);
                        },
                        always_enabled,
                        false,
-                       &m_mouse_mode_enabled[i],
+                       &m_toolbox.selected[i],
                        info.tooltip});
         }
 
         add(Action{{"Swap foreground and background colors"}, ICON_MY_SWAP, ImGuiKey_X, 0,
-                   [this]() { m_paint_colors.swap(); }});
+                   [this]() { m_toolbox.colors.swap(); }});
 
         add(Action{{"Delete annotation"},
                    ICON_MY_DELETE,

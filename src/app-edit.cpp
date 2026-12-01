@@ -360,7 +360,7 @@ void HDRViewApp::open_clipboard_image()
 
 void HDRViewApp::invoke_edit_command(EditCommand &cmd)
 {
-    finish_tool();
+    m_toolbox.finish();
 
     const auto run = [this, c = &cmd]
     {
@@ -574,19 +574,19 @@ bool HDRViewApp::step_selected_histories(bool forward)
 
 bool HDRViewApp::undo()
 {
-    finish_tool();
+    m_toolbox.finish();
     return step_selected_histories(false);
 }
 
 bool HDRViewApp::redo()
 {
-    finish_tool();
+    m_toolbox.finish();
     return step_selected_histories(true);
 }
 
 void HDRViewApp::close_image(int index)
 {
-    finish_tool();
+    m_toolbox.finish();
 
     if (!is_valid(index))
         index = current_image_index();

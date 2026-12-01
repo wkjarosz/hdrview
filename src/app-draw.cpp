@@ -328,9 +328,9 @@ void HDRViewApp::draw_tool_decorations() const
                                   fmt::format(" {}", i + 1));
         ImGui::PopFont();
         // in the font the ruler draws the one it is dragging in
-        for (int i = 0; i < (int)m_measurements.size(); ++i)
-            draw_measurement(draw_list, m_measurements[i], app_pos_at_pixel(float2(m_measurements[i].start) + 0.5f),
-                             app_pos_at_pixel(float2(m_measurements[i].end) + 0.5f), fmt::format(" {}", i + 1));
+        for (int i = 0; i < (int)m_toolbox.measurements.size(); ++i)
+            draw_measurement(draw_list, m_toolbox.measurements[i], app_pos_at_pixel(float2(m_toolbox.measurements[i].start) + 0.5f),
+                             app_pos_at_pixel(float2(m_toolbox.measurements[i].end) + 0.5f), fmt::format(" {}", i + 1));
     }
 
     ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 18.f / 14.f);
@@ -344,7 +344,7 @@ void HDRViewApp::draw_tool_decorations() const
     // Not while one is being drawn: the shape under the cursor already says what is happening, and a box
     // around a scribble is a shape the scribble is not.
     if (const int active = active_annotation(); active >= 0 && m_draw_annotations &&
-                                                m_mouse_mode == MouseMode_Annotate &&
+                                                m_toolbox.mode == MouseMode_Annotate &&
                                                 m_annotation_drag != AnnotationDrag::Creating)
     {
         const auto  xform  = viewport_transform();
@@ -372,7 +372,7 @@ void HDRViewApp::draw_tool_decorations() const
     ImGui::PopFont();
 
     // the context's callbacks could change the application, which draw() takes const so that it cannot
-    m_tools[size_t(m_mouse_mode)]->draw(const_cast<HDRViewApp *>(this)->tool_context());
+    m_toolbox.current().draw(const_cast<HDRViewApp *>(this)->tool_context());
 }
 
 void HDRViewApp::draw_image() const

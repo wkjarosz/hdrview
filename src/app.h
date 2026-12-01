@@ -14,7 +14,7 @@
 #include "edit/filters.h"
 #include "edit/preview.h"
 #include "edit/subject.h"
-#include "edit/tool.h"
+#include "edit/toolbox.h"
 #include "edit/undo.h"
 #include "imageio/image_loader.h"
 #include "imgui_ext.h"
@@ -491,20 +491,12 @@ public:
 
     ImGui::Action &action(const string &name) { return m_actions[name]; }
 
+    /// The tools, the one in hand, and the paint colors and measurements they share.
+    Toolbox &toolbox() { return m_toolbox; }
     /// The tool the mouse is currently in.
-    MouseMode mouse_mode() const { return m_mouse_mode; }
-    /// The tool the given mode names.
-    Tool &tool(MouseMode m) { return *m_tools[size_t(m)]; }
-    /// The foreground and background colors the tools paint with.
-    PaintColors &paint_colors() { return m_paint_colors; }
-    /// The measurements the ruler was asked to keep.
-    vector<Measurement> &measurements() { return m_measurements; }
+    MouseMode mouse_mode() const { return m_toolbox.mode; }
     /// Switch to the given tool.
-    /**
-        The only way to set the mode: it also updates the m_mouse_mode_enabled array the tool actions
-        expose as their selected state.
-    */
-    void set_mouse_mode(MouseMode m);
+    void set_mouse_mode(MouseMode m) { m_toolbox.select(m); }
 
     float     &gamma_live() { return m_gamma_live; }
     float     &gamma() { return m_gamma; }
@@ -1017,29 +1009,14 @@ private:
     /// Where the image is on screen and how big, as both the overlay and hit testing need it.
     VgTransform viewport_transform() const;
 
-    MouseMode m_mouse_mode = MouseMode_PanZoom;
-    /// Selected state of each tool action, kept in sync with m_mouse_mode by set_mouse_mode().
-    /**
-        The tool actions point their Action::p_selected at these.
-    */
-    bool m_mouse_mode_enabled[MouseMode_COUNT] = {true};
-
-    /// The tools, indexed by MouseMode_; see create_tools().
-    std::vector<ToolPtr> m_tools;
-    PaintColors          m_paint_colors; ///< The foreground and background colors the tools paint with.
+    Toolbox m_toolbox;
 
     /// Make every tool: those wrapping state kept here, and those from edit/tools.h.
     void create_tools();
     /// Have the viewport show \p preview this frame and the next, building the shader that draws it if need be.
     void post_edit_preview(const EditPreview &preview);
-    /// Let the tool in hand respond to this frame's input.
-    void update_tool();
-    /// Whether Space is held, which lends the mouse to panning whatever the tool in hand.
-    static bool space_pans();
     /// What the tool in hand sees of the application this frame.
     ToolContext tool_context();
-    /// Have the tool in hand finish any stroke it is drawing, before something else changes the image.
-    void finish_tool();
 
     /// Choose the shape the annotate tool draws; the tool's own icon follows it.
     void set_annotation_shape(Annotation::Shape shape);
@@ -1112,7 +1089,6 @@ private:
         int3 color_mode{0, 0, 0}; ///< Color mode for current, reference, and composite pixels
     };
     vector<WatchedPixel> m_watched_pixels;
-    vector<Measurement>  m_measurements; ///< What the ruler was asked to keep, listed after the watched pixels
     int                  m_status_color_mode = 0;
     /// Which pixel the status bar reports: 0 current, 1 reference, 2 composite.
     /**
@@ -1147,7 +1123,6 @@ private:
     // Floating tool palette (see draw_tool_palette())
     //-----------------------------------------------------------------------------
     bool m_show_tool_palette      = true;  ///< Whether the palette is drawn over the viewport at all
-    bool m_tool_palette_wide      = false; ///< Two buttons across rather than one, and the color wells twice the size
     bool m_tool_palette_vertical  = true;  ///< Lay the buttons out as a column rather than a row
     int  m_tool_palette_corner    = 0;     ///< Viewport corner it is anchored to: 0=TL, 1=TR, 2=BL, 3=BR
     bool m_tool_palette_dragging  = false; ///< The user is dragging it, so don't re-anchor it this frame

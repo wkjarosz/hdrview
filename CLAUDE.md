@@ -357,7 +357,9 @@ frames its result through `EditContext::view`, `set_view` and `fit_view`. Pixel 
 preview shows. Keep preview logic in `src/edit/`, not in `HDRViewApp`.
 
 ### Tools
-What the mouse does over the viewport is a `Tool` (`src/edit/tool.h`), one per `MouseMode_` in `HDRViewApp::m_tools`:
+What the mouse does over the viewport is a `Tool` (`src/edit/tool.h`), one per `MouseMode_` in a `Toolbox`
+(`src/edit/toolbox.h`), which also holds the tool in hand, the paint colors, the measurements kept and their user
+settings, and draws the palette's contents; `HDRViewApp` owns one and knows the tools through it alone. A tool has
 its name, icon and shortcut, and four things called once a frame for the tool in hand only, with no widgets to build
 or keep in step: `update()` responds to the mouse and keyboard, read from Dear ImGui directly, `draw()` draws its
 decorations over the viewport, `draw_options()` draws its settings into the top toolbar in place of the view's
