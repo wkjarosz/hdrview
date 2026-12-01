@@ -50,6 +50,12 @@ SHARED_CONST int EDIT_SHIFT                = 10; ///< p0.xy: offset in samples; 
 SHARED_CONST int EDIT_REMAP                = 11; ///< p0: size, spread; m0: rotation; i0: src, dst, sampling, quality
 SHARED_CONST int EDIT_BUMP_NORMAL          = 12; ///< p0.xy: bump_normal()'s scale; i0.xy: border modes
 SHARED_CONST int EDIT_IRRADIANCE           = 13; ///< m0, m1, p0: coefficients; p1.xy: size; i0: mapping, slots shown
+SHARED_CONST int EDIT_GRADIENT             = 14; ///< p0: start, end; m0: the two colors; p1.xy: alpha slot, opacity; i0: type, clamp, smooth
+
+// The shapes of a gradient: how a position's distance along it is measured from its start and end.
+SHARED_CONST int GRADIENT_LINEAR           = 0; ///< Along the line from start to end
+SHARED_CONST int GRADIENT_RADIAL           = 1; ///< Outward from the start, reaching the end's distance
+SHARED_CONST int GRADIENT_ANGLE            = 2; ///< Around the start, a full turn from the direction of the end
 
 // What brightness/contrast curves, in p1.x; the L*a*b* ones take m0 to XYZ, m1 back, and the white in p1.yzw.
 SHARED_CONST int CURVE_RGB                 = 0;
@@ -342,6 +348,50 @@ SHARED_FN vec4 edit_color(int op, vec4 c, vec4 p0, vec4 p1, mat3 m0, mat3 m1)
         return vec4(c.x + p0.x * under, c.y + p0.y * under, c.z + p0.z * under, c.w + under);
     }
     return c;
+}
+
+//
+// Gradients
+//
+
+/// How far along the gradient from \p start to \p end the position \p pixel is.
+/**
+    0 at the start and 1 at the end, and beyond them unless \p clamped. \p eased eases between the two with
+    Perlin's smootherstep, which also clamps.
+*/
+SHARED_FN float gradient_factor(int type, bool clamped, bool eased, vec2 start, vec2 end, vec2 pixel)
+{
+    vec2  start_to_end   = end - start;
+    vec2  start_to_pixel = pixel - start;
+    float inv_d2         = 1.0f / dot(start_to_end, start_to_end);
+
+    float factor;
+    if (type == GRADIENT_LINEAR)
+        factor = dot(start_to_pixel, start_to_end) * inv_d2;
+    else if (type == GRADIENT_RADIAL)
+        factor = sqrt(dot(start_to_pixel, start_to_pixel) * inv_d2);
+    else
+    {
+        float turns =
+            (atan2(start_to_end.y, start_to_end.x) - atan2(start_to_pixel.y, start_to_pixel.x)) / 6.283185307f;
+        factor = turns - floor(turns);
+    }
+
+    if (clamped || eased)
+        factor = clamp(factor, 0.0f, 1.0f);
+    return eased ? factor * factor * factor * (factor * (factor * 6.0f - 15.0f) + 10.0f) : factor;
+}
+
+/// Sample \p v of the subject's channel \p slot, with a gradient's color at \p factor laid over it.
+/**
+    The color runs from \p from to \p to, both straight, and goes over the sample as EDIT_FILL_BLEND lays a color,
+    its alpha scaled by \p opacity; \p alpha_slot is that op's p1.x.
+*/
+SHARED_FN float gradient_sample(float v, int slot, float factor, vec4 from, vec4 to, float opacity, float alpha_slot)
+{
+    vec4 c = from + (to - from) * factor;
+    return edit_sample(EDIT_FILL_BLEND, v, slot, vec4(c.x, c.y, c.z, c.w * opacity),
+                       vec4(alpha_slot, 0.0f, 0.0f, 0.0f));
 }
 
 //

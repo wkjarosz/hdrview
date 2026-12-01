@@ -13,6 +13,7 @@
 #include "fonts.h"
 #include "image.h"
 #include "imgui_ext.h"
+#include "shared/edits.h"
 
 #include <hello_imgui/hello_imgui.h>
 #include <limits>
@@ -264,48 +265,52 @@ public:
         return true;
     }
 
-    /// How far along the gradient from \p start to \p end the position \p pixel is.
-    static float factor(int type, bool clamp, bool smooth, float2 start, float2 end, float2 pixel)
+    /// The gradient a drag between the ruler's ends lays down, with the current settings and colors.
+    GradientEdit gradient(const ToolContext &ctx) const
     {
-        float2 start_to_end{end - start};
-        float2 start_to_pixel{pixel - start};
-        float  inv_d = 1.f / length(start_to_end);
-
-        float factor;
-        if (type == Gradient_Linear)
-            factor = dot(start_to_pixel, start_to_end) * inv_d * inv_d;
-        else if (type == Gradient_Radial)
-            factor = length(start_to_pixel) * inv_d;
-        else
-            factor = mod(-atan2(start_to_pixel.y, start_to_pixel.x) + atan2(start_to_end.y, start_to_end.x),
-                         float(2 * M_PI)) /
-                     float(2 * M_PI);
-
-        factor = clamp ? saturate(factor) : factor;
-        return smooth ? smootherstep(0.f, 1.f, factor) : factor;
+        GradientEdit g;
+        g.type       = m_type;
+        g.clamped    = m_clamp;
+        g.smooth     = m_falloff != 0;
+        g.start      = float2(m_start_pixel);
+        g.end        = float2(m_end_pixel);
+        g.from       = ctx.colors->exposed(false);
+        g.to         = ctx.colors->exposed(true);
+        g.opacity    = m_opacity;
+        g.alpha_slot = premultiplying_alpha_slot(*ctx.edit.image);
+        return g;
     }
 
     void update(ToolContext &ctx) override
     {
         Ruler::update(ctx);
 
-        // draw a gradient from the previously clicked point
-        if (!m_released || m_start_pixel == m_end_pixel || !can_edit(ctx.edit.image))
+        if (!is_valid(m_end_pixel) || m_start_pixel == m_end_pixel || !can_edit(ctx.edit.image))
             return;
 
-        const Image &img        = *ctx.edit.image;
-        const float4 fg         = ctx.colors->exposed(false);
-        const float4 bg         = ctx.colors->exposed(true);
-        const int    alpha_slot = premultiplying_alpha_slot(img);
-        const int    g          = img.active_group_index(Target_Primary);
-        const int    n          = img.is_valid_group(g) ? img.groups[size_t(g)].num_channels : 0;
-        const float2 start{m_start_pixel}, end{m_end_pixel};
+        const GradientEdit g    = gradient(ctx);
+        const EditContext  edit = edit_within(ctx, ctx.edit.image->data_window);
 
-        modify_group(edit_within(ctx, img.data_window), m_info.name,
-                     [&](const float4 &c, int2 p)
+        // the viewport shows the gradient while it is dragged, through the code that lays it down on release
+        if (m_dragging)
+        {
+            if (ctx.preview)
+                ctx.preview(make_gradient_preview(edit, g));
+            return;
+        }
+        if (!m_released)
+            return;
+
+        // draw a gradient from the previously clicked point
+        modify_group(edit, m_info.name,
+                     [&g](const float4 &c, int2 p)
                      {
-                         const float t = factor(m_type, m_clamp, m_falloff != 0, start, end, float2(p));
-                         return paint_over(c, lerp(fg, bg, t), m_opacity, n, alpha_slot);
+                         const float t =
+                             shader::gradient_factor(g.type, g.clamped, g.smooth, g.start, g.end, float2(p));
+                         float4 out = c;
+                         for (int k = 0; k < 4; ++k)
+                             out[k] = shader::gradient_sample(c[k], k, t, g.from, g.to, g.opacity, float(g.alpha_slot));
+                         return out;
                      });
         m_end_pixel.x = k_invalid;
     }
@@ -315,7 +320,7 @@ public:
         if (!m_dragging || !is_valid(m_end_pixel))
             return;
 
-        // the colors at the two ends, which is all the overlay can show of the gradient before it lands
+        // the line the gradient runs along, with the colors it runs between at its ends
         auto         draw_list = ImGui::GetBackgroundDrawList();
         const float2 start_pos = ctx.app_pos_at_pixel(float2(m_start_pixel) + 0.5f);
         const float2 end_pos   = ctx.app_pos_at_pixel(float2(m_end_pixel) + 0.5f);
@@ -341,25 +346,16 @@ public:
     void load(const json &j) override
     {
         m_falloff = std::clamp(j.value("falloff", 0), 0, 1);
-        m_type    = std::clamp(j.value("type", 0), 0, int(Gradient_COUNT) - 1);
+        m_type    = std::clamp(j.value("type", 0), 0, shader::GRADIENT_ANGLE);
         m_opacity = std::clamp(j.value("opacity", 1.f), 0.f, 1.f);
         m_clamp   = j.value("clamp to endpoints", true);
     }
 
 private:
-    using Gradient = int;
-    enum Gradient_ : Gradient
-    {
-        Gradient_Linear = 0,
-        Gradient_Radial,
-        Gradient_Angle,
-        Gradient_COUNT
-    };
-
-    Gradient m_type    = Gradient_Linear;
-    int      m_falloff = 0;
-    float    m_opacity = 1.f;
-    bool     m_clamp   = true;
+    int   m_type    = shader::GRADIENT_LINEAR; ///< One of the GRADIENT_ constants in src/shared/edits.h
+    int   m_falloff = 0;
+    float m_opacity = 1.f;
+    bool  m_clamp   = true;
 };
 
 /// Sample colors from the image.

@@ -7,6 +7,7 @@
 #pragma once
 
 #include "edit/command.h"
+#include "edit/preview.h"
 #include "fwd.h"
 #include "json.h"
 
@@ -52,6 +53,8 @@ struct ToolContext
     std::function<float2(float2)> pixel_at_app_pos; ///< Where in the image a position in the window falls.
     std::function<float2(float2)> app_pos_at_pixel; ///< Where in the window a position in the image is drawn.
     std::function<float4(float4)> tonemap;          ///< An image value as the viewport would show it.
+    /// Have the viewport show an edit over the image this frame, before it is made; see EditPreview.
+    std::function<void(const EditPreview &)> preview;
 
     /// The image pixel under the mouse.
     int2 mouse_pixel() const

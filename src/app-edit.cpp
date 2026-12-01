@@ -397,6 +397,32 @@ bool HDRViewApp::edit_command_enabled(const EditCommand &cmd)
     return cmd.enabled(edit_context());
 }
 
+void HDRViewApp::post_edit_preview(const EditPreview &preview)
+{
+    m_edit_preview       = preview;
+    m_edit_preview_frame = ImGui::GetFrameCount();
+    // The shader that draws it, built in the background since startup where the driver can, and here
+    // otherwise, which can take seconds. Until it is done the viewer's draws, and the dialog says so.
+    if (!m_preview_shader && !m_preview_shader_failed)
+        try
+        {
+            if (!m_preview_build)
+                m_preview_build = make_image_shader(renderpass(), true);
+            if (m_preview_build->ready())
+            {
+                finish_image_shader(*m_preview_build);
+                m_preview_shader = std::move(m_preview_build);
+                set_image_textures();
+            }
+        }
+        catch (const std::exception &e)
+        {
+            m_preview_shader_failed = true;
+            m_preview_build.reset();
+            spdlog::error("Edit previews are unavailable: the shader that draws them failed:\n\t{}.", e.what());
+        }
+}
+
 const EditPreview *HDRViewApp::edit_preview() const
 {
     // held while the edit's worker runs, over the image it was made for and no other the view may have moved to
@@ -474,29 +500,7 @@ void HDRViewApp::draw_edit_command_dialog(EditCommand &cmd, bool &open)
             if (ctx.previewing)
                 if (auto p = make_edit_preview(cmd, ctx))
                 {
-                    m_edit_preview       = *p;
-                    m_edit_preview_frame = ImGui::GetFrameCount();
-                    // The shader that draws it, built in the background since startup where the driver can, and here
-                    // otherwise, which can take seconds. Until it is done the viewer's draws, and the dialog says so.
-                    if (!m_preview_shader && !m_preview_shader_failed)
-                        try
-                        {
-                            if (!m_preview_build)
-                                m_preview_build = make_image_shader(renderpass(), true);
-                            if (m_preview_build->ready())
-                            {
-                                finish_image_shader(*m_preview_build);
-                                m_preview_shader = std::move(m_preview_build);
-                                set_image_textures();
-                            }
-                        }
-                        catch (const std::exception &e)
-                        {
-                            m_preview_shader_failed = true;
-                            m_preview_build.reset();
-                            spdlog::error("Edit previews are unavailable: the shader that draws them failed:\n\t{}.",
-                                          e.what());
-                        }
+                    post_edit_preview(*p);
                     if (!m_preview_shader && !m_preview_shader_failed)
                     {
                         ImGui::TextDisabled("Preparing preview...");

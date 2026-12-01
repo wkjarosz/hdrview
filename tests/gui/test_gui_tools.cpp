@@ -257,6 +257,19 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             IM_CHECK_STR_EQ(img->history.undo_name().c_str(), name);
             IM_CHECK(samples(img) != before);
 
+            // a gradient holds the foreground color where the drag began and the background one where it ended
+            if (c.mode == MouseMode_Gradient)
+                for (int end = 0; end < 2; ++end)
+                {
+                    const int2   pixel{(end ? 0.7f : 0.3f) * size};
+                    const float4 want  = colors.exposed(end != 0);
+                    const auto  &group = img->groups[size_t(img->selected_group)];
+                    for (int k = 0; k < 3; ++k)
+                        IM_CHECK_LT(
+                            std::abs(img->channels[size_t(group.channels[k])](pixel - img->data_window.min) - want[k]),
+                            1e-4f * want[k]);
+                }
+
             on_main_thread(ctx, [app] { app->undo(); });
             IM_CHECK(samples(img) == before);
         }

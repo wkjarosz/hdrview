@@ -75,6 +75,18 @@ struct BumpEdit
     int2   borders{0}; ///< The BorderMode across and down
 };
 
+/// A gradient laid over the shown group, as the image shader previews it: see gradient_sample() in src/shared/edits.h.
+struct GradientEdit
+{
+    int    type    = 0;          ///< One of the GRADIENT_ constants in src/shared/edits.h
+    bool   clamped = true;       ///< Whether the colors stop changing past the start and the end
+    bool   smooth  = false;      ///< Whether the colors ease into each other rather than run linearly
+    float2 start{0.f}, end{0.f}; ///< In image coordinates
+    float4 from{0.f}, to{0.f};   ///< The colors at the start and at the end, straight
+    float  opacity    = 1.f;
+    int    alpha_slot = -1; ///< Which of the group's channels is an alpha premultiplying the others, or -1
+};
+
 /// An irradiance map, as the image shader previews it: see irradiance_envmap() in edit/envmap.h.
 struct IrradianceEdit
 {

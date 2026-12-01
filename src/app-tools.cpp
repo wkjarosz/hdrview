@@ -31,6 +31,7 @@ ToolContext HDRViewApp::tool_context()
     ctx.pixel_at_app_pos = [this](float2 p) { return pixel_at_app_pos(p); };
     ctx.app_pos_at_pixel = [this](float2 p) { return app_pos_at_pixel(p); };
     ctx.tonemap          = [this](float4 v) { return tonemap_value(v); };
+    ctx.preview          = [this](const EditPreview &p) { post_edit_preview(p); };
     return ctx;
 }
 

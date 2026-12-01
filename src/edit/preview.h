@@ -24,13 +24,14 @@ struct EditPreview
     bool      color = false; ///< Whether the group shown is one a color op reaches
     float4    rect{0.f};     ///< The subject's rectangle in the shown textures' uv: min, then max
 
-    std::optional<float3x3>    M_to_sRGB; ///< What the image shows its samples through once the edit retags them
-    std::optional<EnvmapRemap> remap;     ///< A remap of the whole image, in place of a point-wise edit
-    std::optional<ShiftEdit>   shift;     ///< A shift of the subject's channels, in place of a point-wise edit
-    std::optional<BumpEdit>    bump;      ///< A bump map's normals in place of the shown group, if the subject has it
+    std::optional<float3x3>       M_to_sRGB; ///< What the image shows its samples through once the edit retags them
+    std::optional<EnvmapRemap>    remap;     ///< A remap of the whole image, in place of a point-wise edit
+    std::optional<ShiftEdit>      shift;     ///< A shift of the subject's channels, in place of a point-wise edit
+    std::optional<BumpEdit>       bump; ///< A bump map's normals in place of the shown group, if the subject has it
     std::optional<IrradianceEdit> irradiance; ///< An irradiance map of the whole image, in place of a point-wise edit
-    std::optional<Box2i>       window;    ///< The display window of the image shown in place of this one, if reshaped
-    EditCommand               *command = nullptr; ///< The command previewed, which a drag over the preview may steer
+    std::optional<GradientEdit>   gradient;   ///< A gradient over the shown group, in place of a point-wise edit
+    std::optional<Box2i>          window; ///< The display window of the image shown in place of this one, if reshaped
+    EditCommand                  *command = nullptr; ///< The command previewed, which a drag over the preview may steer
     std::weak_ptr<const Image>    image;             ///< The image previewed, which the preview shows over alone
 };
 
@@ -41,6 +42,12 @@ struct EditPreview
     includes it.
 */
 std::optional<EditPreview> make_edit_preview(EditCommand &cmd, const EditContext &ctx);
+
+/// The preview of \p gradient laid over the group \p ctx's image shows, within its selection.
+/**
+    No command stands behind it: the gradient tool shows one while it is dragged.
+*/
+EditPreview make_gradient_preview(const EditContext &ctx, const GradientEdit &gradient);
 
 /// A preview's edit as the image shader's edit_ uniforms hold it: one op, and the slots edits.h lists for it.
 struct ShaderEdit

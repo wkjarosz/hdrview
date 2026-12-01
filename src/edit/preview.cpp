@@ -14,29 +14,11 @@
 
 #include <algorithm>
 
-std::optional<EditPreview> make_edit_preview(EditCommand &cmd, const EditContext &ctx)
+namespace
 {
-    if (!ctx.image)
-        return std::nullopt;
-
-    EditPreview p;
-    p.command = &cmd;
-    p.image   = ctx.image;
-    p.remap   = cmd.remap_preview(ctx);
-    // a remap's or an irradiance map's result keeps the data window's corner, as resample_image_async() leaves it
-    if (p.remap)
-        p.window = Box2i{ctx.image->data_window.min, ctx.image->data_window.min + p.remap->size};
-    p.irradiance = cmd.irradiance_preview(ctx);
-    if (p.irradiance)
-        p.window = Box2i{ctx.image->data_window.min, ctx.image->data_window.min + p.irradiance->size};
-    p.shift = cmd.shift_preview(ctx);
-    p.bump  = cmd.bump_preview(ctx);
-    if (const auto edit = cmd.point_edit(ctx))
-        p.edit = *edit;
-    else if (!p.remap && !p.irradiance && !p.shift && !p.bump)
-        return std::nullopt;
-    p.M_to_sRGB = cmd.M_to_sRGB_after(ctx);
-
+/// Fill in what \p p covers of the group the viewport shows: the slots, or the group, and the rectangle.
+void cover_subject(EditPreview &p, const EditContext &ctx)
+{
     // What applying would cover of the group the viewport shows: for a per-sample op or a shift (whose op is
     // EDIT_NONE), the subject's channels among those bound to the shader's slots; for a color op or a bump map, which
     // writes whole color groups, the group, if the subject includes it. Within the subject's rectangle, either way.
@@ -63,6 +45,50 @@ std::optional<EditPreview> make_edit_preview(EditCommand &cmd, const EditContext
     const float2 lo   = float2(bounds.min - img.data_window.min) / size,
                  hi   = float2(bounds.max - img.data_window.min) / size;
     p.rect            = float4{lo.x, lo.y, hi.x, hi.y};
+}
+} // namespace
+
+std::optional<EditPreview> make_edit_preview(EditCommand &cmd, const EditContext &ctx)
+{
+    if (!ctx.image)
+        return std::nullopt;
+
+    EditPreview p;
+    p.command = &cmd;
+    p.image   = ctx.image;
+    p.remap   = cmd.remap_preview(ctx);
+    // a remap's or an irradiance map's result keeps the data window's corner, as resample_image_async() leaves it
+    if (p.remap)
+        p.window = Box2i{ctx.image->data_window.min, ctx.image->data_window.min + p.remap->size};
+    p.irradiance = cmd.irradiance_preview(ctx);
+    if (p.irradiance)
+        p.window = Box2i{ctx.image->data_window.min, ctx.image->data_window.min + p.irradiance->size};
+    p.shift = cmd.shift_preview(ctx);
+    p.bump  = cmd.bump_preview(ctx);
+    if (const auto edit = cmd.point_edit(ctx))
+        p.edit = *edit;
+    else if (!p.remap && !p.irradiance && !p.shift && !p.bump)
+        return std::nullopt;
+    p.M_to_sRGB = cmd.M_to_sRGB_after(ctx);
+
+    cover_subject(p, ctx);
+    return p;
+}
+
+EditPreview make_gradient_preview(const EditContext &ctx, const GradientEdit &gradient)
+{
+    EditPreview p;
+    p.image    = ctx.image;
+    p.gradient = gradient;
+    // the shader measures the gradient in the pixels of the textures it reads
+    const float2 corner{ctx.image->data_window.min};
+    p.gradient->start -= corner;
+    p.gradient->end -= corner;
+
+    EditContext shown            = ctx;
+    shown.subject.scope          = EditSubject::Scope_CurrentGroup;
+    shown.subject.selection_only = true;
+    cover_subject(p, shown);
     return p;
 }
 
@@ -94,8 +120,16 @@ ShaderEdit shader_edit(const EditPreview &preview)
                                  ? shader::envmap_gaussian_scale(r->quality, std::max(r->sigma, 0.f))
                                  : 0.f;
         s.p0               = float4{float2(r->size), spread, 0.f};
-        s.m0 = padded(r->rotation);
-        s.i0 = int4{r->src, r->dst, r->sampling, r->quality};
+        s.m0               = padded(r->rotation);
+        s.i0               = int4{r->src, r->dst, r->sampling, r->quality};
+    }
+    else if (const auto &g = preview.gradient)
+    {
+        s.op = shader::EDIT_GRADIENT;
+        s.p0 = float4{g->start.x, g->start.y, g->end.x, g->end.y};
+        s.p1 = float4{float(g->alpha_slot), g->opacity, 0.f, 0.f};
+        s.m0 = float4x4{g->from, g->to, float4{0.f}, float4{0.f}};
+        s.i0 = int4{g->type, g->clamped, g->smooth, 0};
     }
     else if (const auto &shift = preview.shift)
     {

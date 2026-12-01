@@ -1023,6 +1023,8 @@ private:
 
     /// Make every tool: those wrapping state kept here, and those from edit/tools.h.
     void create_tools();
+    /// Have the viewport show \p preview this frame and the next, building the shader that draws it if need be.
+    void post_edit_preview(const EditPreview &preview);
     /// Let the tool in hand respond to this frame's input; \p hovered says whether the mouse is the viewport's.
     void update_tool(bool hovered);
     /// What the tool in hand sees of the application this frame.
