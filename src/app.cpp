@@ -594,17 +594,19 @@ json HDRViewApp::user_settings() const
     j["histogram y scale"]       = m_y_scale;
     j["show developer menu"]     = m_show_developer_menu;
     j["show tool palette"]       = m_show_tool_palette;
-    j["tool palette collapsed"]  = m_tool_palette_collapsed;
+    j["tool palette wide"]       = m_tool_palette_wide;
     j["tool palette vertical"]   = m_tool_palette_vertical;
     j["tool palette corner"]     = m_tool_palette_corner;
     j["playback speed"]          = m_playback_speed;
     j["colormap index"]          = m_colormap_index;
-    j["foreground color"]        = m_paint_colors.foreground;
-    j["background paint color"]  = m_paint_colors.background;
-    j["foreground exposure"]     = m_paint_colors.foreground_exposure;
-    j["background exposure"]     = m_paint_colors.background_exposure;
-    // each tool's own settings, under its name
-    for (const auto &tool : m_tools) tool->save(j["tools"][tool->info().name]);
+    j["paint colors"]            = {{"foreground", m_paint_colors.foreground},
+                                    {"background", m_paint_colors.background},
+                                    {"foreground exposure", m_paint_colors.foreground_exposure},
+                                    {"background exposure", m_paint_colors.background_exposure}};
+    // each tool's own settings, under its name, for the tools that have any
+    for (const auto &tool : m_tools)
+        if (json settings; tool->save(settings), !settings.is_null())
+            j["tools"][tool->info().name] = std::move(settings);
 
     m_theme.save(j, m_params.dpiAwareParams.dpiWindowSizeFactor);
     return j;
@@ -612,10 +614,13 @@ json HDRViewApp::user_settings() const
 
 void HDRViewApp::apply_user_settings(const json &j)
 {
-    m_paint_colors.foreground          = j.value<float4>("foreground color", m_paint_colors.foreground);
-    m_paint_colors.background          = j.value<float4>("background paint color", m_paint_colors.background);
-    m_paint_colors.foreground_exposure = j.value<float>("foreground exposure", m_paint_colors.foreground_exposure);
-    m_paint_colors.background_exposure = j.value<float>("background exposure", m_paint_colors.background_exposure);
+    if (const auto c = j.find("paint colors"); c != j.end() && c->is_object())
+    {
+        m_paint_colors.foreground          = c->value<float4>("foreground", m_paint_colors.foreground);
+        m_paint_colors.background          = c->value<float4>("background", m_paint_colors.background);
+        m_paint_colors.foreground_exposure = c->value<float>("foreground exposure", m_paint_colors.foreground_exposure);
+        m_paint_colors.background_exposure = c->value<float>("background exposure", m_paint_colors.background_exposure);
+    }
     if (const auto tools = j.find("tools"); tools != j.end() && tools->is_object())
         for (const auto &tool : m_tools)
             if (const auto it = tools->find(tool->info().name); it != tools->end() && it->is_object())
@@ -659,7 +664,7 @@ void HDRViewApp::apply_user_settings(const json &j)
     m_colormap_index = clamp<int>(j.value<int>("colormap index", m_colormap_index), 0, (int)std::size(m_colormaps) - 1);
     m_show_developer_menu    = j.value<bool>("show developer menu", m_show_developer_menu);
     m_show_tool_palette      = j.value<bool>("show tool palette", m_show_tool_palette);
-    m_tool_palette_collapsed = j.value<bool>("tool palette collapsed", m_tool_palette_collapsed);
+    m_tool_palette_wide      = j.value<bool>("tool palette wide", m_tool_palette_wide);
     m_tool_palette_vertical  = j.value<bool>("tool palette vertical", m_tool_palette_vertical);
     m_tool_palette_corner    = clamp<int>(j.value<int>("tool palette corner", m_tool_palette_corner), 0, 3);
     ImGui::SetLogVerbosity(spdlog::level::level_enum(

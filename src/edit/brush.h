@@ -40,7 +40,7 @@ private:
 
     Array2Df m_brush;
     int      m_size;      ///< in pixels
-    float    m_flow;      ///< between 0 and 1
+    float    m_flow;      ///< between 0 and 1: how much one pass of the brush over a pixel covers it
     float    m_hardness;  ///< between 0 and 1
     float    m_angle;     ///< in degrees
     float    m_roundness; ///< between 0 and 1

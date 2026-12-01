@@ -39,9 +39,6 @@ struct StrokeSettings
     bool smoothing = true; ///< Whether to connect the mouse positions with a smooth curve, not line segments
 };
 
-/// Which channel of \p img's visible group is an alpha that premultiplies the others, or -1.
-int premultiplying_alpha_slot(const Image &img);
-
 /// \p dst with \p color laid over it by \p a, as EDIT_FILL_BLEND does it, in the first \p n slots.
 /**
     \p alpha_slot is premultiplying_alpha_slot()'s; without one, the slots are data that take the color's by its
@@ -52,8 +49,8 @@ float4 paint_over(const float4 &dst, const float4 &color, float a, int n, int al
 /// One stroke of a brush tool, from the mouse going down to it coming back up: one undoable edit.
 /**
     The stroke keeps how much the brush has covered each pixel, and the image shows the pixels as they were when
-    the stroke began with the paint laid over them by that much. Each stamp builds the coverage up by the brush's
-    flow, and the opacity caps what a stroke reaches. Both live in 64 by 64 tiles saved the first time a stamp
+    the stroke began with the paint laid over them by that much. Each stamp builds the coverage up, one pass of
+    the brush over a pixel adding up to the brush's flow, and the opacity caps what a stroke reaches. Both live in 64 by 64 tiles saved the first time a stamp
     reaches them, which are also what undo puts back.
 
     add_point() only collects where the brush stamps. flush() rasterizes those stamps across the worker threads,
@@ -100,7 +97,10 @@ public:
 private:
     struct Tile;
     struct Stamp
-    { int2 center; };
+    {
+        int2  center;
+        float flow; ///< How much of what is left uncovered this stamp covers, where its mask is 1
+    };
 
     void  stamp(int x, int y);
     void  draw_line(int2 from, int2 to);
@@ -125,6 +125,6 @@ private:
     std::vector<Stamp>                 m_pending; ///< Stamps collected since the last flush()
 
     int2 m_p0, m_p1, m_p2, m_p3; ///< mouse position history. m_p0: oldest; m_p3: most recent
-    int  m_step = 0;             ///< how many steps since the last stamp?
+    bool m_first_stamp = true;   ///< Whether the stroke has yet to stamp: its first is held back by no spacing
     int2 m_last{0};              ///< where the last stamp landed
 };

@@ -3,10 +3,11 @@
 
     Mouse-mode actions, driven from the Tools menu and the floating tool palette: one of
     Pan/Rectangular-select/Pixel-inspector is active at a time, and the palette stays a compact box inside
-    the image viewport, snaps to the corner it is dropped nearest, and can be collapsed and hidden.
+    the image viewport, snaps to the corner it is dropped nearest, and can be widened to two buttons across and hidden.
 */
 
 #include "app.h"
+#include "edit/edit_ops.h"
 #include "test_gui_registry.h"
 #include "test_gui_support.h"
 
@@ -42,11 +43,13 @@ static string palette_tool_ref(const char *action_name)
     return PALETTE "/" + hdrview()->action(action_name).icon + "##" + escaped;
 }
 
-/// True when the palette is expanded; collapsed, ImGui submits its title bar and nothing else.
+/// True when the palette shows its buttons.
 static bool palette_expanded(ImGuiTestContext *ctx)
-{ return ctx->ItemExists(palette_tool_ref("Rectangular select").c_str()); }
+{
+    return ctx->ItemExists(palette_tool_ref("Rectangular select").c_str());
+}
 
-/// Puts the palette in a known state: its visibility and collapsed state come from the user's settings.
+/// Puts the palette in a known state: its visibility comes from the user's settings.
 static void show_and_expand_palette(ImGuiTestContext *ctx)
 {
     ctx->SetRef("##MainMenuBar");
@@ -59,7 +62,7 @@ static void show_and_expand_palette(ImGuiTestContext *ctx)
     IM_CHECK(palette_expanded(ctx));
 }
 
-/// A point on the palette's title bar clear of its collapse arrow, which sits at the bar's center here.
+/// A point on the palette's title bar clear of its arrow, which sits at the bar's center here.
 static float2 palette_grab_point(ImGuiTestContext *ctx)
 {
     ImGuiWindow *w = ctx->WindowInfo(palette_window_ref).Window;
@@ -133,10 +136,35 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         {
             ImGuiTestItemInfo first = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(0)).c_str());
             // the color wells come after the last tool, and are as tall as a button
-            ImGuiTestItemInfo last = ctx->ItemInfo(PALETTE "/background/Background color");
+            ImGuiTestItemInfo last = ctx->ItemInfo(PALETTE "/background/##swatch");
             IM_CHECK_EQ(first.RectFull.Min.y - (w->Pos.y + w->TitleBarHeight),
                         (w->Pos.y + w->Size.y) - last.RectFull.Max.y);
             IM_CHECK_EQ(first.RectFull.Min.x - w->Pos.x, (w->Pos.x + w->Size.x) - first.RectFull.Max.x);
+        }
+
+        // the title bar's arrow widens the palette to two buttons across, the wells growing to match, and narrows
+        // it again, without ever folding it away
+        {
+            const ImVec2 narrow = w->Size;
+            const float  well   = ctx->ItemInfo(PALETTE "/background/##swatch").RectFull.GetWidth();
+            ctx->ItemClick(PALETTE "/#COLLAPSE");
+            ctx->Yield(4);
+            IM_CHECK(palette_expanded(ctx));
+            ImGuiTestItemInfo first  = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(0)).c_str());
+            ImGuiTestItemInfo second = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(1)).c_str());
+            ImGuiTestItemInfo wells  = ctx->ItemInfo(PALETTE "/background/##swatch");
+            IM_CHECK_EQ(first.RectFull.Min.y, second.RectFull.Min.y);
+            IM_CHECK_GT(second.RectFull.Min.x, first.RectFull.Max.x);
+            IM_CHECK_GT(wells.RectFull.GetWidth(), 1.9f * well);
+            // still centered in the padding, both ways
+            IM_CHECK_EQ(first.RectFull.Min.y - (w->Pos.y + w->TitleBarHeight),
+                        (w->Pos.y + w->Size.y) - wells.RectFull.Max.y);
+            IM_CHECK_EQ(first.RectFull.Min.x - w->Pos.x, (w->Pos.x + w->Size.x) - second.RectFull.Max.x);
+
+            ctx->ItemClick(PALETTE "/#COLLAPSE");
+            ctx->Yield(4);
+            IM_CHECK_EQ(w->Size.x, narrow.x);
+            IM_CHECK_EQ(w->Size.y, narrow.y);
         }
 
         // the palette hugs its buttons; it is not an edge toolbar spanning the image view
@@ -258,21 +286,61 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             IM_CHECK_STR_EQ(img->history.undo_name().c_str(), name);
             IM_CHECK(samples(img) != before);
 
-            // a gradient holds the foreground color where the drag began and the background one where it ended
+            // whether the pixel a fraction \p t of the way across the image holds \p want
+            auto holds = [&](float2 t, const float4 &want)
+            {
+                const auto &group = img->groups[size_t(img->selected_group)];
+                const int2  pixel = int2{t * size} - img->data_window.min;
+                for (int k = 0; k < 3; ++k)
+                    if (std::abs(img->channels[size_t(group.channels[k])](pixel) - want[k]) > 1e-4f * (1.f + want[k]))
+                        return false;
+                return true;
+            };
+            const float4 fg = colors.exposed(false), bg = colors.exposed(true);
+
+            // The brush lays the foreground color and a gradient starts from it, ending on the background one; the
+            // eraser clears to nothing, or to the background color in a group with no alpha to clear.
+            if (c.mode == MouseMode_Brush || c.mode == MouseMode_Gradient)
+                IM_CHECK(holds(float2{0.3f}, fg));
             if (c.mode == MouseMode_Gradient)
-                for (int end = 0; end < 2; ++end)
-                {
-                    const int2   pixel{(end ? 0.7f : 0.3f) * size};
-                    const float4 want  = colors.exposed(end != 0);
-                    const auto  &group = img->groups[size_t(img->selected_group)];
-                    for (int k = 0; k < 3; ++k)
-                        IM_CHECK_LT(
-                            std::abs(img->channels[size_t(group.channels[k])](pixel - img->data_window.min) - want[k]),
-                            1e-4f * want[k]);
-                }
+                IM_CHECK(holds(float2{0.7f}, bg));
+            if (c.mode == MouseMode_Eraser)
+                IM_CHECK(holds(float2{0.3f}, premultiplying_alpha_slot(*img) < 0 ? bg : float4{0.f}));
 
             on_main_thread(ctx, [app] { app->undo(); });
             IM_CHECK(samples(img) == before);
+
+            // Escape during a drag leaves no trace of it
+            ctx->MouseMoveToPos(ImVec2(from));
+            ctx->MouseDown(ImGuiMouseButton_Left);
+            ctx->MouseMoveToPos(ImVec2(to));
+            ctx->KeyPress(ImGuiKey_Escape);
+            ctx->MouseUp(ImGuiMouseButton_Left);
+            ctx->Yield(2);
+            IM_CHECK(!img->history.has_undo());
+            IM_CHECK(samples(img) == before);
+
+            // with Alt the brush lays the background color, and a Shift+click then draws a straight line from where
+            // that stroke ended, in the foreground color again
+            if (c.mode == MouseMode_Brush)
+            {
+                drag(ctx, from, to - from, ImGuiMod_Alt);
+                IM_CHECK(holds(float2{0.3f}, bg));
+                ctx->KeyDown(ImGuiMod_Shift);
+                ctx->MouseMoveToPos(ImVec2(app->app_pos_at_pixel(float2{0.3f, 0.7f} * size)));
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                ctx->KeyUp(ImGuiMod_Shift);
+                ctx->Yield(2);
+                IM_CHECK_EQ(img->history.size(), 2);
+                IM_CHECK(holds(float2{0.5f, 0.7f}, fg));
+                on_main_thread(ctx,
+                               [app]
+                               {
+                                   app->undo();
+                                   app->undo();
+                               });
+                IM_CHECK(samples(img) == before);
+            }
 
             // a drag another tool was chosen in the middle of is dropped, not finished on coming back to this one
             if (c.mode == MouseMode_Line || c.mode == MouseMode_Gradient)

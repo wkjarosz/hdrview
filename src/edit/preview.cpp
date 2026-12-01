@@ -120,8 +120,8 @@ ShaderEdit shader_edit(const EditPreview &preview)
                                  ? shader::envmap_gaussian_scale(r->quality, std::max(r->sigma, 0.f))
                                  : 0.f;
         s.p0               = float4{float2(r->size), spread, 0.f};
-        s.m0               = padded(r->rotation);
-        s.i0               = int4{r->src, r->dst, r->sampling, r->quality};
+        s.m0 = padded(r->rotation);
+        s.i0 = int4{r->src, r->dst, r->sampling, r->quality};
     }
     else if (const auto &g = preview.gradient)
     {

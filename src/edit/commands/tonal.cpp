@@ -133,17 +133,8 @@ public:
 
         // whether the samples in memory are premultiplied, which finalize() makes them whenever alpha
         // means transparency. Both modes have to match that or the result is out by a factor of alpha.
-        bool premultiplied = false;
-        int  alpha_slot    = -1;
-        if (auto img = ctx.image; img && img->is_valid_group(img->active_group_index(Target_Primary)))
-        {
-            const auto &group = img->groups[size_t(img->active_group_index(Target_Primary))];
-            if (img->transparency != TransparencyType_None && group_has_alpha(group.type))
-            {
-                premultiplied = true;
-                alpha_slot    = group.num_channels - 1;
-            }
-        }
+        const int  alpha_slot    = ctx.image ? premultiplying_alpha_slot(*ctx.image) : -1;
+        const bool premultiplied = alpha_slot >= 0;
 
         // Replace: premultiplied storage wants the color scaled by its own alpha, and the alpha channel itself is
         // stored as given. Blend over: source-over, which premultiplied storage makes the same expression for color

@@ -48,8 +48,9 @@ public:
         return fabs(mod(-atan2(to.y, to.x) * 180.f / float(M_PI), 360.0f));
     }
 
-    bool draw_options(ToolContext &) override
+    bool draw_options(ToolContext &ctx) override
     {
+        ctx.icon(m_info.icon.c_str());
         ImGui::AlignTextToFramePadding();
         if (is_valid(m_start_pixel) && is_valid(m_end_pixel))
         {
@@ -167,9 +168,10 @@ class LineTool final : public Ruler
 public:
     LineTool() : Ruler({"Line tool", ICON_MY_LINE, ImGuiKey_U, "Draw lines."}) {}
 
-    bool draw_options(ToolContext &) override
+    bool draw_options(ToolContext &ctx) override
     {
-        ImGui::SetNextItemWidth(HelloImGui::EmSize(8));
+        ctx.icon(m_info.icon.c_str());
+        ImGui::SetNextItemWidth(HelloImGui::EmSize(7));
         ImGui::SliderFloat("##LineWidth", &m_width, 1.f, 50.f, "Width: %.1f px", ImGuiSliderFlags_AlwaysClamp);
         ImGui::Tooltip("Decrease ([) or increase (]) the line width.");
         return true;
@@ -198,34 +200,25 @@ public:
 
         const Image &img = *ctx.edit.image;
 
-        // how much the line covers each pixel around it
+        // every pixel the line may reach
         Box2i reach;
         reach.enclose(start);
         reach.enclose(end);
-        const int margin = int(std::ceil(m_width)) + 2;
+        const int margin = int(std::ceil(0.5f * m_width)) + 2;
         reach.min -= margin;
         reach.max += margin + 1;
         const auto edit = edit_within(ctx, reach);
         if (!edit)
             return;
 
-        Array2Df coverage{reach.size(), 0.f};
-        ::draw_line(start.x, start.y, end.x, end.y, m_width,
-                    [&](int x, int y, float alpha)
-                    {
-                        if (reach.contains(int2{x, y}))
-                        {
-                            float &c = coverage(int2{x, y} - reach.min);
-                            c        = std::max(c, 1.f - saturate(alpha));
-                        }
-                    });
-
+        const float2 a{start}, b{end};
+        const float  width      = m_width;
         const float4 color      = ctx.colors->exposed(m_background);
         const int    alpha_slot = premultiplying_alpha_slot(img);
         const int    g          = img.active_group_index(Target_Primary);
         const int    n          = img.is_valid_group(g) ? img.groups[size_t(g)].num_channels : 0;
         modify_group(*edit, m_info.name, [&](const float4 &c, int2 p)
-                     { return paint_over(c, color, coverage(p - reach.min), n, alpha_slot); });
+                     { return paint_over(c, color, line_coverage(a, b, width, float2(p)), n, alpha_slot); });
     }
 
     void draw(const ToolContext &ctx) const override
@@ -238,9 +231,11 @@ public:
         const float2 end_pos   = ctx.app_pos_at_pixel(float2(m_end_pixel) + 0.5f);
         if (start_pos != end_pos)
         {
+            // half a pixel past each end, as line_coverage() lays it down
             const float2 u = normalize(end_pos - start_pos);
-            const float2 v = float2{u.y, -u.x} * (0.5f * m_width * ctx.zoom);
-            ImGui::GetBackgroundDrawList()->AddQuadFilled(start_pos - v, start_pos + v, end_pos + v, end_pos - v,
+            const float2 v = float2{u.y, -u.x} * (0.5f * m_width * ctx.zoom), h = u * (0.5f * ctx.zoom);
+            ImGui::GetBackgroundDrawList()->AddQuadFilled(start_pos - h - v, start_pos - h + v, end_pos + h + v,
+                                                          end_pos + h - v,
                                                           ctx.shown_color(ctx.colors->exposed(m_background)));
         }
         Ruler::draw(ctx);
@@ -259,8 +254,9 @@ class GradientTool final : public Ruler
 public:
     GradientTool() : Ruler({"Gradient tool", ICON_MY_GRADIENT, ImGuiMod_Alt | ImGuiKey_G, "Draw gradients."}) {}
 
-    bool draw_options(ToolContext &) override
+    bool draw_options(ToolContext &ctx) override
     {
+        ctx.icon(m_info.icon.c_str());
         ImGui::SetNextItemWidth(HelloImGui::EmSize(8));
         ImGui::Combo("##GradientType", &m_type, "Linear gradient\0Radial gradient\0Angle gradient\0");
         ImGui::SameLine();
@@ -270,7 +266,7 @@ public:
         ImGui::SameLine();
 
         float percent = m_opacity * 100.f;
-        ImGui::SetNextItemWidth(HelloImGui::EmSize(8));
+        ImGui::SetNextItemWidth(HelloImGui::EmSize(7));
         if (ImGui::SliderFloat("##GradientOpacity", &percent, 0.f, 100.f, "Opacity: %.0f%%",
                                ImGuiSliderFlags_AlwaysClamp))
             m_opacity = percent / 100.f;

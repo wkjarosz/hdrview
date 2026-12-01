@@ -281,14 +281,13 @@ std::optional<float2> HDRViewApp::preview_uv(float2 vp_pos) const
     return (pixel_at_vp_pos(vp_pos, w) - w.min) / w.size();
 }
 
-void HDRViewApp::update_tool(bool hovered)
+void HDRViewApp::update_tool()
 {
     // a menu, a popup or a dialog has the mouse from here on, so whatever a drag was doing ends where it got to
     if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup))
         finish_tool();
 
     ToolContext ctx = tool_context();
-    ctx.hovered     = hovered;
     m_tools[size_t(m_mouse_mode)]->update(ctx);
 }
 
@@ -318,7 +317,7 @@ void HDRViewApp::handle_mouse_interaction()
         navigate_only = true;
         if (!around && !m_dragging_around_dialog)
         {
-            update_tool(false);
+            update_tool();
             return;
         }
         // a drag of one of the dialog's own widgets, carried out over the viewport, is the widget's
@@ -342,7 +341,7 @@ void HDRViewApp::handle_mouse_interaction()
     }
 
     // under a dialog the tool in hand gets no mouse, and a drag pans as it does for the tools that take none
-    update_tool(!navigate_only);
+    update_tool();
     if (navigate_only || m_tools[size_t(m_mouse_mode)]->pans())
     {
         if (may_drag && ImGui::IsMouseDragging(ImGuiMouseButton_Left))

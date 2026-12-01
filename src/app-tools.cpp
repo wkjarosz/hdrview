@@ -15,7 +15,10 @@
 
 #include "edit/tools.h"
 #include "fonts.h"
+#include "image.h"
 #include "imgui_ext.h"
+
+#include <hello_imgui/hello_imgui.h>
 
 using namespace std;
 
@@ -32,6 +35,14 @@ ToolContext HDRViewApp::tool_context()
     ctx.app_pos_at_pixel = [this](float2 p) { return app_pos_at_pixel(p); };
     ctx.tonemap          = [this](float4 v) { return tonemap_value(v); };
     ctx.preview          = [this](const EditPreview &p) { post_edit_preview(p); };
+    ctx.icon             = [this](const char *icon)
+    {
+        ImGui::AlignTextToFramePadding();
+        ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 16.f / 14.f);
+        ImGui::TextUnformatted(icon);
+        ImGui::PopFont();
+        ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
+    };
     return ctx;
 }
 
@@ -121,7 +132,21 @@ void HDRViewApp::create_tools()
         indicator(ICON_MY_ANNOTATE),
         // The tool's own key cycles what it draws once it is the tool in hand.
         [this]
-        { set_annotation_shape(Annotation::Shape((int(m_annotation_shape) + 1) % int(Annotation::Shape::COUNT))); });
+        { set_annotation_shape(Annotation::Shape((int(m_annotation_shape) + 1) % int(Annotation::Shape::COUNT))); },
+        // the Annotations panel's own row of controls, for the annotation in hand or the next one drawn
+        [this](ToolContext &ctx)
+        {
+            ctx.icon(ICON_MY_ANNOTATE);
+            const int active = active_annotation();
+            // a child, since the controls take all the width they are given
+            if (ImGui::BeginChild("##AnnotationOptions", ImVec2(HelloImGui::EmSize(18.f), ImGui::GetFrameHeight()),
+                                  ImGuiChildFlags_None, ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoBackground))
+                draw_annotation_controls(active >= 0 ? ctx.edit.image->annotations[size_t(active)]
+                                                     : m_annotation_style);
+            ImGui::EndChild();
+            ImGui::SameLine();
+            ImGui::Checkbox("Show in viewport", &m_draw_annotations);
+        });
 
     m_tools[MouseMode_Eyedropper] = make_eyedropper_tool();
     m_tools[MouseMode_Brush]      = make_brush_tool();

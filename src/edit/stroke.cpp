@@ -13,6 +13,7 @@
 #include "image.h"
 #include "shared/edits.h"
 
+#include <cmath>
 #include <limits>
 #include <smallthreadpool.h>
 
@@ -26,16 +27,6 @@ constexpr int k_invalid = std::numeric_limits<int>::lowest();
 bool is_valid(const int2 &p) { return p.x != k_invalid; }
 
 } // namespace
-
-int premultiplying_alpha_slot(const Image &img)
-{
-    const int g = img.active_group_index(Target_Primary);
-    if (!img.is_valid_group(g))
-        return -1;
-    const ChannelGroup &group = img.groups[size_t(g)];
-    // the samples in memory are premultiplied whenever alpha means transparency
-    return img.alpha_is_transparency() && group_has_alpha(group.type) ? group.num_channels - 1 : -1;
-}
 
 float4 paint_over(const float4 &dst, const float4 &color, float a, int n, int alpha_slot)
 {
@@ -103,15 +94,23 @@ PaintStroke::~PaintStroke()
 
 void PaintStroke::stamp(int x, int y)
 {
-    if (!(m_step++ == 0) && m_brush.spacing())
+    // how far the brush has come since it last stamped; the first stamp stands for one step of the spacing
+    float travel = std::max(1.f, m_brush.stamp_distance());
+    if (!m_first_stamp)
     {
-        int distance2 = sqr(x - m_last.x) + sqr(y - m_last.y);
-        if (distance2 < sqr(m_brush.stamp_distance()))
+        travel = length(float2{float(x - m_last.x), float(y - m_last.y)});
+        if (travel < m_brush.stamp_distance())
             return;
     }
+    m_first_stamp = false;
+    m_last        = int2{x, y};
 
-    m_last = int2{x, y};
-    m_pending.push_back({m_last});
+    // The flow is what one pass of the brush lays down, and a pass stamps a pixel as many times as the brush is
+    // wide over its travel between stamps. So each stamp lays the share of the flow that its travel is of that
+    // width, compounded: the stamps of one pass then build up to the flow, however closely they are spaced.
+    const Array2Df &mask  = m_brush.mask();
+    const float     share = std::min(1.f, travel / (0.5f * float(mask.width() + mask.height())));
+    m_pending.push_back({m_last, 1.f - std::pow(1.f - m_brush.flow(), share)});
 }
 
 void PaintStroke::draw_line(int2 from, int2 to)
@@ -231,7 +230,6 @@ void PaintStroke::composite(Tile &tile, const vector<Stamp> &stamps) const
 {
     const Array2Df &mask = m_brush.mask();
     const int2      half = (mask.size() - 1) / 2;
-    const float     flow = m_brush.flow();
 
     // only where the stroke may paint
     Box2i paintable = tile.box;
@@ -247,7 +245,7 @@ void PaintStroke::composite(Tile &tile, const vector<Stamp> &stamps) const
             for (int x = reach.min.x; x < reach.max.x; ++x)
             {
                 float &c = tile.coverage(x - tile.box.min.x, y - tile.box.min.y);
-                c += (1.f - c) * flow * mask(x - corner.x, y - corner.y);
+                c += (1.f - c) * s.flow * mask(x - corner.x, y - corner.y);
             }
     }
 

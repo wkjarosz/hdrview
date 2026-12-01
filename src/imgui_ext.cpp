@@ -407,16 +407,22 @@ bool FlatButton(const char *label, bool active, const ImVec2 &size)
     return ret;
 }
 
-bool ColorSwatch(const char *id, float4 &color, float size)
+bool ColorSwatch(const char *id, float4 &color, float size, const ColorSwatchOptions &options)
 {
     bool changed = false;
     ImGui::PushID(id);
-    if (ImGui::ColorButton("##swatch", ImVec4(color.x, color.y, color.z, color.w), ImGuiColorEditFlags_AlphaPreviewHalf,
+    if (ImGui::ColorButton("##swatch", options.shown ? *options.shown : ImVec4(color.x, color.y, color.z, color.w),
+                           ImGuiColorEditFlags_AlphaPreviewHalf |
+                               (options.tooltip ? ImGuiColorEditFlags_NoTooltip : ImGuiColorEditFlags_None),
                            ImVec2(size, size)))
         ImGui::OpenPopup("##picker");
+    if (options.tooltip)
+        ImGui::SetItemTooltip("%s", options.tooltip);
     if (ImGui::BeginPopup("##picker"))
     {
-        changed = ImGui::ColorPicker4("##picker4", &color.x, ImGuiColorEditFlags_AlphaBar);
+        changed = ImGui::ColorPicker4("##picker4", &color.x, options.picker_flags);
+        if (options.popup_extra)
+            options.popup_extra();
         ImGui::EndPopup();
     }
     ImGui::PopID();

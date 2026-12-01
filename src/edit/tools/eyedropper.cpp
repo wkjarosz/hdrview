@@ -6,7 +6,7 @@
 
 #include "common.h"
 
-#include "edit/stroke.h"
+#include "edit/edit_ops.h"
 #include "edit/tools.h"
 #include "fonts.h"
 #include "image.h"
@@ -28,8 +28,9 @@ public:
     {
     }
 
-    bool draw_options(ToolContext &) override
+    bool draw_options(ToolContext &ctx) override
     {
+        ctx.icon(m_info.icon.c_str());
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Sample size:");
         ImGui::SameLine();

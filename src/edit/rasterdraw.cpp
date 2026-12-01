@@ -303,105 +303,19 @@ void draw_line(int x1, int y1, int x2, int y2, const PlotPixelFunc &plot)
     }
 }
 
-// the following functions are adapted from http://members.chello.at/~easyfilter/bresenham.html
-// author Zingl Alois
-
-// draw a black (0) anti-aliased line on white (255) background
-void draw_line(int x0, int y0, int x1, int y1, const PlotAAPixelFunc &plot)
+float line_coverage(float2 a, float2 b, float width, float2 p)
 {
-    int   dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
-    int   dy = abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
-    int   err = dx - dy, e2, x2; // error value e_xy
-    float ed  = dx + dy == 0 ? 1 : sqrt(dx * dx + dy * dy);
+    const float2 d      = b - a;
+    const float  len    = length(d);
+    const float  half   = 0.5f * width;
+    const float2 a_to_p = p - a;
+    // a line with nowhere to go is a dot
+    if (len == 0.f)
+        return std::clamp(half - length(a_to_p) + 0.5f, 0.f, 1.f);
 
-    // pixel loop
-    for (;;)
-    {
-        plot(x0, y0, abs(err - dx + dy) / ed);
-        e2 = err;
-        x2 = x0;
-
-        // x step
-        if (2 * e2 >= -dx)
-        {
-            if (x0 == x1)
-                break;
-            if (e2 + dy < ed)
-                plot(x0, y0 + sy, (e2 + dy) / ed);
-            err -= dy;
-            x0 += sx;
-        }
-
-        // y step
-        if (2 * e2 <= dy)
-        {
-            if (y0 == y1)
-                break;
-            if (dx - e2 < ed)
-                plot(x2 + sx, y0, (dx - e2) / ed);
-            err += dx;
-            y0 += sy;
-        }
-    }
-}
-
-// plot an anti-aliased line of width wd pixel
-void draw_line(int x0, int y0, int x1, int y1, float wd, const PlotAAPixelFunc &plot)
-{
-    int   dx = abs(x1 - x0), sx = x0 < x1 ? 1 : -1;
-    int   dy = abs(y1 - y0), sy = y0 < y1 ? 1 : -1;
-    int   err;
-    float e2 = sqrt(dx * dx + dy * dy); // length
-
-    if (wd <= 1 || e2 == 0)
-        return draw_line(x0, y0, x1, y1, plot); // assert
-
-    dx *= 255 / e2;
-    dy *= 255 / e2;
-    wd = 255 * (wd - 1); // scale values
-
-    if (dx < dy)
-    {                                    // steep line
-        x1  = round((e2 + wd / 2) / dy); // start offset
-        err = x1 * dy - wd / 2;          // shift error value to offset width
-        for (x0 -= x1 * sx;; y0 += sy)
-        {
-            // aliasing pre-pixel
-            plot(x1 = x0, y0, err / 255.0f);
-            // pixel on the line
-            for (e2 = dy - err - wd; e2 + dy < 255; e2 += dy) plot(x1 += sx, y0, 0.f);
-            // aliasing post-pixel
-            plot(x1 + sx, y0, e2 / 255.0f);
-            if (y0 == y1)
-                break;
-            err += dx; // y-step
-            if (err > 255)
-            {
-                err -= dy;
-                x0 += sx;
-            } // x-step
-        }
-    }
-    else
-    {                                    // flat line
-        y1  = round((e2 + wd / 2) / dx); // start offset
-        err = y1 * dx - wd / 2;          // shift error value to offset width
-        for (y0 -= y1 * sy;; x0 += sx)
-        {
-            // aliasing pre-pixel
-            plot(x0, y1 = y0, err / 255.0f);
-            // pixel on the line
-            for (e2 = dx - err - wd; e2 + dx < 255; e2 += dx) plot(x0, y1 += sy, 0.f);
-            // aliasing post-pixel
-            plot(x0, y1 + sy, e2 / 255.0f);
-            if (x0 == x1)
-                break;
-            err += dy; // x-step
-            if (err > 255)
-            {
-                err -= dx;
-                y0 += sy;
-            } // y-step
-        }
-    }
+    const float2 u      = d / len;
+    const float  along  = dot(a_to_p, u);
+    const float  across = std::abs(a_to_p.x * u.y - a_to_p.y * u.x);
+    // half a pixel past each end, so the pixels the ends sit on are covered whole
+    return std::clamp(std::min(along, len - along) + 1.f, 0.f, 1.f) * std::clamp(half - across + 0.5f, 0.f, 1.f);
 }

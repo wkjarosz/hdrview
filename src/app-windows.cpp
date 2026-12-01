@@ -192,8 +192,15 @@ void HDRViewApp::draw_tool_palette()
     // Opaque: the palette sits over image content of arbitrary brightness.
     ImGui::SetNextWindowBgAlpha(1.f);
 
-    // ImGui owns the collapsed state from here on; seed it from ours once, and read it back below.
-    ImGui::SetNextWindowCollapsed(m_tool_palette_collapsed, ImGuiCond_Once);
+    // The title bar's arrow widens the palette to two buttons across and narrows it again, where it would fold a
+    // window away. Dear ImGui only notes a click on it, to act on at the window's next Begin(), so the note is
+    // taken here first; a double click on the bar folds the window at once, which is undone below.
+    if (ImGuiWindow *w = ImGui::FindWindowByName("##ToolPalette"); w && w->WantCollapseToggle)
+    {
+        w->WantCollapseToggle = false;
+        m_tool_palette_wide   = !m_tool_palette_wide;
+    }
+    ImGui::SetNextWindowCollapsed(false, ImGuiCond_Always);
 
     // ImGui sizes the title bar's collapse arrow from the current font, which has no style var of its own,
     // so shrink the font to shrink the arrow; padding makes up the difference, keeping the bar a standard
@@ -214,20 +221,29 @@ void HDRViewApp::draw_tool_palette()
                                  ImGuiWindowFlags_AlwaysAutoResize);
     ImGui::PopStyleVar(2);
     ImGui::PopFont();
-    m_tool_palette_collapsed = ImGui::IsWindowCollapsed();
+    if (ImGui::IsWindowCollapsed())
+        m_tool_palette_wide = !m_tool_palette_wide;
     if (open)
     {
         // The same gap between buttons whichever way they run; ItemSpacing supplies it down a column.
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, gap));
+
+        // The buttons run along the palette, one or two across it, with the color wells after them, as large as
+        // the palette is across.
+        const int across = m_tool_palette_wide ? 2 : 1;
+        const int along  = (MouseMode_COUNT + across - 1) / across;
+        ImGui::BeginGroup();
         for (int i = 0; i < MouseMode_COUNT; ++i)
         {
-            if (!m_tool_palette_vertical && i)
+            if (i % (m_tool_palette_vertical ? across : along))
                 ImGui::SameLine(0.f, gap);
             ImGui::IconButton(action(mouse_mode_action_name(i)));
         }
+        ImGui::EndGroup();
         if (!m_tool_palette_vertical)
             ImGui::SameLine(0.f, gap);
-        draw_paint_color_wells(m_paint_colors, [this](float4 v) { return tonemap_value(v); });
+        draw_paint_color_wells(m_paint_colors, [this](float4 v) { return tonemap_value(v); },
+                               across * ImGui::IconButtonSize().y + (across - 1) * gap);
         ImGui::PopStyleVar();
 
         if (ImGui::BeginPopupContextWindow())
@@ -1208,7 +1224,7 @@ void HDRViewApp::draw_file_window()
                 auto  &channel    = img->channels[selected_group.channels[0]];
                 string layer_path = Channel::head(channel.name);
                 string filename   = (m_short_names ? img->short_name : img->file_and_partname()) +
-                                    (m_file_list_mode ? "" : img->delimiter() + layer_path + group_name);
+                                  (m_file_list_mode ? "" : img->delimiter() + layer_path + group_name);
 
                 // Marks edits that exist only in memory; kept whichever end of the name is cut short.
                 const string modified = img->history.is_modified() ? " *" : "";

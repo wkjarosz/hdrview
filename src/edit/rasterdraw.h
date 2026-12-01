@@ -6,21 +6,21 @@
 
 #pragma once
 
+#include "fwd.h"
+
 #include <functional>
 
 /// function to plot the pixel at position (x,y)
 using PlotPixelFunc = std::function<void(int x, int y)>;
 
-/// function to plot the pixel at position (x,y) with signed distance to the line
-using PlotAAPixelFunc = std::function<void(int x, int y, float alpha)>;
-
 /// Draw a line between pixels (x1,y1) and (x2,y2), calling plot on each pixel along the way
 void draw_line(int x1, int y1, int x2, int y2, const PlotPixelFunc &plot);
 
-/// Draw an antialiased line between pixels (x1,y1) and (x2,y2), calling plot on each pixel along the way
-void draw_line(int x1, int y1, int x2, int y2, const PlotAAPixelFunc &plot);
-/// Draw an antialiased line of width w between pixels (x1,y1) and (x2,y2), calling plot on each pixel along the way
-void draw_line(int x1, int y1, int x2, int y2, float w, const PlotAAPixelFunc &plot);
+/// How much of the pixel centered at \p p a line of \p width pixels from \p a to \p b covers, between 0 and 1.
+/**
+    The line is a rectangle whose ends are square to its direction, with edges a pixel wide for antialiasing.
+*/
+float line_coverage(float2 a, float2 b, float width, float2 p);
 
 /// The curves Yuksel's C^2 interpolating splines blend between: circles, ellipses, or whichever fits.
 enum class YukselType

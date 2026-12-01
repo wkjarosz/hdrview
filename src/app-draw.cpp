@@ -202,7 +202,7 @@ void HDRViewApp::draw_image_border() const
         auto display_window = Box2f{app_pos_at_pixel(float2{cimg->display_window.min}),
                                     app_pos_at_pixel(float2{cimg->display_window.max})}
                                   .make_valid();
-        bool non_trivial    = cimg->data_window != cimg->display_window || cimg->data_window.min != int2{0, 0};
+        bool non_trivial = cimg->data_window != cimg->display_window || cimg->data_window.min != int2{0, 0};
         ImGui::PushRowColors(true, false);
         if (m_draw_data_window)
             ImGui::DrawLabeledRect(draw_list, data_window, ImGui::GetColorU32(ImGuiCol_HeaderActive), "Data window",

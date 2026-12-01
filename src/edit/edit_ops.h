@@ -20,6 +20,9 @@
 /// Whether \p img accepts edits: false while a renderer is streaming into it, whose next tile would overwrite them.
 bool can_edit(const ConstImagePtr &img);
 
+/// Which channel of \p img's visible group is an alpha that premultiplies the others, or -1.
+int premultiplying_alpha_slot(const Image &img);
+
 /// The groups of \p img an edit acts on: the selected ones, or \p pointed_at alone when it is outside them.
 /**
     An image the Images panel has never had a say over falls back to the group on screen.

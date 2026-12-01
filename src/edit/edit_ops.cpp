@@ -47,6 +47,16 @@ void write_rect(Image &image, const std::vector<int> &channels, const Box2i &bou
 
 bool can_edit(const ConstImagePtr &img) { return img && !img->is_live; }
 
+int premultiplying_alpha_slot(const Image &img)
+{
+    const int g = img.active_group_index(Target_Primary);
+    if (!img.is_valid_group(g))
+        return -1;
+    const ChannelGroup &group = img.groups[size_t(g)];
+    // the samples in memory are premultiplied whenever alpha means transparency
+    return img.alpha_is_transparency() && group_has_alpha(group.type) ? group.num_channels - 1 : -1;
+}
+
 std::vector<int> target_groups(const ConstImagePtr &img, int pointed_at)
 {
     if (!img)

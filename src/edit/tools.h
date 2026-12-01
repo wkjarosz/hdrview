@@ -9,7 +9,7 @@
 #include "edit/tool.h"
 
 /** \name The tools that edit an image or measure it
-    Each is free of the application, so the tests drive them through a ToolContext of their own.
+    Each is free of the application, which it sees through the ToolContext it is handed.
 */
 ///@{
 ToolPtr make_eyedropper_tool();
@@ -21,11 +21,11 @@ ToolPtr make_gradient_tool();
 ToolPtr make_ruler_tool();
 ///@}
 
-/// Draw the foreground and background color wells as one control a frame tall, each opening an HDR color picker.
+/// Draw the foreground and background color wells as one control \p size across, each opening an HDR color picker.
 /**
     \p tonemap gives a color as the viewport would show it, which is how a well shows its own.
 */
-void draw_paint_color_wells(PaintColors &colors, const std::function<float4(float4)> &tonemap);
+void draw_paint_color_wells(PaintColors &colors, const std::function<float4(float4)> &tonemap, float size);
 
 /// Draw the outline of a tool's footprint, an ellipse, in black and white, which reads over any image.
 void draw_tool_outline(ImDrawList *draw_list, float2 center, float2 radii, float degrees);

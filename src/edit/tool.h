@@ -40,8 +40,8 @@ struct PaintColors
 
 /// What a tool sees of the application for one frame: the image under the mouse, and the view it is shown through.
 /**
-    Filled in by HDRViewApp::tool_context(), and by the tests directly. A tool reads the mouse and the keyboard
-    from Dear ImGui itself, as any widget does.
+    Filled in by HDRViewApp::tool_context(). A tool reads the mouse and the keyboard from Dear ImGui itself, as any
+    widget does.
 */
 struct ToolContext
 {
@@ -56,6 +56,8 @@ struct ToolContext
     std::function<float4(float4)> tonemap;          ///< An image value as the viewport would show it.
     /// Have the viewport show an edit over the image this frame, before it is made; see EditPreview.
     std::function<void(const EditPreview &)> preview;
+    /// Draw an icon in the options bar, on a line with the widget that follows: the tool's own, or a setting's.
+    std::function<void(const char *)> icon;
 
     /// \p color as the Dear ImGui color the viewport would show it in, opaque.
     ImU32 shown_color(const float4 &color) const
@@ -129,13 +131,20 @@ class LambdaTool final : public Tool
 {
 public:
     LambdaTool(Info info, bool pans, std::function<void(ToolContext &)> update,
-               std::function<void(const ToolContext &)> draw, std::function<void()> reselect = {}) :
+               std::function<void(const ToolContext &)> draw, std::function<void()> reselect = {},
+               std::function<void(ToolContext &)> options = {}) :
         Tool(std::move(info)), m_pans(pans), m_update(std::move(update)), m_draw(std::move(draw)),
-        m_reselect(std::move(reselect))
+        m_reselect(std::move(reselect)), m_options(std::move(options))
     {
     }
 
     bool pans() const override { return m_pans; }
+    bool draw_options(ToolContext &ctx) override
+    {
+        if (m_options)
+            m_options(ctx);
+        return bool(m_options);
+    }
     void update(ToolContext &ctx) override
     {
         if (m_update)
@@ -157,4 +166,5 @@ private:
     std::function<void(ToolContext &)>       m_update;
     std::function<void(const ToolContext &)> m_draw;
     std::function<void()>                    m_reselect;
+    std::function<void(ToolContext &)>       m_options;
 };

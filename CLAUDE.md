@@ -361,21 +361,26 @@ What the mouse does over the viewport is a `Tool` (`src/edit/tool.h`), one per `
 its name, icon and shortcut, and four things called once a frame for the tool in hand only, with no widgets to build
 or keep in step: `update()` responds to the mouse and keyboard, read from Dear ImGui directly, `draw()` draws its
 decorations over the viewport, `draw_options()` draws its settings into the top toolbar in place of the view's
-exposure controls, and `finish()` ends whatever spans frames before an undo, an edit command or another tool changes
+exposure controls, led by the tool's icon (`ToolContext::icon`), and `finish()` ends whatever spans frames before an undo, an edit command or another tool changes
 the image. A tool sees the application through a `ToolContext`: the `EditContext`, the foreground and background
 `PaintColors` (linear, in the image's own primaries, each with an exposure in stops), and the view's transforms. The
-pan, select, inspector and annotate tools are `LambdaTool`s wrapping state `HDRViewApp` keeps (`app-tools.cpp`, which
-also draws the color wells in the tool palette); the eyedropper, brush, eraser, clone stamp, line, gradient and ruler
-are free of the application, in `src/edit/tools/`. Each saves its settings under its name in the user settings.
+pan, select, inspector and annotate tools are `LambdaTool`s wrapping state `HDRViewApp` keeps (`app-tools.cpp`); the
+eyedropper, brush, eraser, clone stamp, line, gradient and ruler are free of the application, in `src/edit/tools/`,
+as are the color wells the tool palette ends with (`draw_paint_color_wells()`). Each saves its settings under its
+name in the user settings. The palette's title-bar arrow widens it to two buttons across, with the wells twice the
+size.
 
 A brush tool paints through a `PaintStroke` (`src/edit/stroke.h`), one from mouse down to mouse up and one undo
 entry. The stroke keeps a coverage mask and the pixels as they were, in 64 by 64 tiles saved as a stamp first reaches
 them, and shows `original` with the paint laid over by `opacity * coverage`; each stamp of the `Brush` mask builds
-the coverage up by the flow. So a clone stamp reads the image as it was when the stroke began, and undo
+the coverage up by the share of the flow that its travel is of the brush's width, so one pass lays down the flow
+however closely the stamps are spaced. So a clone stamp reads the image as it was when the stroke began, and undo
 (`TilesUndo`) holds only the tiles touched. `add_point()` only collects stamps, along version 1's Yuksel curves
 (`rasterdraw.h`); `flush()`, once a frame, composites the tiles they reach across the worker threads, one tile to a
-task, and then uploads them from the main thread, the only one that may touch the graphics API. The line and the
-gradient are single edits through `modify_group()`; the gradient is `EDIT_GRADIENT` in `src/shared/edits.h`, which
+task, and then uploads them from the main thread, the only one that may touch the graphics API. The image's
+statistics are paused meanwhile (`Image::stats_paused`) and computed once the stroke ends. The line and the
+gradient are single edits through `modify_group()`, the line by `line_coverage()`, a rectangle with ends square
+to it; the gradient is `EDIT_GRADIENT` in `src/shared/edits.h`, which
 the image shader previews during the drag through `ToolContext::preview`. `tests/test_paint.cpp` covers the brush,
 the strokes and the gradient with no window; `tests/gui/test_gui_tools.cpp` drags each tool over an image.
 

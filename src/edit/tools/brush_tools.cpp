@@ -32,11 +32,14 @@ constexpr int k_invalid = std::numeric_limits<int>::lowest();
 /// The largest brush, whose mask is this many pixels to each side of its center.
 constexpr int k_max_radius = 300;
 
-/// A slider one options-bar slot wide showing a percentage, for a setting between 0 and 1.
-bool percent_slider(const char *id, const char *label, float &value, float width, const char *tooltip)
+/// How wide every slider in the options bar is, in ems.
+constexpr float k_slider_width = 7.f;
+
+/// A slider of the options bar showing a percentage, for a setting between 0 and 1.
+bool percent_slider(const char *id, const char *label, float &value, const char *tooltip)
 {
     float percent = value * 100.f;
-    ImGui::SetNextItemWidth(HelloImGui::EmSize(width));
+    ImGui::SetNextItemWidth(HelloImGui::EmSize(k_slider_width));
     const bool changed = ImGui::SliderFloat(id, &percent, 0.f, 100.f, fmt::format("{}: %.0f%%", label).c_str(),
                                             ImGuiSliderFlags_AlwaysClamp);
     if (changed)
@@ -54,34 +57,36 @@ public:
     {
     }
 
-    bool draw_options(ToolContext &) override
+    bool draw_options(ToolContext &ctx) override
     {
+        ctx.icon(m_info.icon.c_str());
+
         int radius = m_brush.radius();
-        ImGui::SetNextItemWidth(HelloImGui::EmSize(8));
+        ImGui::SetNextItemWidth(HelloImGui::EmSize(k_slider_width));
         if (ImGui::SliderInt("##BrushSize", &radius, 1, k_max_radius, "Size: %d px", ImGuiSliderFlags_Logarithmic))
             m_brush.set_radius(radius);
         ImGui::Tooltip("Decrease ([) or increase (]) the brush radius.");
         ImGui::SameLine();
 
         float v = m_brush.hardness();
-        if (percent_slider("##BrushHardness", "Hardness", v, 8, "How far from its center the brush stays opaque."))
+        if (percent_slider("##BrushHardness", "Hardness", v, "How far from its center the brush stays opaque."))
             m_brush.set_hardness(v);
         v = m_brush.flow();
-        if (percent_slider("##BrushFlow", "Flow", v, 7, "How much each stamp of the brush adds to the stroke."))
+        if (percent_slider("##BrushFlow", "Flow", v, "How much each stamp of the brush adds to the stroke."))
             m_brush.set_flow(v);
-        percent_slider("##BrushOpacity", "Opacity", m_opacity, 8,
+        percent_slider("##BrushOpacity", "Opacity", m_opacity,
                        "The most a stroke covers, however often it crosses itself.");
 
         float angle = m_brush.angle();
-        ImGui::SetNextItemWidth(HelloImGui::EmSize(7));
+        ImGui::SetNextItemWidth(HelloImGui::EmSize(k_slider_width));
         if (ImGui::SliderFloat("##BrushAngle", &angle, 0.f, 180.f, "Angle: %.0f°", ImGuiSliderFlags_AlwaysClamp))
             m_brush.set_angle(angle);
         ImGui::SameLine();
         v = m_brush.roundness();
-        if (percent_slider("##BrushRoundness", "Roundness", v, 9, "How tall the brush is for its width."))
+        if (percent_slider("##BrushRoundness", "Roundness", v, "How tall the brush is for its width."))
             m_brush.set_roundness(v);
         v = m_brush.spacing();
-        if (percent_slider("##BrushSpacing", "Spacing", v, 8,
+        if (percent_slider("##BrushSpacing", "Spacing", v,
                            "How far apart the brush stamps along a stroke, as a fraction of its size."))
             m_brush.set_spacing(v);
 

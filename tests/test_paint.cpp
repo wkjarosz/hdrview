@@ -13,6 +13,8 @@
 #include <doctest/doctest.h>
 
 #include "edit/brush.h"
+#include "edit/edit_ops.h"
+#include "edit/rasterdraw.h"
 #include "edit/stroke.h"
 #include "image.h"
 #include "shared/edits.h"
@@ -149,32 +151,51 @@ TEST_CASE("A stroke paints where the brush covers, only inside the selection, an
     }
 }
 
-TEST_CASE("Flow builds a stroke's coverage up stamp by stamp, and opacity caps it")
+TEST_CASE("One pass of a brush lays down its flow whatever its size and spacing, and opacity caps what more add")
 {
-    auto         img = test_image(int2{100, 100}, 1, [](int, int, int) { return 2.f; });
-    const int2   p{50, 50};
+    const int2   p{100, 50};
     const float4 color{10.f, 0.f, 0.f, 1.f};
+    auto         blank = [] { return test_image(int2{200, 100}, 1, [](int, int, int) { return 2.f; }); };
 
-    // three stamps in one place at flow 1/2 cover 1 - (1/2)^3 = 7/8, of which opacity keeps 4/5
-    Brush b = hard_brush(5);
-    b.set_flow(0.5f);
     StrokeSettings s;
     s.color     = color;
-    s.opacity   = 0.8f;
     s.smoothing = false;
-    {
-        PaintStroke stroke(context(img), b, s, "Brush", p);
-        stroke.add_line(p + int2{1, 0}, p);
-        stroke.add_line(p + int2{1, 0}, p);
-        stroke.end();
-    }
-    CHECK(img->channels[0](p) == doctest::Approx(2.f + (10.f - 2.f) * 0.8f * 0.875f));
+    // of the way from the image's 2 to the color's 10
+    auto covered = [&](const ImagePtr &img) { return (img->channels[0](p) - 2.f) / (10.f - 2.f); };
+
+    for (int radius : {5, 12})
+        for (float spacing : {0.f, 0.25f})
+        {
+            CAPTURE(radius);
+            CAPTURE(spacing);
+            Brush b = hard_brush(radius);
+            b.set_flow(0.5f);
+            b.set_spacing(spacing);
+
+            // straight across the pixel, from well before it to well after: within a stamp's share either way, since
+            // spaced stamps do not land evenly about it
+            auto img = blank();
+            {
+                PaintStroke stroke(context(img), b, s, "Brush", p - int2{60, 0});
+                stroke.add_point(p + int2{60, 0});
+                stroke.end();
+            }
+            CHECK(covered(img) == doctest::Approx(0.5f).epsilon(spacing > 0.f ? 0.25 : 0.01));
+
+            // a second pass covers half of what the first left
+            {
+                PaintStroke stroke(context(img), b, s, "Brush", p - int2{60, 0});
+                stroke.add_point(p + int2{60, 0});
+                stroke.end();
+            }
+            CHECK(covered(img) == doctest::Approx(0.75f).epsilon(spacing > 0.f ? 0.25 : 0.01));
+        }
 
     // however often a stroke goes over a pixel at full flow, it lands at the opacity
-    img = test_image(int2{100, 100}, 1, [](int, int, int) { return 2.f; });
-    b.set_flow(1.f);
+    auto img  = blank();
+    s.opacity = 0.8f;
     {
-        PaintStroke stroke(context(img), b, s, "Brush", p);
+        PaintStroke stroke(context(img), hard_brush(5), s, "Brush", p);
         for (int i = 0; i < 5; ++i)
         {
             stroke.add_point(p + int2{20, 0});
@@ -183,8 +204,41 @@ TEST_CASE("Flow builds a stroke's coverage up stamp by stamp, and opacity caps i
         }
         stroke.end();
     }
-    CHECK(img->channels[0](p) == doctest::Approx(2.f + (10.f - 2.f) * 0.8f));
-    CHECK(img->channels[0](p + int2{10, 0}) == doctest::Approx(2.f + (10.f - 2.f) * 0.8f));
+    CHECK(covered(img) == doctest::Approx(0.8f));
+}
+
+TEST_CASE("A line covers the pixels along it, out to half its width and no further, with ends square to it")
+{
+    // along x, 4 wide: whole on the line and a pixel to either side, half two away, nothing beyond
+    const float2 a{10.f, 20.f}, b{40.f, 20.f};
+    for (float x : {10.f, 25.f, 40.f})
+    {
+        CHECK(line_coverage(a, b, 4.f, float2{x, 20.f}) == 1.f);
+        CHECK(line_coverage(a, b, 4.f, float2{x, 21.f}) == 1.f);
+        CHECK(line_coverage(a, b, 4.f, float2{x, 22.f}) == doctest::Approx(0.5f));
+        CHECK(line_coverage(a, b, 4.f, float2{x, 23.f}) == 0.f);
+    }
+    // it stops at its ends, whichever way it is drawn
+    for (float y : {19.f, 20.f, 21.f})
+    {
+        CHECK(line_coverage(a, b, 4.f, float2{8.f, y}) == 0.f);
+        CHECK(line_coverage(b, a, 4.f, float2{42.f, y}) == 0.f);
+    }
+
+    // On a diagonal the end is square to the line, not to the pixel grid: of two pixels equally far from the end,
+    // the one ahead of the line is outside it and the one beside the line is inside.
+    const float2 c{10.f, 10.f}, d{40.f, 40.f};
+    CHECK(line_coverage(c, d, 9.f, float2{42.f, 42.f}) == 0.f);
+    CHECK(line_coverage(c, d, 9.f, float2{42.f, 38.f}) == 1.f);
+    // and turning the line a quarter turn about a point turns what it covers with it
+    for (float2 q : {float2{3.f, 1.f}, float2{-2.f, 4.f}, float2{12.f, -3.f}, float2{31.f, 2.4f}})
+        CHECK(line_coverage(float2{0.f}, float2{30.f, 0.f}, 4.f, q) ==
+              doctest::Approx(line_coverage(float2{0.f}, float2{0.f, 30.f}, 4.f, float2{-q.y, q.x})));
+
+    // a line from a pixel to itself is a dot as wide as the line
+    CHECK(line_coverage(a, a, 4.f, a) == 1.f);
+    CHECK(line_coverage(a, a, 4.f, a + float2{1.f, 0.f}) == 1.f);
+    CHECK(line_coverage(a, a, 4.f, a + float2{3.f, 0.f}) == 0.f);
 }
 
 TEST_CASE("The eraser clears premultiplied pixels, or their alpha alone, and a canceled stroke leaves no trace")

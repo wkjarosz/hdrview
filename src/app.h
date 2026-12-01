@@ -1025,13 +1025,12 @@ private:
     void create_tools();
     /// Have the viewport show \p preview this frame and the next, building the shader that draws it if need be.
     void post_edit_preview(const EditPreview &preview);
-    /// Let the tool in hand respond to this frame's input; \p hovered says whether the mouse is the viewport's.
-    void update_tool(bool hovered);
+    /// Let the tool in hand respond to this frame's input.
+    void update_tool();
     /// What the tool in hand sees of the application this frame.
     ToolContext tool_context();
     /// Have the tool in hand finish any stroke it is drawing, before something else changes the image.
     void finish_tool();
-
 
     /// Choose the shape the annotate tool draws; the tool's own icon follows it.
     void set_annotation_shape(Annotation::Shape shape);
@@ -1138,7 +1137,7 @@ private:
     // Floating tool palette (see draw_tool_palette())
     //-----------------------------------------------------------------------------
     bool m_show_tool_palette      = true;  ///< Whether the palette is drawn over the viewport at all
-    bool m_tool_palette_collapsed = false; ///< Folded down to a single button showing the active tool
+    bool m_tool_palette_wide      = false; ///< Two buttons across rather than one, and the color wells twice the size
     bool m_tool_palette_vertical  = true;  ///< Lay the buttons out as a column rather than a row
     int  m_tool_palette_corner    = 0;     ///< Viewport corner it is anchored to: 0=TL, 1=TR, 2=BL, 3=BR
     bool m_tool_palette_dragging  = false; ///< The user is dragging it, so don't re-anchor it this frame
