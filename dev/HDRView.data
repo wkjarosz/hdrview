@@ -28847,8 +28847,8 @@ highp vec4 edit_preview(highp vec4 value, highp vec2 uv, bool in_img)
         highp float param_76 = 0.0;
         highp float param_77 = fsp.edit_p1.w;
         highp vec2 param_78 = _6830;
-        highp float _6851 = line_coverage(param_73, param_74, param_75, param_76, param_77, param_78);
-        highp float _6856;
+        highp float _6855 = line_coverage(param_73, param_74, param_75, param_76, param_77, param_78);
+        highp float _6860;
         if (fsp.edit_p1.y > 0.0)
         {
             highp vec2 param_79 = fsp.edit_p0.xy;
@@ -28857,11 +28857,11 @@ highp vec4 edit_preview(highp vec4 value, highp vec2 uv, bool in_img)
             highp float param_82 = fsp.edit_p1.y;
             highp float param_83 = fsp.edit_p1.w;
             highp vec2 param_84 = _6830;
-            _6856 = line_coverage(param_79, param_80, param_81, param_82, param_83, param_84);
+            _6860 = line_coverage(param_79, param_80, param_81, param_82, param_83, param_84);
         }
         else
         {
-            _6856 = 0.0;
+            _6860 = 0.0;
         }
         highp vec4 laid_2 = value;
         for (int k_2 = 0; k_2 < 4; k_2++)
@@ -28870,8 +28870,8 @@ highp vec4 edit_preview(highp vec4 value, highp vec2 uv, bool in_img)
             {
                 highp float param_85 = value[k_2];
                 int param_86 = fsp.edit_slots[k_2];
-                highp float param_87 = _6856;
-                highp float param_88 = _6851;
+                highp float param_87 = _6860;
+                highp float param_88 = _6855;
                 highp vec4 param_89 = fsp.edit_m0[1];
                 highp vec4 param_90 = fsp.edit_m0[0];
                 highp float param_91 = fsp.edit_p1.x;
