@@ -367,8 +367,8 @@ the image. A tool sees the application through a `ToolContext`: the `EditContext
 pan, select, inspector and annotate tools are `LambdaTool`s wrapping state `HDRViewApp` keeps (`app-tools.cpp`); the
 eyedropper, brush, eraser, clone stamp, line, gradient and ruler are free of the application, in `src/edit/tools/`,
 as are the color wells the tool palette ends with (`draw_paint_color_wells()`). Each saves its settings under its
-name in the user settings. The palette's title-bar arrow widens it to two buttons across, with the wells twice the
-size.
+name in the user settings. The palette's title-bar button widens it to two buttons across, with the wells twice the
+size and a button between them that swaps the two colors.
 
 A brush tool paints through a `PaintStroke` (`src/edit/stroke.h`), one from mouse down to mouse up and one undo
 entry. The stroke keeps a coverage mask and the pixels as they were, in 64 by 64 tiles saved as a stamp first reaches

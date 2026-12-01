@@ -23,9 +23,11 @@ ToolPtr make_ruler_tool();
 
 /// Draw the foreground and background color wells as one control \p size across, each opening an HDR color picker.
 /**
-    \p tonemap gives a color as the viewport would show it, which is how a well shows its own.
+    \p tonemap gives a color as the viewport would show it, which is how a well shows its own. \p swap_button adds a
+    button that swaps the two, in the corner neither well reaches.
 */
-void draw_paint_color_wells(PaintColors &colors, const std::function<float4(float4)> &tonemap, float size);
+void draw_paint_color_wells(PaintColors &colors, const std::function<float4(float4)> &tonemap, float size,
+                            bool swap_button);
 
 /// Draw the outline of a tool's footprint, an ellipse, in black and white, which reads over any image.
 void draw_tool_outline(ImDrawList *draw_list, float2 center, float2 radii, float degrees);

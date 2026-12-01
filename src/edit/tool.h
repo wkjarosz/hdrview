@@ -17,6 +17,7 @@
 #include <imgui.h>
 #include <memory>
 #include <string>
+#include <utility>
 #include <vector>
 
 /// The foreground and background colors the tools paint with.
@@ -35,6 +36,13 @@ struct PaintColors
         const float4 &c = background_color ? background : foreground;
         const float   s = std::pow(2.f, background_color ? background_exposure : foreground_exposure);
         return float4{c.x * s, c.y * s, c.z * s, c.w};
+    }
+
+    /// Exchange the foreground and the background, exposures and all.
+    void swap()
+    {
+        std::swap(foreground, background);
+        std::swap(foreground_exposure, background_exposure);
     }
 };
 

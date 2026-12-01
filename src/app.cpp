@@ -1533,6 +1533,9 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                        info.tooltip});
         }
 
+        add(Action{{"Swap foreground and background colors"}, ICON_MY_SWAP, ImGuiKey_X, 0,
+                   [this]() { m_paint_colors.swap(); }});
+
         add(Action{{"Delete annotation"},
                    ICON_MY_DELETE,
                    ImGuiKey_Delete,

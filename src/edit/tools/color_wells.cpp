@@ -5,12 +5,14 @@
 //
 
 #include "edit/tools.h"
+#include "fonts.h"
 #include "imgui_ext.h"
 
 #include <cfloat>
 #include <cmath>
 
-void draw_paint_color_wells(PaintColors &colors, const std::function<float4(float4)> &tonemap, float size)
+void draw_paint_color_wells(PaintColors &colors, const std::function<float4(float4)> &tonemap, float size,
+                            bool swap_button)
 {
     // Two thirds of the control each, overlapping by half of that, as ImGui::StrokeFillSwatches() pairs its own.
     const float  sw  = std::floor(size * 2.f / 3.f);
@@ -42,6 +44,22 @@ void draw_paint_color_wells(PaintColors &colors, const std::function<float4(floa
     ImGui::SetNextItemAllowOverlap();
     well("background", "Background color", pos + float2{size - sw}, colors.background, colors.background_exposure);
     well("foreground", "Foreground color", pos, colors.foreground, colors.foreground_exposure);
+
+    // in the corner neither well reaches
+    if (swap_button)
+    {
+        const float corner = size - sw;
+        ImGui::SetCursorScreenPos(pos + float2{sw, 0.f});
+        if (ImGui::InvisibleButton("##swap", ImVec2(corner, corner)))
+            colors.swap();
+        ImGui::PushFont(nullptr, 0.9f * corner);
+        ImGui::AddTextAligned(ImGui::GetWindowDrawList(), pos + float2{sw + 0.5f * corner, 0.5f * corner},
+                              ImGui::GetColorU32(ImGui::IsItemHovered() ? ImGuiCol_Text : ImGuiCol_TextDisabled),
+                              ICON_MY_SWAP, {0.5f, 0.5f});
+        ImGui::PopFont();
+        ImGui::Tooltip("Swap the foreground and background colors (X).");
+    }
+
     ImGui::SetCursorScreenPos(pos);
     ImGui::Dummy(ImVec2(size, size));
     ImGui::EndGroup();

@@ -142,12 +142,12 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             IM_CHECK_EQ(first.RectFull.Min.x - w->Pos.x, (w->Pos.x + w->Size.x) - first.RectFull.Max.x);
         }
 
-        // the title bar's arrow widens the palette to two buttons across, the wells growing to match, and narrows
+        // the title bar's button widens the palette to two buttons across, the wells growing to match, and narrows
         // it again, without ever folding it away
         {
             const ImVec2 narrow = w->Size;
             const float  well   = ctx->ItemInfo(PALETTE "/background/##swatch").RectFull.GetWidth();
-            ctx->ItemClick(PALETTE "/#COLLAPSE");
+            ctx->ItemClick(PALETTE "/#WIDEN");
             ctx->Yield(4);
             IM_CHECK(palette_expanded(ctx));
             ImGuiTestItemInfo first  = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(0)).c_str());
@@ -161,7 +161,17 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                         (w->Pos.y + w->Size.y) - wells.RectFull.Max.y);
             IM_CHECK_EQ(first.RectFull.Min.x - w->Pos.x, (w->Pos.x + w->Size.x) - second.RectFull.Max.x);
 
-            ctx->ItemClick(PALETTE "/#COLLAPSE");
+            // and wide, the wells leave a corner for a button that swaps the two colors
+            auto &colors      = hdrview()->paint_colors();
+            const auto before = colors;
+            colors.foreground_exposure = 2.f;
+            const float4 fg = colors.exposed(false), bg = colors.exposed(true);
+            ctx->ItemClick(PALETTE "/##swap");
+            IM_CHECK(colors.exposed(false) == bg);
+            IM_CHECK(colors.exposed(true) == fg);
+            colors = before;
+
+            ctx->ItemClick(PALETTE "/#WIDEN");
             ctx->Yield(4);
             IM_CHECK_EQ(w->Size.x, narrow.x);
             IM_CHECK_EQ(w->Size.y, narrow.y);
