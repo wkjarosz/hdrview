@@ -774,7 +774,8 @@ void HDRViewApp::draw_statistics_window()
             ImGui::PushID("Measurement");
             ImGui::PushID(i);
             const bool open = ImGui::PE::TreeNode(fmt::format("{}{}", ICON_MY_RULER, i + 1).c_str(),
-                                                  ImGuiTreeNodeFlags_SpanFullWidth | ImGuiTreeNodeFlags_SpanAllColumns |
+                                                  ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanFullWidth |
+                                                      ImGuiTreeNodeFlags_SpanAllColumns |
                                                       ImGuiTreeNodeFlags_AllowOverlap);
             ImGui::TableNextColumn();
             const ImVec2 row_pos = ImGui::GetCursorScreenPos();

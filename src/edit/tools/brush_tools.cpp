@@ -84,11 +84,14 @@ public:
 
         float angle = m_brush.angle();
         ImGui::SetNextItemWidth(HelloImGui::EmSize(k_slider_width));
-        if (ImGui::SliderFloat("##BrushAngle", &angle, 0.f, 180.f, "Angle: %.0f°", ImGuiSliderFlags_AlwaysClamp))
+        if (ImGui::SliderFloat("##BrushAngle", &angle, 0.f, 180.f, ICON_MY_BRUSH_ANGLE " %.0f°",
+                               ImGuiSliderFlags_AlwaysClamp))
             m_brush.set_angle(angle);
+        ImGui::Tooltip("Angle: how far the brush is turned.");
         ImGui::SameLine();
         v = m_brush.roundness();
-        if (percent_slider("##BrushRoundness", "Roundness:", v, "How tall the brush is for its width."))
+        if (percent_slider("##BrushRoundness", ICON_MY_BRUSH_ROUNDNESS, v,
+                           "Roundness: how tall the brush is for its width."))
             m_brush.set_roundness(v);
         v = m_brush.spacing();
         if (percent_slider("##BrushSpacing", "Spacing:", v,
