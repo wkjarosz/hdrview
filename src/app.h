@@ -407,14 +407,16 @@ public:
     /// The most recently hovered image pixel while the mouse was over the viewport.
     /**
         Held once the mouse moves elsewhere so hover-driven widgets stay interactable while it travels to
-        them. nullopt if the viewport has never been hovered this session, and while an edit is previewed, when the
-        stored values under the cursor are not what is shown.
+        them. nullopt if the viewport has never been hovered this session, and while an edit dialog previews its
+        edit, when the stored values under the cursor are not what is shown.
     */
     optional<int2> last_hovered_pixel()
     {
         if (mouse_over_viewport())
             m_last_hovered_pixel = int2{pixel_at_app_pos(ImGui::GetIO().MousePos)};
-        return edit_preview() ? std::nullopt : m_last_hovered_pixel;
+        // a tool's preview has no command behind it, and comes and goes too often to take the readout with it
+        const EditPreview *preview = edit_preview();
+        return preview && preview->command ? std::nullopt : m_last_hovered_pixel;
     }
     //-----------------------------------------------------------------------------
 

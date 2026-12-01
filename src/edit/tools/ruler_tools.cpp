@@ -456,26 +456,23 @@ public:
                            ImGuiSliderFlags_AlwaysClamp);
         ImGui::Tooltip("How wide a stroke runs around the line, in the other of the two colors.");
         ImGui::SameLine();
-        // the two caps as a pair of buttons, each drawn as the end of a line that has it
-        for (bool round : {false, true})
+        // one button for the two caps, showing the end of a line with the cap it has now
         {
-            const float h = ImGui::GetFrameHeight();
-            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(m_round_caps == round ? ImGuiCol_ButtonActive
-                                                                                                    : ImGuiCol_Button));
-            if (ImGui::Button(round ? "##RoundCaps" : "##FlatCaps", ImVec2(1.4f * h, h)))
-                m_round_caps = round;
-            ImGui::PopStyleColor();
-            ImGui::Tooltip(round ? "Round the line's ends." : "End the line square.");
+            const ImVec2 size = ImGui::IconButtonSize();
+            if (ImGui::Button("##LineCaps", size))
+                m_round_caps = !m_round_caps;
+            ImGui::Tooltip(m_round_caps ? "The line's ends are round. Click to square them."
+                                        : "The line's ends are square. Click to round them.");
 
             const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
-            const float  t = 0.45f * h, cy = 0.5f * (lo.y + hi.y), tip = lo.x + 0.7f * (hi.x - lo.x);
+            const float  pad = 0.25f * size.y, t = size.y - 2.f * pad, cy = 0.5f * (lo.y + hi.y), tip = hi.x - pad;
             const ImU32  color = ImGui::GetColorU32(ImGuiCol_Text);
             auto        *dl    = ImGui::GetWindowDrawList();
-            dl->AddRectFilled(ImVec2(lo.x, cy - 0.5f * t), ImVec2(tip - (round ? 0.5f * t : 0.f), cy + 0.5f * t),
-                              color);
-            if (round)
+            dl->AddRectFilled(ImVec2(lo.x + pad, cy - 0.5f * t),
+                              ImVec2(tip - (m_round_caps ? 0.5f * t : 0.f), cy + 0.5f * t), color);
+            if (m_round_caps)
                 dl->AddCircleFilled(ImVec2(tip - 0.5f * t, cy), 0.5f * t, color);
-            ImGui::SameLine(0.f, round ? -1.f : 1.f);
+            ImGui::SameLine();
         }
         draw_apply_options(ctx);
         return true;
