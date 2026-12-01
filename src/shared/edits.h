@@ -52,7 +52,7 @@ SHARED_CONST int EDIT_BUMP_NORMAL          = 12; ///< p0.xy: bump_normal()'s sca
 SHARED_CONST int EDIT_IRRADIANCE           = 13; ///< m0, m1, p0: coefficients; p1.xy: size; i0: mapping, slots shown
 SHARED_CONST int EDIT_GRADIENT             = 14; ///< p0: start, end; m0: the two colors; p1.xy: alpha slot, opacity; i0: type, clamp, smooth
 SHARED_CONST int EDIT_BRUSH                = 15; ///< p0: center, size, hardness; p1: see brush_sample(); m0[0]: color; i0: mode, clone offset
-SHARED_CONST int EDIT_LINE                 = 16; ///< p0: start, end; p1: alpha slot, stroke, width, round caps; m0: fill, stroke
+SHARED_CONST int EDIT_LINE                 = 16; ///< p0: start, end; p1: alpha slot, stroke, width, cap roundness; m0: fill, stroke
 
 // What a brush does to the pixels it covers.
 SHARED_CONST int BRUSH_PAINT               = 0; ///< Lay a color over them
@@ -454,11 +454,12 @@ SHARED_FN float brush_sample(int mode, float v, int slot, float a, vec4 color, f
 
 /// How much of the pixel centered at \p p a line of \p width pixels from \p a to \p b covers, between 0 and 1.
 /**
-    The line is a rectangle whose ends are square to its direction, or with \p round_caps the pixels within half
-    its width of the segment, with edges a pixel wide for antialiasing. \p grow widens it by that much all around,
-    as a stroke about it is. One with nowhere to go is a dot.
+    The line is a rectangle with rounded corners and edges a pixel wide for antialiasing. \p roundness takes its
+    ends from square, where it stops at \p a and \p b, to round at 1, where it is the pixels within half its width
+    of the segment, the ends reaching further out as their corners round. \p grow widens it by that much all
+    around, as a stroke about it is. One with nowhere to go is a dot.
 */
-SHARED_FN float line_coverage(vec2 a, vec2 b, float width, float grow, bool round_caps, vec2 p)
+SHARED_FN float line_coverage(vec2 a, vec2 b, float width, float grow, float roundness, vec2 p)
 {
     vec2  d      = b - a;
     float len    = length(d);
@@ -468,16 +469,18 @@ SHARED_FN float line_coverage(vec2 a, vec2 b, float width, float grow, bool roun
         return clamp(half_w - length(a_to_p) + 0.5f, 0.0f, 1.0f);
 
     vec2  u      = d / len;
-    float along  = dot(a_to_p, u);
+    float along  = abs(dot(a_to_p, u) - 0.5f * len);
     float across = abs(a_to_p.x * u.y - a_to_p.y * u.x);
-    // how far past either end, which is where a round cap starts to curve
-    float past = max(-along, along - len);
-    float outside;
-    if (round_caps)
-        outside = (past > 0.0f ? sqrt(past * past + across * across) : across) - half_w;
-    else
-        // half a pixel past each end, so the pixels the ends sit on are covered whole
-        outside = max(across - half_w, past - 0.5f - grow);
+    // A square end reaches half a pixel past the line's, so the pixel that end sits on is covered whole, and a
+    // round one half the width.
+    float past   = 0.5f + grow + (half_w - 0.5f - grow) * roundness;
+    float radius = half_w * roundness;
+    // the distance outside a rectangle whose corners are rounded by that radius
+    float qx      = along - (0.5f * len + past - radius);
+    float qy      = across - (half_w - radius);
+    float mx      = max(qx, 0.0f);
+    float my      = max(qy, 0.0f);
+    float outside = sqrt(mx * mx + my * my) + min(max(qx, qy), 0.0f) - radius;
     return clamp(0.5f - outside, 0.0f, 1.0f);
 }
 

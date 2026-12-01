@@ -226,45 +226,50 @@ TEST_CASE("A line covers the pixels along it, out to half its width and no furth
     const float2 a{10.f, 20.f}, b{40.f, 20.f};
     for (float x : {10.f, 25.f, 40.f})
     {
-        CHECK(shader::line_coverage(a, b, 4.f, 0.f, false, float2{x, 20.f}) == 1.f);
-        CHECK(shader::line_coverage(a, b, 4.f, 0.f, false, float2{x, 21.f}) == 1.f);
-        CHECK(shader::line_coverage(a, b, 4.f, 0.f, false, float2{x, 22.f}) == doctest::Approx(0.5f));
-        CHECK(shader::line_coverage(a, b, 4.f, 0.f, false, float2{x, 23.f}) == 0.f);
+        CHECK(shader::line_coverage(a, b, 4.f, 0.f, 0.f, float2{x, 20.f}) == 1.f);
+        CHECK(shader::line_coverage(a, b, 4.f, 0.f, 0.f, float2{x, 21.f}) == 1.f);
+        CHECK(shader::line_coverage(a, b, 4.f, 0.f, 0.f, float2{x, 22.f}) == doctest::Approx(0.5f));
+        CHECK(shader::line_coverage(a, b, 4.f, 0.f, 0.f, float2{x, 23.f}) == 0.f);
     }
     // it stops at its ends, whichever way it is drawn
     for (float y : {19.f, 20.f, 21.f})
     {
-        CHECK(shader::line_coverage(a, b, 4.f, 0.f, false, float2{8.f, y}) == 0.f);
-        CHECK(shader::line_coverage(b, a, 4.f, 0.f, false, float2{42.f, y}) == 0.f);
+        CHECK(shader::line_coverage(a, b, 4.f, 0.f, 0.f, float2{8.f, y}) == 0.f);
+        CHECK(shader::line_coverage(b, a, 4.f, 0.f, 0.f, float2{42.f, y}) == 0.f);
     }
 
     // On a diagonal the end is square to the line, not to the pixel grid: of two pixels equally far from the end,
     // the one ahead of the line is outside it and the one beside the line is inside.
     const float2 c{10.f, 10.f}, d{40.f, 40.f};
-    CHECK(shader::line_coverage(c, d, 9.f, 0.f, false, float2{42.f, 42.f}) == 0.f);
-    CHECK(shader::line_coverage(c, d, 9.f, 0.f, false, float2{42.f, 38.f}) == 1.f);
+    CHECK(shader::line_coverage(c, d, 9.f, 0.f, 0.f, float2{42.f, 42.f}) == 0.f);
+    CHECK(shader::line_coverage(c, d, 9.f, 0.f, 0.f, float2{42.f, 38.f}) == 1.f);
     // and turning the line a quarter turn about a point turns what it covers with it
     for (float2 q : {float2{3.f, 1.f}, float2{-2.f, 4.f}, float2{12.f, -3.f}, float2{31.f, 2.4f}})
-        CHECK(shader::line_coverage(float2{0.f}, float2{30.f, 0.f}, 4.f, 0.f, false, q) ==
+        CHECK(shader::line_coverage(float2{0.f}, float2{30.f, 0.f}, 4.f, 0.f, 0.f, q) ==
               doctest::Approx(
-                  shader::line_coverage(float2{0.f}, float2{0.f, 30.f}, 4.f, 0.f, false, float2{-q.y, q.x})));
+                  shader::line_coverage(float2{0.f}, float2{0.f, 30.f}, 4.f, 0.f, 0.f, float2{-q.y, q.x})));
 
     // Grown, as a stroke around it is, it reaches that much further to the side and past its ends alike.
-    CHECK(shader::line_coverage(a, b, 4.f, 3.f, false, float2{25.f, 24.f}) == 1.f);
-    CHECK(shader::line_coverage(a, b, 4.f, 3.f, false, float2{25.f, 26.f}) == 0.f);
-    CHECK(shader::line_coverage(a, b, 4.f, 3.f, false, float2{43.f, 20.f}) == 1.f);
-    CHECK(shader::line_coverage(a, b, 4.f, 3.f, false, float2{45.f, 20.f}) == 0.f);
+    CHECK(shader::line_coverage(a, b, 4.f, 3.f, 0.f, float2{25.f, 24.f}) == 1.f);
+    CHECK(shader::line_coverage(a, b, 4.f, 3.f, 0.f, float2{25.f, 26.f}) == 0.f);
+    CHECK(shader::line_coverage(a, b, 4.f, 3.f, 0.f, float2{43.f, 20.f}) == 1.f);
+    CHECK(shader::line_coverage(a, b, 4.f, 3.f, 0.f, float2{45.f, 20.f}) == 0.f);
     // A round cap reaches half the width past the end along the line, and falls short of the corner a square one
     // 10 wide and grown to match would fill.
-    CHECK(shader::line_coverage(a, b, 10.f, 0.f, true, float2{44.f, 20.f}) == 1.f);
-    CHECK(shader::line_coverage(a, b, 10.f, 0.f, true, float2{46.f, 20.f}) == 0.f);
-    CHECK(shader::line_coverage(a, b, 10.f, 0.f, true, float2{44.f, 24.f}) == 0.f);
-    CHECK(shader::line_coverage(a, b, 0.f, 5.f, false, float2{44.f, 24.f}) == 1.f);
+    CHECK(shader::line_coverage(a, b, 10.f, 0.f, 1.f, float2{44.f, 20.f}) == 1.f);
+    CHECK(shader::line_coverage(a, b, 10.f, 0.f, 1.f, float2{46.f, 20.f}) == 0.f);
+    CHECK(shader::line_coverage(a, b, 10.f, 0.f, 1.f, float2{44.f, 24.f}) == 0.f);
+    CHECK(shader::line_coverage(a, b, 0.f, 5.f, 0.f, float2{44.f, 24.f}) == 1.f);
+
+    // half way between the two, the end reaches where a square one does not and stops short of where a round one does
+    CHECK(shader::line_coverage(a, b, 10.f, 0.f, 0.5f, float2{42.f, 20.f}) == 1.f);
+    CHECK(shader::line_coverage(a, b, 10.f, 0.f, 0.f, float2{42.f, 20.f}) == 0.f);
+    CHECK(shader::line_coverage(a, b, 10.f, 0.f, 0.5f, float2{44.f, 20.f}) == 0.f);
 
     // a line from a pixel to itself is a dot as wide as the line
-    CHECK(shader::line_coverage(a, a, 4.f, 0.f, false, a) == 1.f);
-    CHECK(shader::line_coverage(a, a, 4.f, 0.f, false, a + float2{1.f, 0.f}) == 1.f);
-    CHECK(shader::line_coverage(a, a, 4.f, 0.f, false, a + float2{3.f, 0.f}) == 0.f);
+    CHECK(shader::line_coverage(a, a, 4.f, 0.f, 0.f, a) == 1.f);
+    CHECK(shader::line_coverage(a, a, 4.f, 0.f, 0.f, a + float2{1.f, 0.f}) == 1.f);
+    CHECK(shader::line_coverage(a, a, 4.f, 0.f, 0.f, a + float2{3.f, 0.f}) == 0.f);
 }
 
 TEST_CASE("The eraser clears premultiplied pixels, or their alpha alone, and a canceled stroke leaves no trace")

@@ -334,7 +334,7 @@ vec4 edit_preview(vec4 value, vec2 uv, bool in_img)
     if (fsp.edit_op == EDIT_LINE)
     {
         vec2  pixel = floor(uv * vec2(shown_size()));
-        bool  round = fsp.edit_p1.w != 0.0;
+        float round = fsp.edit_p1.w;
         float fill  = line_coverage(fsp.edit_p0.xy, fsp.edit_p0.zw, fsp.edit_p1.z, 0.0, round, pixel);
         // nothing where there is no stroke: the line grown by none would cover what the fill does
         float stroke = fsp.edit_p1.y > 0.0

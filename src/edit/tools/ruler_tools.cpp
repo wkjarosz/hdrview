@@ -456,24 +456,13 @@ public:
                            ImGuiSliderFlags_AlwaysClamp);
         ImGui::Tooltip("How wide a stroke runs around the line, in the other of the two colors.");
         ImGui::SameLine();
-        // one button for the two caps, showing the end of a line with the cap it has now
-        {
-            const ImVec2 size = ImGui::IconButtonSize();
-            if (ImGui::Button("##LineCaps", size))
-                m_round_caps = !m_round_caps;
-            ImGui::Tooltip(m_round_caps ? "The line's ends are round. Click to square them."
-                                        : "The line's ends are square. Click to round them.");
-
-            const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
-            const float  pad = 0.25f * size.y, t = size.y - 2.f * pad, cy = 0.5f * (lo.y + hi.y), tip = hi.x - pad;
-            const ImU32  color = ImGui::GetColorU32(ImGuiCol_Text);
-            auto        *dl    = ImGui::GetWindowDrawList();
-            dl->AddRectFilled(ImVec2(lo.x + pad, cy - 0.5f * t),
-                              ImVec2(tip - (m_round_caps ? 0.5f * t : 0.f), cy + 0.5f * t), color);
-            if (m_round_caps)
-                dl->AddCircleFilled(ImVec2(tip - 0.5f * t, cy), 0.5f * t, color);
-            ImGui::SameLine();
-        }
+        float percent = m_roundness * 100.f;
+        ImGui::SetNextItemWidth(HelloImGui::EmSize(7));
+        if (ImGui::SliderFloat("##LineCaps", &percent, 0.f, 100.f, "Round caps: %.0f%%", ImGuiSliderFlags_AlwaysClamp))
+            m_roundness = percent / 100.f;
+        ImGui::Tooltip("How round the line's ends are, from square, stopping where the line does, to a half circle "
+                       "past it.");
+        ImGui::SameLine();
         draw_apply_options(ctx);
         return true;
     }
@@ -498,14 +487,14 @@ public:
         LaidTool::save(j);
         j["width"]      = m_width;
         j["stroke"]     = m_stroke;
-        j["round caps"] = m_round_caps;
+        j["cap roundness"] = m_roundness;
     }
     void load(const json &j) override
     {
         LaidTool::load(j);
         m_width      = std::clamp(j.value("width", m_width), 1.f, 50.f);
         m_stroke     = std::clamp(j.value("stroke", m_stroke), 0.f, 50.f);
-        m_round_caps = j.value("round caps", m_round_caps);
+        m_roundness = std::clamp(j.value("cap roundness", m_roundness), 0.f, 1.f);
     }
 
 protected:
@@ -516,7 +505,7 @@ protected:
         l.end          = float2(to_pixel());
         l.width        = m_width;
         l.stroke       = m_stroke;
-        l.round_caps   = m_round_caps;
+        l.roundness    = m_roundness;
         l.color        = ctx.colors->exposed(m_background);
         l.stroke_color = ctx.colors->exposed(!m_background);
         l.alpha_slot   = premultiplying_alpha_slot(*ctx.edit.image);
@@ -564,7 +553,7 @@ protected:
 private:
     float m_width      = 2.f;
     float m_stroke     = 0.f;   ///< How wide a stroke runs around the line, or 0 for none
-    bool  m_round_caps = false; ///< Whether the line's ends are rounded, not square
+    float m_roundness  = 0.f;   ///< From 0 for square ends to 1 for round ones
     bool  m_background = false; ///< Whether Alt was down as the drag began, for the background color
 };
 

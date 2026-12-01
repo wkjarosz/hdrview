@@ -105,7 +105,7 @@ struct LineEdit
     float2 start{0.f}, end{0.f}; ///< In image coordinates
     float  width = 1.f;          ///< In pixels
     float  stroke = 0.f;         ///< How wide a stroke runs around it, in pixels, or 0 for none
-    bool   round_caps = false;   ///< Whether its ends are rounded, not square
+    float  roundness = 0.f;      ///< From 0 for square ends to 1 for round ones
     float4 color{0.f};           ///< Straight
     float4 stroke_color{0.f};    ///< Straight
     int    alpha_slot = -1;      ///< Which of the group's channels is an alpha premultiplying the others, or -1

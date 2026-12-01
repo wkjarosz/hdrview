@@ -103,8 +103,8 @@ EditPreview make_gradient_preview(const EditContext &ctx, const GradientEdit &gr
 
 float2 LineEdit::coverage(float2 p) const
 {
-    return float2{stroke > 0.f ? shader::line_coverage(start, end, width, stroke, round_caps, p) : 0.f,
-                  shader::line_coverage(start, end, width, 0.f, round_caps, p)};
+    return float2{stroke > 0.f ? shader::line_coverage(start, end, width, stroke, roundness, p) : 0.f,
+                  shader::line_coverage(start, end, width, 0.f, roundness, p)};
 }
 
 EditPreview make_line_preview(const EditContext &ctx, const LineEdit &line)
@@ -177,7 +177,7 @@ ShaderEdit shader_edit(const EditPreview &preview)
     {
         s.op = shader::EDIT_LINE;
         s.p0 = float4{l->start.x, l->start.y, l->end.x, l->end.y};
-        s.p1 = float4{float(l->alpha_slot), l->stroke, l->width, l->round_caps ? 1.f : 0.f};
+        s.p1 = float4{float(l->alpha_slot), l->stroke, l->width, l->roundness};
         s.m0 = float4x4{l->color, l->stroke_color, float4{0.f}, float4{0.f}};
     }
     else if (const auto &shift = preview.shift)
