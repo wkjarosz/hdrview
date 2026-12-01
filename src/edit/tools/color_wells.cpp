@@ -60,7 +60,7 @@ void draw_paint_color_wells(PaintColors &colors, const std::function<float4(floa
         const float  r     = 0.3f * corner;
         const float2 c     = pos + float2{sw + 0.4f * corner, 0.6f * corner};
         const float2 up    = c + float2{0.f, -r}, right = c + float2{r, 0.f};
-        dl->PathArcTo(c, r, -0.5f * float(M_PI), 0.f);
+        dl->PathArcTo(c, r, -0.5f * IM_PI, 0.f);
         dl->PathStroke(col, std::max(1.f, 0.08f * corner));
         dl->AddTriangleFilled(up + float2{-head, 0.f}, up + float2{0.f, -head}, up + float2{0.f, head}, col);
         // both wound the same way, which the antialiased fill's size depends on
