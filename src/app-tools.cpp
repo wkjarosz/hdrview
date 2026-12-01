@@ -101,7 +101,8 @@ void HDRViewApp::create_tools()
         Tool::Info{"Pixel/color inspector", ICON_MY_WATCHED_PIXEL, ImGuiKey_I,
                    "Inspect the pixel under the mouse; double-click to keep watching one."},
         false,
-        [this](ToolContext &ctx)
+        // a drag moves the watched pixel it began on, or the newest when it began on none
+        [this, grabbed = size_t(0)](ToolContext &ctx) mutable
         {
             if (!ctx.hovered)
                 return;
@@ -109,11 +110,15 @@ void HDRViewApp::create_tools()
             if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
                 // add watched pixel
                 m_watched_pixels.emplace_back(WatchedPixel{int2{pixel_at_app_pos(io.MousePos)}});
-            else if (ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
             {
-                if (m_watched_pixels.size())
-                    m_watched_pixels.back().pixel = int2{pixel_at_app_pos(io.MousePos)};
+                grabbed = m_watched_pixels.size() - 1;
+                for (size_t i = 0; i < m_watched_pixels.size(); ++i)
+                    if (length(app_pos_at_pixel(float2(m_watched_pixels[i].pixel) + 0.5f) - float2{io.MousePos}) < 8.f)
+                        grabbed = i;
             }
+            else if (ImGui::IsMouseDragging(ImGuiMouseButton_Left) && grabbed < m_watched_pixels.size())
+                m_watched_pixels[grabbed].pixel = int2{pixel_at_app_pos(io.MousePos)};
         },
         [this](const ToolContext &)
         {

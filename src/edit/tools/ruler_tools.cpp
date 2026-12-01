@@ -32,50 +32,11 @@ namespace
 
 constexpr int k_invalid = std::numeric_limits<int>::lowest();
 
-/// Measure distances and angles: a drag from one pixel to another, which the tools below also draw along.
+/// A drag from one pixel to another, which the tools below measure or draw along.
 class Ruler : public Tool
 {
 public:
-    explicit Ruler(Info info = {"Ruler", ICON_MY_RULER, ImGuiMod_Alt | ImGuiKey_R, "Measure distances and angles."}) :
-        Tool(std::move(info))
-    {
-    }
-
-    bool draw_options(ToolContext &ctx) override
-    {
-        ctx.icon(m_info.icon.c_str());
-        ImGui::AlignTextToFramePadding();
-        if (!is_valid(m_start_pixel) || !is_valid(m_end_pixel))
-        {
-            ImGui::TextUnformatted("Drag over the image to measure. Shift keeps the line horizontal or vertical.");
-            return true;
-        }
-
-        const Measurement m{m_start_pixel, m_end_pixel};
-        // ahead of the readout, which a narrow window cuts short
-        if (ctx.measurements)
-        {
-            ImGui::BeginDisabled(m_dragging);
-            const bool keep = ImGui::Button("Keep");
-            ImGui::EndDisabled();
-            ImGui::Tooltip("Add this measurement to the pixel inspector's list, where it stays for every image.");
-            ImGui::SameLine();
-            // kept, the measurement is the list's, and the ruler is free for the next
-            if (keep)
-            {
-                ctx.measurements->push_back(m);
-                m_start_pixel = m_end_pixel = int2{k_invalid};
-                return true;
-            }
-        }
-
-        const int2 d = m.end - m.start;
-        ImGui::TextUnformatted(fmt::format("Start: ({}, {})   End: ({}, {})   Δ: ({}, {})   Distance: {:.2f} px   "
-                                           "Angle: {:.2f}°",
-                                           m.start.x, m.start.y, m.end.x, m.end.y, d.x, d.y, m.length(), m.angle())
-                                   .c_str());
-        return true;
-    }
+    explicit Ruler(Info info) : Tool(std::move(info)) {}
 
     void update(ToolContext &ctx) override
     {
@@ -168,6 +129,102 @@ protected:
     bool m_released = false; ///< Whether this frame's update() ended a drag, with both ends valid
 
     std::weak_ptr<const Image> m_image; ///< The image the ends are on
+};
+
+/// Measure distances and angles: each drag adds a measurement to the list, and one begun on an end moves that end.
+class RulerTool final : public Ruler
+{
+public:
+    RulerTool() : Ruler({"Ruler", ICON_MY_RULER, ImGuiMod_Alt | ImGuiKey_R, "Measure distances and angles."}) {}
+
+    bool draw_options(ToolContext &ctx) override
+    {
+        ctx.icon(m_info.icon.c_str());
+        ImGui::AlignTextToFramePadding();
+        const bool live = m_dragging && is_valid(m_end_pixel);
+        if (!live && !m_readout)
+        {
+            ImGui::TextUnformatted("Drag over the image to measure, or drag an end of a measurement to move it. Shift "
+                                   "keeps the line horizontal or vertical.");
+            return true;
+        }
+
+        const Measurement m = live ? Measurement{m_start_pixel, m_end_pixel} : *m_readout;
+        const int2        d = m.end - m.start;
+        ImGui::TextUnformatted(fmt::format("Start: ({}, {})   End: ({}, {})   Δ: ({}, {})   Distance: {:.2f} px   "
+                                           "Angle: {:.2f}°",
+                                           m.start.x, m.start.y, m.end.x, m.end.y, d.x, d.y, m.length(), m.angle())
+                                   .c_str());
+        return true;
+    }
+
+    void update(ToolContext &ctx) override
+    {
+        const bool begins = !m_dragging && ctx.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+        Ruler::update(ctx);
+        if (!ctx.measurements)
+            return;
+        auto &list = *ctx.measurements;
+
+        if (begins)
+        {
+            // a drag begun on an end of a measurement moves that end, the other staying where it is
+            m_grab.reset();
+            const float2 mouse{ImGui::GetIO().MousePos};
+            for (size_t i = 0; i < list.size() && !m_grab; ++i)
+                for (bool start : {false, true})
+                    if (length(ctx.app_pos_at_pixel(float2(start ? list[i].start : list[i].end) + 0.5f) - mouse) <
+                        k_grab_radius)
+                    {
+                        m_grab        = Grab{&list, i, start, list[i]};
+                        m_start_pixel = start ? list[i].end : list[i].start;
+                        break;
+                    }
+            return;
+        }
+
+        if (!is_valid(m_end_pixel) || (!m_dragging && !m_released))
+            return;
+
+        const bool grabbed = m_grab && m_grab->index < list.size();
+        if (grabbed)
+            list[m_grab->index] = m_grab->start ? Measurement{m_end_pixel, m_start_pixel}
+                                                : Measurement{m_start_pixel, m_end_pixel};
+        if (!m_released)
+            return;
+
+        // the measurement is the list's from here, and the ruler is put away for the next
+        if (grabbed)
+            m_readout = list[m_grab->index];
+        else if (m_start_pixel != m_end_pixel)
+            list.push_back(*(m_readout = Measurement{m_start_pixel, m_end_pixel}));
+        m_grab.reset();
+        m_start_pixel = m_end_pixel = int2{k_invalid};
+    }
+
+    /// An end being moved goes back to where it was.
+    void finish() override
+    {
+        if (m_dragging && m_grab && m_grab->index < m_grab->list->size())
+            (*m_grab->list)[m_grab->index] = m_grab->original;
+        m_grab.reset();
+        Ruler::finish();
+    }
+
+private:
+    /// How near an end, in screen pixels, a drag has to begin to move it.
+    static constexpr float k_grab_radius = 8.f;
+
+    /// The end of a measurement that the drag under way moves.
+    struct Grab
+    {
+        std::vector<Measurement> *list;
+        size_t                    index;
+        bool                      start; ///< Whether it is the measurement's start, not its end
+        Measurement               original;
+    };
+    std::optional<Grab>        m_grab;
+    std::optional<Measurement> m_readout; ///< The last measurement taken, which the options bar shows
 };
 
 class LineTool final : public Ruler
@@ -383,6 +440,6 @@ private:
 
 } // namespace
 
-ToolPtr make_ruler_tool() { return std::make_unique<Ruler>(); }
+ToolPtr make_ruler_tool() { return std::make_unique<RulerTool>(); }
 ToolPtr make_line_tool() { return std::make_unique<LineTool>(); }
 ToolPtr make_gradient_tool() { return std::make_unique<GradientTool>(); }

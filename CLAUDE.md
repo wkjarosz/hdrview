@@ -367,7 +367,7 @@ the image. A tool sees the application through a `ToolContext`: the `EditContext
 pan, select, inspector and annotate tools are `LambdaTool`s wrapping state `HDRViewApp` keeps (`app-tools.cpp`); the
 eyedropper, brush, eraser, clone stamp, line, gradient and ruler are free of the application, in `src/edit/tools/`,
 as are the color wells the tool palette ends with (`draw_paint_color_wells()`). Each saves its settings under its
-name in the user settings. The ruler's Keep button adds its `Measurement` to `ToolContext::measurements`, a list every
+name in the user settings. Each drag of the ruler adds a `Measurement` to `ToolContext::measurements`, a list every
 image shares, which the pixel inspector shows after its watched pixels and the viewport draws with them. The palette's title-bar button widens it to two buttons across, with the wells twice the
 size and a button between them that swaps the two colors.
 

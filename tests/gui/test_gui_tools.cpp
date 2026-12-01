@@ -396,15 +396,25 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         drag(ctx, app->app_pos_at_pixel(float2(a) + 0.5f),
              app->app_pos_at_pixel(float2(b) + 0.5f) - app->app_pos_at_pixel(float2(a) + 0.5f));
         IM_CHECK(!img->history.has_undo());
-        // kept, the measurement joins the pixel inspector's list, between the pixels the drag began and ended on
-        IM_CHECK(app->measurements().empty());
-        ctx->ItemClick("//##Top_2123243/Keep");
+        // the measurement joins the pixel inspector's list, between the pixels the drag began and ended on
         IM_CHECK_EQ(app->measurements().size(), size_t(1));
         IM_CHECK(app->measurements()[0].start == a);
         IM_CHECK(app->measurements()[0].end == b);
-        // and the ruler is put away for the next
+        // and a drag begun on one of its ends moves that end, unless Escape puts it back
+        const int2 c{float2{0.7f, 0.3f} * size};
+        auto       pos = [app](int2 p) { return app->app_pos_at_pixel(float2(p) + 0.5f); };
+        ctx->MouseMoveToPos(ImVec2(pos(a)));
+        ctx->MouseDown(ImGuiMouseButton_Left);
+        ctx->MouseMoveToPos(ImVec2(pos(c)));
         ctx->Yield(2);
-        IM_CHECK(!ctx->ItemExists("//##Top_2123243/Keep"));
+        IM_CHECK(app->measurements()[0].start == c);
+        ctx->KeyPress(ImGuiKey_Escape);
+        ctx->MouseUp(ImGuiMouseButton_Left);
+        IM_CHECK(app->measurements()[0].start == a);
+        drag(ctx, pos(a), pos(c) - pos(a));
+        IM_CHECK_EQ(app->measurements().size(), size_t(1));
+        IM_CHECK(app->measurements()[0].start == c);
+        IM_CHECK(app->measurements()[0].end == b);
         app->measurements().clear();
 
         // and with a tool that has no settings of its own, the options bar is the view's again
