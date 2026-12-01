@@ -326,10 +326,11 @@ void HDRViewApp::draw_tool_decorations() const
         for (int i = 0; i < (int)m_watched_pixels.size(); ++i)
             ImGui::DrawCrosshairs(draw_list, app_pos_at_pixel(m_watched_pixels[i].pixel + 0.5f),
                                   fmt::format(" {}", i + 1));
+        ImGui::PopFont();
+        // in the font the ruler draws the one it is dragging in
         for (int i = 0; i < (int)m_measurements.size(); ++i)
             draw_measurement(draw_list, m_measurements[i], app_pos_at_pixel(float2(m_measurements[i].start) + 0.5f),
                              app_pos_at_pixel(float2(m_measurements[i].end) + 0.5f), fmt::format(" {}", i + 1));
-        ImGui::PopFont();
     }
 
     ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 18.f / 14.f);

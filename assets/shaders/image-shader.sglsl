@@ -217,8 +217,8 @@ vec4 resample_fetch(ResampleSource src, ivec2 p) { return fetch_shown(p, 0); }
     envmap_sample.h) or irradiance_envmap() gives it. Within the subject's rectangle, a shift reads through resample.h
     as shifted() does, a bump map takes bump_normal() of heights read through resample.h's border modes, a gradient
     lays gradient_sample() over the stored samples as the gradient tool does, a brush lays brush_sample() by
-    brush_opacity() as one stamp of a stroke does, a line lays its color by line_coverage() as the line tool does, and a point-wise edit maps them as
-    apply_point_edit() does.
+    brush_opacity() as one stamp of a stroke does, a line lays line_sample() by line_coverage() as the line tool
+    does, and a point-wise edit maps them as apply_point_edit() does.
 */
 vec4 edit_preview(vec4 value, vec2 uv, bool in_img)
 {
@@ -334,11 +334,17 @@ vec4 edit_preview(vec4 value, vec2 uv, bool in_img)
     if (fsp.edit_op == EDIT_LINE)
     {
         vec2  pixel = floor(uv * vec2(shown_size()));
-        float a     = line_coverage(fsp.edit_p0.xy, fsp.edit_p0.zw, fsp.edit_p1.z, pixel);
-        vec4  laid  = value;
+        bool  round = fsp.edit_p1.w != 0.0;
+        float fill  = line_coverage(fsp.edit_p0.xy, fsp.edit_p0.zw, fsp.edit_p1.z, 0.0, round, pixel);
+        // nothing where there is no stroke: the line grown by none would cover what the fill does
+        float stroke = fsp.edit_p1.y > 0.0
+                           ? line_coverage(fsp.edit_p0.xy, fsp.edit_p0.zw, fsp.edit_p1.z, fsp.edit_p1.y, round, pixel)
+                           : 0.0;
+        vec4  laid   = value;
         for (int k = 0; k < 4; ++k)
             if (fsp.edit_slots[k] >= 0)
-                laid[k] = brush_sample(BRUSH_PAINT, value[k], fsp.edit_slots[k], a, fsp.edit_m0[0], fsp.edit_p1.x);
+                laid[k] = line_sample(value[k], fsp.edit_slots[k], stroke, fill, fsp.edit_m0[1], fsp.edit_m0[0],
+                                      fsp.edit_p1.x);
         return laid;
     }
 

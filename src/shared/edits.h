@@ -52,7 +52,7 @@ SHARED_CONST int EDIT_BUMP_NORMAL          = 12; ///< p0.xy: bump_normal()'s sca
 SHARED_CONST int EDIT_IRRADIANCE           = 13; ///< m0, m1, p0: coefficients; p1.xy: size; i0: mapping, slots shown
 SHARED_CONST int EDIT_GRADIENT             = 14; ///< p0: start, end; m0: the two colors; p1.xy: alpha slot, opacity; i0: type, clamp, smooth
 SHARED_CONST int EDIT_BRUSH                = 15; ///< p0: center, size, hardness; p1: see brush_sample(); m0[0]: color; i0: mode, clone offset
-SHARED_CONST int EDIT_LINE                 = 16; ///< p0: start, end; p1.xz: alpha slot, width; m0[0]: color
+SHARED_CONST int EDIT_LINE                 = 16; ///< p0: start, end; p1: alpha slot, stroke, width, round caps; m0: fill, stroke
 
 // What a brush does to the pixels it covers.
 SHARED_CONST int BRUSH_PAINT               = 0; ///< Lay a color over them
@@ -454,14 +454,15 @@ SHARED_FN float brush_sample(int mode, float v, int slot, float a, vec4 color, f
 
 /// How much of the pixel centered at \p p a line of \p width pixels from \p a to \p b covers, between 0 and 1.
 /**
-    The line is a rectangle whose ends are square to its direction, with edges a pixel wide for antialiasing. One
-    with nowhere to go is a dot.
+    The line is a rectangle whose ends are square to its direction, or with \p round_caps the pixels within half
+    its width of the segment, with edges a pixel wide for antialiasing. \p grow widens it by that much all around,
+    as a stroke about it is. One with nowhere to go is a dot.
 */
-SHARED_FN float line_coverage(vec2 a, vec2 b, float width, vec2 p)
+SHARED_FN float line_coverage(vec2 a, vec2 b, float width, float grow, bool round_caps, vec2 p)
 {
     vec2  d      = b - a;
     float len    = length(d);
-    float half_w = 0.5f * width;
+    float half_w = 0.5f * width + grow;
     vec2  a_to_p = p - a;
     if (len == 0.0f)
         return clamp(half_w - length(a_to_p) + 0.5f, 0.0f, 1.0f);
@@ -469,8 +470,27 @@ SHARED_FN float line_coverage(vec2 a, vec2 b, float width, vec2 p)
     vec2  u      = d / len;
     float along  = dot(a_to_p, u);
     float across = abs(a_to_p.x * u.y - a_to_p.y * u.x);
-    // half a pixel past each end, so the pixels the ends sit on are covered whole
-    return clamp(min(along, len - along) + 1.0f, 0.0f, 1.0f) * clamp(half_w - across + 0.5f, 0.0f, 1.0f);
+    // how far past either end, which is where a round cap starts to curve
+    float past = max(-along, along - len);
+    float outside;
+    if (round_caps)
+        outside = (past > 0.0f ? sqrt(past * past + across * across) : across) - half_w;
+    else
+        // half a pixel past each end, so the pixels the ends sit on are covered whole
+        outside = max(across - half_w, past - 0.5f - grow);
+    return clamp(0.5f - outside, 0.0f, 1.0f);
+}
+
+/// Sample \p v of the subject's channel \p slot, with a line's stroke and then its fill laid over it.
+/**
+    \p stroke_cover and \p fill_cover are line_coverage() of the line grown by its stroke and of the line itself;
+    the colors are straight and go over the sample as EDIT_FILL_BLEND lays one, \p alpha_slot being that op's p1.x.
+*/
+SHARED_FN float line_sample(float v, int slot, float stroke_cover, float fill_cover, vec4 stroke, vec4 fill,
+                            float alpha_slot)
+{
+    return brush_sample(BRUSH_PAINT, brush_sample(BRUSH_PAINT, v, slot, stroke_cover, stroke, alpha_slot), slot,
+                        fill_cover, fill, alpha_slot);
 }
 
 //

@@ -27,15 +27,27 @@ void draw_measurement(ImDrawList *draw_list, const Measurement &m, float2 start,
     ImGui::DrawCrosshairs(draw_list, start);
     ImGui::DrawCrosshairs(draw_list, end, label);
 
-    // the readout, on a white plate, where it leaves both ends clear
+    // the readout along the line, on a white plate over it, where it leaves both ends clear
     const std::string text = fmt::format("{:.1f} px, {:.1f}°", m.length(), m.angle());
     const float2      size{ImGui::CalcTextSize(text.c_str())};
     const float       pad = 0.3f * ImGui::GetFontSize();
-    if (length(end - start) < size.x + 2.f * pad + 3.f * ImGui::GetFontSize())
+    const float       len = length(end - start);
+    if (len < size.x + 2.f * pad + 3.f * ImGui::GetFontSize())
         return;
-    const float2 corner = 0.5f * (start + end) - 0.5f * size;
+    const float2 mid = 0.5f * (start + end), corner = mid - 0.5f * size;
+    const int    first = draw_list->VtxBuffer.Size;
     draw_list->AddRectFilled(corner - pad, corner + size + pad, IM_COL32_WHITE, 2.f * pad);
     draw_list->AddText(corner, IM_COL32_BLACK, text.c_str());
+
+    // drawn level, then turned about the middle onto the line, whichever way keeps the text upright
+    float2 u = (end - start) / len;
+    if (u.x < 0.f)
+        u = -u;
+    for (int i = first; i < draw_list->VtxBuffer.Size; ++i)
+    {
+        const float2 p{float2{draw_list->VtxBuffer[i].pos} - mid};
+        draw_list->VtxBuffer[i].pos = mid + float2{p.x * u.x - p.y * u.y, p.x * u.y + p.y * u.x};
+    }
 }
 
 namespace
@@ -235,6 +247,13 @@ public:
         m_start_pixel = m_end_pixel = int2{k_invalid};
     }
 
+    /// Nothing while an end is moved: the measurement it belongs to is drawn with the others.
+    void draw(const ToolContext &ctx) const override
+    {
+        if (!m_grab)
+            Ruler::draw(ctx);
+    }
+
     /// An end being moved goes back to where it was.
     void finish() override
     {
@@ -425,7 +444,18 @@ public:
         ctx.icon(m_info.icon.c_str());
         ImGui::SetNextItemWidth(HelloImGui::EmSize(7));
         ImGui::SliderFloat("##LineWidth", &m_width, 1.f, 50.f, "Width: %.1f px", ImGuiSliderFlags_AlwaysClamp);
-        ImGui::Tooltip("Decrease ([) or increase (]) the line width.");
+        ImGui::Tooltip("Decrease ([) or increase (]) the line width. The line takes the foreground color, or the "
+                       "background color when Alt is held as it is begun.");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(HelloImGui::EmSize(7));
+        ImGui::SliderFloat("##LineStroke", &m_stroke, 0.f, 50.f, m_stroke > 0.f ? "Stroke: %.1f px" : "No stroke",
+                           ImGuiSliderFlags_AlwaysClamp);
+        ImGui::Tooltip("How wide a stroke runs around the line, in the other of the two colors.");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(HelloImGui::EmSize(7));
+        int caps = m_round_caps;
+        if (ImGui::Combo("##LineCaps", &caps, "Flat caps\0Round caps\0"))
+            m_round_caps = caps != 0;
         ImGui::SameLine();
         draw_apply_options(ctx);
         return true;
@@ -449,23 +479,30 @@ public:
     void save(json &j) const override
     {
         LaidTool::save(j);
-        j["width"] = m_width;
+        j["width"]      = m_width;
+        j["stroke"]     = m_stroke;
+        j["round caps"] = m_round_caps;
     }
     void load(const json &j) override
     {
         LaidTool::load(j);
-        m_width = std::clamp(j.value("width", m_width), 1.f, 50.f);
+        m_width      = std::clamp(j.value("width", m_width), 1.f, 50.f);
+        m_stroke     = std::clamp(j.value("stroke", m_stroke), 0.f, 50.f);
+        m_round_caps = j.value("round caps", m_round_caps);
     }
 
 protected:
     LineEdit line(const ToolContext &ctx) const
     {
         LineEdit l;
-        l.start      = float2(from_pixel());
-        l.end        = float2(to_pixel());
-        l.width      = m_width;
-        l.color      = ctx.colors->exposed(m_background);
-        l.alpha_slot = premultiplying_alpha_slot(*ctx.edit.image);
+        l.start        = float2(from_pixel());
+        l.end          = float2(to_pixel());
+        l.width        = m_width;
+        l.stroke       = m_stroke;
+        l.round_caps   = m_round_caps;
+        l.color        = ctx.colors->exposed(m_background);
+        l.stroke_color = ctx.colors->exposed(!m_background);
+        l.alpha_slot   = premultiplying_alpha_slot(*ctx.edit.image);
         return l;
     }
 
@@ -483,8 +520,12 @@ protected:
         modify_group(edit, m_info.name,
                      [&](const float4 &c, int2 p)
                      {
-                         return paint_over(c, l.color, shader::line_coverage(l.start, l.end, l.width, float2(p)), n,
-                                           l.alpha_slot);
+                         const float2 cover = l.coverage(float2(p));
+                         float4       out   = c;
+                         for (int k = 0; k < n; ++k)
+                             out[k] = shader::line_sample(c[k], k, cover.x, cover.y, l.stroke_color, l.color,
+                                                          float(l.alpha_slot));
+                         return out;
                      });
     }
 
@@ -493,7 +534,7 @@ protected:
         Box2i box;
         box.enclose(m_start_pixel);
         box.enclose(m_end_pixel);
-        const int margin = int(std::ceil(0.5f * m_width)) + 2;
+        const int margin = int(std::ceil(0.5f * m_width + m_stroke)) + 2;
         box.min -= margin;
         box.max += margin + 1;
         return box;
@@ -503,6 +544,8 @@ protected:
 
 private:
     float m_width      = 2.f;
+    float m_stroke     = 0.f;   ///< How wide a stroke runs around the line, or 0 for none
+    bool  m_round_caps = false; ///< Whether the line's ends are rounded, not square
     bool  m_background = false; ///< Whether Alt was down as the drag began, for the background color
 };
 
