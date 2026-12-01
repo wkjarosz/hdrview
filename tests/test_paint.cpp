@@ -97,9 +97,9 @@ TEST_CASE("A stroke paints where the brush covers, only inside the selection, an
         CAPTURE(n);
         auto       img    = ramp_image(n);
         const auto before = samples(img);
-        // straddles four tiles, and the selection cuts the brush in half
+        // straddles four tiles, and the selection cuts the brush off partway into the ones on the right
         const int2   center{64, 64};
-        const Box2i  roi{int2{40, 40}, int2{64, 120}};
+        const Box2i  roi{int2{40, 40}, int2{70, 120}};
         const float4 color{0.25f, 0.5f, 0.75f, 1.f};
 
         StrokeSettings s;
@@ -195,6 +195,18 @@ TEST_CASE("The eraser clears premultiplied pixels, or their alpha alone, and a c
             CHECK(img->channels[size_t(c)](p) ==
                   (mode == PaintMode_Erase ? 0.f : before[size_t(c) * 200 * 150 + 30 * 200 + 30]));
         CHECK(img->channels[3](p) == 0.f);
+
+        // a half-transparent color over the pixel now clear leaves it premultiplied, at half the alpha
+        if (mode == PaintMode_Erase)
+        {
+            s.mode  = PaintMode_Paint;
+            s.color = float4{2.f, 4.f, 6.f, 0.5f};
+            {
+                PaintStroke stroke(context(img), hard_brush(6), s, "Brush", p);
+                stroke.end();
+            }
+            for (int c = 0; c < 4; ++c) CHECK(img->channels[size_t(c)](p) == (c == 3 ? 0.5f : 1.f + c));
+        }
     }
 
     auto       img    = ramp_image(4);
@@ -296,13 +308,13 @@ TEST_CASE("A gradient runs from 0 at its start to 1 at its end, along, around or
     CHECK(gradient_factor(GRADIENT_RADIAL, false, false, start, end, float2{10.f, 0.f}) == doctest::Approx(0.5f));
     CHECK(gradient_factor(GRADIENT_RADIAL, false, false, start, end, before) == doctest::Approx(0.25f));
 
-    // an angle gradient turns once around the start: opposite the end is half way, and the two quarter turns,
-    // mirror images of each other in the line, lie a half turn apart
+    // an angle gradient turns once around the start, counterclockwise as the image is shown, with y down: opposite
+    // the end is half way, straight up a quarter, and straight down three
     CHECK(gradient_factor(GRADIENT_ANGLE, false, false, start, end, before) == doctest::Approx(0.5f));
     const float up   = gradient_factor(GRADIENT_ANGLE, false, false, start, end, float2{10.f, 0.f});
     const float down = gradient_factor(GRADIENT_ANGLE, false, false, start, end, float2{10.f, 40.f});
-    CHECK(std::min(up, down) == doctest::Approx(0.25f));
-    CHECK(std::max(up, down) == doctest::Approx(0.75f));
+    CHECK(up == doctest::Approx(0.25f));
+    CHECK(down == doctest::Approx(0.75f));
     // how far from the start makes no difference to it
     CHECK(gradient_factor(GRADIENT_ANGLE, false, false, start, end, float2{10.f, -500.f}) == doctest::Approx(up));
 
