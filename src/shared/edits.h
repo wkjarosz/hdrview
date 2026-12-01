@@ -51,12 +51,14 @@ SHARED_CONST int EDIT_REMAP                = 11; ///< p0: size, spread; m0: rota
 SHARED_CONST int EDIT_BUMP_NORMAL          = 12; ///< p0.xy: bump_normal()'s scale; i0.xy: border modes
 SHARED_CONST int EDIT_IRRADIANCE           = 13; ///< m0, m1, p0: coefficients; p1.xy: size; i0: mapping, slots shown
 SHARED_CONST int EDIT_GRADIENT             = 14; ///< p0: start, end; m0: the two colors; p1.xy: alpha slot, opacity; i0: type, clamp, smooth
-SHARED_CONST int EDIT_BRUSH                = 15; ///< p0: center, size, hardness; p1: as brush_sample(); m0[0]: color; i0.x: mode
+SHARED_CONST int EDIT_BRUSH                = 15; ///< p0: center, size, hardness; p1: see brush_sample(); m0[0]: color; i0: mode, clone offset
+SHARED_CONST int EDIT_LINE                 = 16; ///< p0: start, end; p1.xz: alpha slot, width; m0[0]: color
 
 // What a brush does to the pixels it covers.
 SHARED_CONST int BRUSH_PAINT               = 0; ///< Lay a color over them
 SHARED_CONST int BRUSH_ERASE               = 1; ///< Make them transparent
 SHARED_CONST int BRUSH_ERASE_ALPHA         = 2; ///< Take away their alpha and keep the color
+SHARED_CONST int BRUSH_CLONE               = 3; ///< Lay the pixels an offset away over them
 
 // The shapes of a gradient: how a position's distance along it is measured from its start and end.
 SHARED_CONST int GRADIENT_LINEAR           = 0; ///< Along the line from start to end
@@ -422,7 +424,8 @@ SHARED_FN float brush_opacity(vec2 offset, float size, float hardness, float rou
 /// Sample \p v of the subject's channel \p slot, with a brush of mode \p mode covering it by \p a.
 /**
     BRUSH_PAINT lays \p color, straight, as EDIT_FILL_BLEND lays one; \p alpha_slot is that op's p1.x. EDIT_BRUSH
-    packs p1 as the alpha slot, the brush's opacity, its roundness and its angle.
+    packs p1 as the alpha slot, the brush's opacity, its roundness and its angle. BRUSH_CLONE reads other pixels, so
+    its caller mixes them in itself.
 */
 SHARED_FN float brush_sample(int mode, float v, int slot, float a, vec4 color, float alpha_slot)
 {
@@ -432,6 +435,31 @@ SHARED_FN float brush_sample(int mode, float v, int slot, float a, vec4 color, f
         return slot == int(alpha_slot) ? v * (1.0f - a) : v;
     return edit_sample(EDIT_FILL_BLEND, v, slot, vec4(color.x, color.y, color.z, color.w * a),
                        vec4(alpha_slot, 0.0f, 0.0f, 0.0f));
+}
+
+//
+// Lines
+//
+
+/// How much of the pixel centered at \p p a line of \p width pixels from \p a to \p b covers, between 0 and 1.
+/**
+    The line is a rectangle whose ends are square to its direction, with edges a pixel wide for antialiasing. One
+    with nowhere to go is a dot.
+*/
+SHARED_FN float line_coverage(vec2 a, vec2 b, float width, vec2 p)
+{
+    vec2  d      = b - a;
+    float len    = length(d);
+    float half_w = 0.5f * width;
+    vec2  a_to_p = p - a;
+    if (len == 0.0f)
+        return clamp(half_w - length(a_to_p) + 0.5f, 0.0f, 1.0f);
+
+    vec2  u      = d / len;
+    float along  = dot(a_to_p, u);
+    float across = abs(a_to_p.x * u.y - a_to_p.y * u.x);
+    // half a pixel past each end, so the pixels the ends sit on are covered whole
+    return clamp(min(along, len - along) + 1.0f, 0.0f, 1.0f) * clamp(half_w - across + 0.5f, 0.0f, 1.0f);
 }
 
 //

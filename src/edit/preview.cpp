@@ -89,7 +89,7 @@ EditPreview over_shown_group(EditPreview p, const EditContext &ctx)
 }
 } // namespace
 
-// the shader measures a gradient or a brush in the pixels of the textures it reads, hence the corner
+// the shader measures a gradient, a line or a brush in the pixels of the textures it reads, hence the corner
 
 EditPreview make_gradient_preview(const EditContext &ctx, const GradientEdit &gradient)
 {
@@ -98,6 +98,16 @@ EditPreview make_gradient_preview(const EditContext &ctx, const GradientEdit &gr
     const float2 corner{ctx.image->data_window.min};
     p.gradient->start -= corner;
     p.gradient->end -= corner;
+    return over_shown_group(std::move(p), ctx);
+}
+
+EditPreview make_line_preview(const EditContext &ctx, const LineEdit &line)
+{
+    EditPreview p;
+    p.line = line;
+    const float2 corner{ctx.image->data_window.min};
+    p.line->start -= corner;
+    p.line->end -= corner;
     return over_shown_group(std::move(p), ctx);
 }
 
@@ -155,7 +165,14 @@ ShaderEdit shader_edit(const EditPreview &preview)
         s.p0 = float4{b->center.x, b->center.y, b->size, b->hardness};
         s.p1 = float4{float(b->alpha_slot), b->opacity, b->roundness, b->angle};
         s.m0 = float4x4{b->color, float4{0.f}, float4{0.f}, float4{0.f}};
-        s.i0 = int4{b->mode, 0, 0, 0};
+        s.i0 = int4{b->mode, b->clone_offset.x, b->clone_offset.y, 0};
+    }
+    else if (const auto &l = preview.line)
+    {
+        s.op = shader::EDIT_LINE;
+        s.p0 = float4{l->start.x, l->start.y, l->end.x, l->end.y};
+        s.p1 = float4{float(l->alpha_slot), 0.f, l->width, 0.f};
+        s.m0 = float4x4{l->color, float4{0.f}, float4{0.f}, float4{0.f}};
     }
     else if (const auto &shift = preview.shift)
     {

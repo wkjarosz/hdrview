@@ -49,7 +49,7 @@ struct PaintStroke::Tile
 
 // the image shader's brush preview branches on these
 static_assert(shader::BRUSH_PAINT == PaintMode_Paint && shader::BRUSH_ERASE == PaintMode_Erase &&
-              shader::BRUSH_ERASE_ALPHA == PaintMode_EraseAlpha);
+              shader::BRUSH_ERASE_ALPHA == PaintMode_EraseAlpha && shader::BRUSH_CLONE == PaintMode_Clone);
 
 PaintStroke::PaintStroke(const EditContext &ctx, const Brush &brush, const StrokeSettings &settings, std::string name,
                          int2 pixel) :

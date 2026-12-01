@@ -217,7 +217,7 @@ vec4 resample_fetch(ResampleSource src, ivec2 p) { return fetch_shown(p, 0); }
     envmap_sample.h) or irradiance_envmap() gives it. Within the subject's rectangle, a shift reads through resample.h
     as shifted() does, a bump map takes bump_normal() of heights read through resample.h's border modes, a gradient
     lays gradient_sample() over the stored samples as the gradient tool does, a brush lays brush_sample() by
-    brush_opacity() as one stamp of a stroke does, and a point-wise edit maps them as
+    brush_opacity() as one stamp of a stroke does, a line lays its color by line_coverage() as the line tool does, and a point-wise edit maps them as
     apply_point_edit() does.
 */
 vec4 edit_preview(vec4 value, vec2 uv, bool in_img)
@@ -314,10 +314,31 @@ vec4 edit_preview(vec4 value, vec2 uv, bool in_img)
         vec2  pixel = floor(uv * vec2(shown_size()));
         float a     = fsp.edit_p1.y * brush_opacity(pixel - fsp.edit_p0.xy, fsp.edit_p0.z, fsp.edit_p0.w,
                                                     fsp.edit_p1.z, fsp.edit_p1.w);
-        vec4  laid  = value;
+        // a clone stamp lays the samples its offset away, where there are any
+        if (fsp.edit_i0.x == BRUSH_CLONE)
+        {
+            ResampleSource src  = ResampleSource(shown_size());
+            ivec2          from = ivec2(pixel) + fsp.edit_i0.yz;
+            if (any(lessThan(from, ivec2(0))) || any(greaterThanEqual(from, src.size)))
+                return value;
+            return mix(value, resample_bordered(src, from.x, from.y, BORDER_EDGE, BORDER_EDGE),
+                       a * vec4(greaterThanEqual(fsp.edit_slots, ivec4(0))));
+        }
+        vec4 laid = value;
         for (int k = 0; k < 4; ++k)
             if (fsp.edit_slots[k] >= 0)
                 laid[k] = brush_sample(fsp.edit_i0.x, value[k], fsp.edit_slots[k], a, fsp.edit_m0[0], fsp.edit_p1.x);
+        return laid;
+    }
+
+    if (fsp.edit_op == EDIT_LINE)
+    {
+        vec2  pixel = floor(uv * vec2(shown_size()));
+        float a     = line_coverage(fsp.edit_p0.xy, fsp.edit_p0.zw, fsp.edit_p1.z, pixel);
+        vec4  laid  = value;
+        for (int k = 0; k < 4; ++k)
+            if (fsp.edit_slots[k] >= 0)
+                laid[k] = brush_sample(BRUSH_PAINT, value[k], fsp.edit_slots[k], a, fsp.edit_m0[0], fsp.edit_p1.x);
         return laid;
     }
 

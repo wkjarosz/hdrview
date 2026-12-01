@@ -302,20 +302,3 @@ void draw_line(int x1, int y1, int x2, int y2, const PlotPixelFunc &plot)
         plot(x1, y1);
     }
 }
-
-float line_coverage(float2 a, float2 b, float width, float2 p)
-{
-    const float2 d      = b - a;
-    const float  len    = length(d);
-    const float  half   = 0.5f * width;
-    const float2 a_to_p = p - a;
-    // a line with nowhere to go is a dot
-    if (len == 0.f)
-        return std::clamp(half - length(a_to_p) + 0.5f, 0.f, 1.f);
-
-    const float2 u      = d / len;
-    const float  along  = dot(a_to_p, u);
-    const float  across = std::abs(a_to_p.x * u.y - a_to_p.y * u.x);
-    // half a pixel past each end, so the pixels the ends sit on are covered whole
-    return std::clamp(std::min(along, len - along) + 1.f, 0.f, 1.f) * std::clamp(half - across + 0.5f, 0.f, 1.f);
-}

@@ -239,7 +239,7 @@ protected:
         return b;
     }
 
-    /// The brush's shape and opacity at \p pixel, for stamp_preview().
+    /// The brush's shape at \p pixel, as opaque as one pass of it, for stamp_preview().
     BrushEdit base_stamp(const ToolContext &ctx, int2 pixel) const
     {
         BrushEdit b;
@@ -248,7 +248,7 @@ protected:
         b.hardness   = m_brush.hardness();
         b.roundness  = m_brush.roundness();
         b.angle      = m_brush.radians();
-        b.opacity    = m_opacity;
+        b.opacity    = m_opacity * m_brush.flow();
         b.alpha_slot = premultiplying_alpha_slot(*ctx.edit.image);
         return b;
     }
@@ -362,8 +362,16 @@ protected:
         return s;
     }
 
-    /// None: the stamp would have to read the image elsewhere, which a point-wise preview cannot.
-    std::optional<BrushEdit> stamp_preview(const ToolContext &, int2) const override { return std::nullopt; }
+    /// The pixels around the source, once there is one, and none while Alt is down to choose it.
+    std::optional<BrushEdit> stamp_preview(const ToolContext &ctx, int2 pixel) const override
+    {
+        if (ImGui::GetIO().KeyAlt || !is_valid(m_src_pixel) || m_src_image.lock() != ctx.edit.image)
+            return std::nullopt;
+        BrushEdit b    = base_stamp(ctx, pixel);
+        b.mode         = shader::BRUSH_CLONE;
+        b.clone_offset = m_src_pixel - pixel;
+        return b;
+    }
 
 private:
     int2                       m_src_pixel{k_invalid}; ///< Where Alt+click put the source

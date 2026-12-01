@@ -16,12 +16,6 @@ using PlotPixelFunc = std::function<void(int x, int y)>;
 /// Draw a line between pixels (x1,y1) and (x2,y2), calling plot on each pixel along the way
 void draw_line(int x1, int y1, int x2, int y2, const PlotPixelFunc &plot);
 
-/// How much of the pixel centered at \p p a line of \p width pixels from \p a to \p b covers, between 0 and 1.
-/**
-    The line is a rectangle whose ends are square to its direction, with edges a pixel wide for antialiasing.
-*/
-float line_coverage(float2 a, float2 b, float width, float2 p);
-
 /// The curves Yuksel's C^2 interpolating splines blend between: circles, ellipses, or whichever fits.
 enum class YukselType
 {

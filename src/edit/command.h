@@ -96,6 +96,16 @@ struct BrushEdit
     float4 color{0.f};                                                ///< What BRUSH_PAINT lays down, straight
     float  opacity    = 1.f;
     int    alpha_slot = -1; ///< Which of the group's channels is an alpha premultiplying the others, or -1
+    int2   clone_offset{0}; ///< Where BRUSH_CLONE reads, relative to the pixel it covers
+};
+
+/// A line laid over the shown group, as the image shader previews it; see line_coverage().
+struct LineEdit
+{
+    float2 start{0.f}, end{0.f}; ///< In image coordinates
+    float  width = 1.f;          ///< In pixels
+    float4 color{0.f};           ///< Straight
+    int    alpha_slot = -1;      ///< Which of the group's channels is an alpha premultiplying the others, or -1
 };
 
 /// An irradiance map, as the image shader previews it: see irradiance_envmap() in edit/envmap.h.

@@ -227,10 +227,164 @@ private:
     std::optional<Measurement> m_readout; ///< The last measurement taken, which the options bar shows
 };
 
-class LineTool final : public Ruler
+/// A tool that lays something between the ends of a drag, shown through the image shader before it is laid.
+/**
+    Once dragged out it waits: its ends can be dragged and its settings changed, the preview following, until Apply
+    or Enter lays it down as one edit. Cancel, Escape and whatever finishes the tool put it away. With auto-apply
+    the drag's release lays it at once.
+*/
+class LaidTool : public Ruler
 {
 public:
-    LineTool() : Ruler({"Line tool", ICON_MY_LINE, ImGuiKey_U, "Draw lines."}) {}
+    using Ruler::Ruler;
+
+    void update(ToolContext &ctx) override
+    {
+        const bool was_waiting = waiting();
+        const int2 from = m_start_pixel, to = m_end_pixel;
+        const bool begins = !m_dragging && ctx.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+        if (was_waiting && !ImGui::GetIO().WantTextInput)
+        {
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape))
+                return finish();
+            if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter))
+                return apply(ctx);
+        }
+
+        Ruler::update(ctx);
+
+        // A drag begun on an end of what is waiting moves that end. The ruler drags its own end, so moving the
+        // start turns the two around until the drag is over.
+        m_began = false;
+        if (begins)
+        {
+            m_moves_start = false;
+            m_began       = true;
+            const float2 mouse{ImGui::GetIO().MousePos};
+            for (bool start : {false, true})
+                if (was_waiting &&
+                    length(ctx.app_pos_at_pixel(float2(start ? from : to) + 0.5f) - mouse) < k_grab_radius)
+                {
+                    m_moves_start = start;
+                    m_began       = false;
+                    m_start_pixel = start ? to : from;
+                    m_end_pixel   = start ? from : to;
+                    break;
+                }
+        }
+        if (m_released && m_moves_start)
+        {
+            std::swap(m_start_pixel, m_end_pixel);
+            m_moves_start = false;
+        }
+        if (m_released && m_auto_apply)
+            return apply(ctx);
+
+        // the viewport shows it through the code that lays it down, while it is dragged and while it waits
+        if (const auto edit = editable(ctx); edit && ctx.preview)
+            ctx.preview(preview(*edit, ctx));
+        else if (!edit && !m_dragging)
+            finish();
+    }
+
+    /// What was not applied is put away.
+    void finish() override
+    {
+        m_dragging    = false;
+        m_moves_start = false;
+        m_start_pixel = m_end_pixel = int2{k_invalid};
+    }
+
+    /// A handle at each end, in the color laid there.
+    void draw(const ToolContext &ctx) const override
+    {
+        if (!is_valid(m_end_pixel))
+            return;
+
+        auto        draw_list = ImGui::GetBackgroundDrawList();
+        const float r         = 0.4f * HelloImGui::EmSize();
+        for (bool end : {false, true})
+        {
+            const float2 at = ctx.app_pos_at_pixel(float2(end ? to_pixel() : from_pixel()) + 0.5f);
+            draw_list->AddCircleFilled(at, r, ctx.shown_color(end_color(ctx, end)));
+            draw_list->AddCircle(at, r, IM_COL32_BLACK, 0, 2.f);
+            draw_list->AddCircle(at, r, IM_COL32_WHITE, 0, 1.f);
+        }
+    }
+
+    void save(json &j) const override { j["auto apply"] = m_auto_apply; }
+    void load(const json &j) override { m_auto_apply = j.value("auto apply", m_auto_apply); }
+
+protected:
+    /// The preview of what would be laid in \p edit.
+    virtual EditPreview preview(const EditContext &edit, const ToolContext &ctx) const = 0;
+    /// Lay it down in \p edit, as one entry in the history.
+    virtual void lay(const EditContext &edit, const ToolContext &ctx) = 0;
+    /// Every pixel it may reach.
+    virtual Box2i reach(const ToolContext &ctx) const = 0;
+    /// The color laid at the start, or at the end.
+    virtual float4 end_color(const ToolContext &ctx, bool end) const = 0;
+
+    /// The ends as what is laid has them, whichever the drag under way moves.
+    int2 from_pixel() const { return m_moves_start ? m_end_pixel : m_start_pixel; }
+    int2 to_pixel() const { return m_moves_start ? m_start_pixel : m_end_pixel; }
+
+    /// The Auto-apply checkbox, and the Apply and Cancel buttons it makes redundant, at the end of the options bar.
+    void draw_apply_options(ToolContext &ctx)
+    {
+        ImGui::Checkbox("Auto-apply", &m_auto_apply);
+        ImGui::Tooltip("Lay it down as the mouse is released. Otherwise it waits, its ends draggable and its settings "
+                       "and colors adjustable, until it is applied.");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(m_auto_apply || !waiting());
+        const bool apply_it = ImGui::Button("Apply");
+        ImGui::Tooltip("Lay it down (Enter).");
+        ImGui::SameLine();
+        const bool cancel = ImGui::Button("Cancel");
+        ImGui::Tooltip("Put it away without laying it down (Escape).");
+        ImGui::EndDisabled();
+        if (apply_it)
+            apply(ctx);
+        else if (cancel)
+            finish();
+    }
+
+    bool m_began = false; ///< Whether this frame's update() began a drag that is not of an end
+
+private:
+    /// How near an end, in screen pixels, a drag has to begin to move it.
+    static constexpr float k_grab_radius = 8.f;
+
+    /// Whether something has been dragged out and is waiting to be applied.
+    bool waiting() const
+    {
+        return !m_dragging && is_valid(m_start_pixel) && is_valid(m_end_pixel) && m_start_pixel != m_end_pixel;
+    }
+
+    /// The context it would be laid in, or nothing if there is nothing to lay.
+    std::optional<EditContext> editable(const ToolContext &ctx) const
+    {
+        if (!is_valid(m_start_pixel) || !is_valid(m_end_pixel) || m_start_pixel == m_end_pixel ||
+            !can_edit(ctx.edit.image))
+            return std::nullopt;
+        return edit_within(ctx, reach(ctx));
+    }
+
+    void apply(const ToolContext &ctx)
+    {
+        if (const auto edit = editable(ctx); edit && waiting())
+            lay(*edit, ctx);
+        finish();
+    }
+
+    bool m_auto_apply  = false;
+    bool m_moves_start = false; ///< Whether the drag under way moves the start, the ruler's ends turned around
+};
+
+class LineTool final : public LaidTool
+{
+public:
+    LineTool() : LaidTool({"Line tool", ICON_MY_LINE, ImGuiKey_U, "Draw lines."}) {}
 
     bool draw_options(ToolContext &ctx) override
     {
@@ -238,6 +392,8 @@ public:
         ImGui::SetNextItemWidth(HelloImGui::EmSize(7));
         ImGui::SliderFloat("##LineWidth", &m_width, 1.f, 50.f, "Width: %.1f px", ImGuiSliderFlags_AlwaysClamp);
         ImGui::Tooltip("Decrease ([) or increase (]) the line width.");
+        ImGui::SameLine();
+        draw_apply_options(ctx);
         return true;
     }
 
@@ -251,73 +407,75 @@ public:
                 m_width = std::clamp(m_width + std::max(1.f, std::ceil(m_width * 1.1f - m_width)), 1.f, 50.f);
         }
 
-        if (!m_dragging)
+        LaidTool::update(ctx);
+        if (m_began)
             m_background = ImGui::GetIO().KeyAlt;
-
-        Ruler::update(ctx);
-        if (!m_released || !can_edit(ctx.edit.image))
-            return;
-
-        // the line is drawn, or not, and the ruler is put away either way
-        const int2 start = m_start_pixel, end = m_end_pixel;
-        m_end_pixel.x = k_invalid;
-
-        const Image &img = *ctx.edit.image;
-
-        // every pixel the line may reach
-        Box2i reach;
-        reach.enclose(start);
-        reach.enclose(end);
-        const int margin = int(std::ceil(0.5f * m_width)) + 2;
-        reach.min -= margin;
-        reach.max += margin + 1;
-        const auto edit = edit_within(ctx, reach);
-        if (!edit)
-            return;
-
-        const float2 a{start}, b{end};
-        const float  width      = m_width;
-        const float4 color      = ctx.colors->exposed(m_background);
-        const int    alpha_slot = premultiplying_alpha_slot(img);
-        const int    g          = img.active_group_index(Target_Primary);
-        const int    n          = img.is_valid_group(g) ? img.groups[size_t(g)].num_channels : 0;
-        modify_group(*edit, m_info.name, [&](const float4 &c, int2 p)
-                     { return paint_over(c, color, line_coverage(a, b, width, float2(p)), n, alpha_slot); });
     }
 
-    void draw(const ToolContext &ctx) const override
+    void save(json &j) const override
     {
-        if (!m_dragging || !is_valid(m_end_pixel))
-            return;
-
-        // draw a rectangle for the line
-        const float2 start_pos = ctx.app_pos_at_pixel(float2(m_start_pixel) + 0.5f);
-        const float2 end_pos   = ctx.app_pos_at_pixel(float2(m_end_pixel) + 0.5f);
-        if (start_pos != end_pos)
-        {
-            // half a pixel past each end, as line_coverage() lays it down
-            const float2 u = normalize(end_pos - start_pos);
-            const float2 v = float2{u.y, -u.x} * (0.5f * m_width * ctx.zoom), h = u * (0.5f * ctx.zoom);
-            ImGui::GetBackgroundDrawList()->AddQuadFilled(start_pos - h - v, start_pos - h + v, end_pos + h + v,
-                                                          end_pos + h - v,
-                                                          ctx.shown_color(ctx.colors->exposed(m_background)));
-        }
-        Ruler::draw(ctx);
+        LaidTool::save(j);
+        j["width"] = m_width;
+    }
+    void load(const json &j) override
+    {
+        LaidTool::load(j);
+        m_width = std::clamp(j.value("width", m_width), 1.f, 50.f);
     }
 
-    void save(json &j) const override { j["width"] = m_width; }
-    void load(const json &j) override { m_width = std::clamp(j.value("width", m_width), 1.f, 50.f); }
+protected:
+    LineEdit line(const ToolContext &ctx) const
+    {
+        LineEdit l;
+        l.start      = float2(from_pixel());
+        l.end        = float2(to_pixel());
+        l.width      = m_width;
+        l.color      = ctx.colors->exposed(m_background);
+        l.alpha_slot = premultiplying_alpha_slot(*ctx.edit.image);
+        return l;
+    }
+
+    EditPreview preview(const EditContext &edit, const ToolContext &ctx) const override
+    {
+        return make_line_preview(edit, line(ctx));
+    }
+
+    void lay(const EditContext &edit, const ToolContext &ctx) override
+    {
+        const LineEdit l   = line(ctx);
+        const Image   &img = *ctx.edit.image;
+        const int      g   = img.active_group_index(Target_Primary);
+        const int      n   = img.is_valid_group(g) ? img.groups[size_t(g)].num_channels : 0;
+        modify_group(edit, m_info.name,
+                     [&](const float4 &c, int2 p)
+                     {
+                         return paint_over(c, l.color, shader::line_coverage(l.start, l.end, l.width, float2(p)), n,
+                                           l.alpha_slot);
+                     });
+    }
+
+    Box2i reach(const ToolContext &) const override
+    {
+        Box2i box;
+        box.enclose(m_start_pixel);
+        box.enclose(m_end_pixel);
+        const int margin = int(std::ceil(0.5f * m_width)) + 2;
+        box.min -= margin;
+        box.max += margin + 1;
+        return box;
+    }
+
+    float4 end_color(const ToolContext &ctx, bool) const override { return ctx.colors->exposed(m_background); }
 
 private:
     float m_width      = 2.f;
     bool  m_background = false; ///< Whether Alt was down as the drag began, for the background color
 };
 
-/// Lay a gradient between the ends of a drag, which then waits, its ends and settings adjustable, to be applied.
-class GradientTool final : public Ruler
+class GradientTool final : public LaidTool
 {
 public:
-    GradientTool() : Ruler({"Gradient tool", ICON_MY_GRADIENT, ImGuiMod_Alt | ImGuiKey_G, "Draw gradients."}) {}
+    GradientTool() : LaidTool({"Gradient tool", ICON_MY_GRADIENT, ImGuiMod_Alt | ImGuiKey_G, "Draw gradients."}) {}
 
     bool draw_options(ToolContext &ctx) override
     {
@@ -337,96 +495,27 @@ public:
             m_opacity = percent / 100.f;
         ImGui::SameLine();
         ImGui::Checkbox("Clamp to endpoints", &m_clamp);
-
         ImGui::SameLine();
-        ImGui::BeginDisabled(!waiting());
-        const bool apply_it = ImGui::Button("Apply");
-        ImGui::Tooltip("Lay the gradient down (Enter). Until then its ends can be dragged, and its settings and the "
-                       "two colors changed.");
-        ImGui::SameLine();
-        const bool cancel = ImGui::Button("Cancel");
-        ImGui::Tooltip("Put the gradient away without laying it down (Escape).");
-        ImGui::EndDisabled();
-        if (apply_it)
-            apply(ctx);
-        else if (cancel)
-            finish();
+        draw_apply_options(ctx);
         return true;
     }
 
-    void update(ToolContext &ctx) override
-    {
-        const bool was_waiting = waiting();
-        const int2 from = m_start_pixel, to = m_end_pixel;
-        const bool begins = !m_dragging && ctx.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
-        if (was_waiting && !ImGui::GetIO().WantTextInput)
-        {
-            if (ImGui::IsKeyPressed(ImGuiKey_Escape))
-                return finish();
-            if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter))
-                return apply(ctx);
-        }
-
-        Ruler::update(ctx);
-
-        // A drag begun on an end of the gradient waiting moves that end. The ruler drags its own end, so moving the
-        // gradient's start turns the two around until the drag is over.
-        if (begins)
-        {
-            m_moves_start = false;
-            const float2 mouse{ImGui::GetIO().MousePos};
-            for (bool start : {false, true})
-                if (was_waiting &&
-                    length(ctx.app_pos_at_pixel(float2(start ? from : to) + 0.5f) - mouse) < k_grab_radius)
-                {
-                    m_moves_start = start;
-                    m_start_pixel = start ? to : from;
-                    m_end_pixel   = start ? from : to;
-                    break;
-                }
-        }
-        if (m_released && m_moves_start)
-        {
-            std::swap(m_start_pixel, m_end_pixel);
-            m_moves_start = false;
-        }
-
-        // the viewport shows the gradient through the code that lays it down, while it is dragged and while it waits
-        if (const auto edit = editable(ctx); edit && ctx.preview)
-            ctx.preview(make_gradient_preview(*edit, gradient(ctx)));
-        else if (!edit && !m_dragging)
-            finish();
-    }
-
-    /// A gradient that was not applied is put away.
-    void finish() override
-    {
-        m_dragging    = false;
-        m_moves_start = false;
-        m_start_pixel = m_end_pixel = int2{k_invalid};
-    }
-
+    /// The line the gradient runs along, under the handles.
     void draw(const ToolContext &ctx) const override
     {
         if (!is_valid(m_end_pixel))
             return;
-
-        // the line the gradient runs along, with the colors it runs between at its ends
-        auto        draw_list = ImGui::GetBackgroundDrawList();
-        const float r         = 0.4f * HelloImGui::EmSize();
-        Ruler::draw(ctx);
-        for (int end = 0; end < 2; ++end)
-        {
-            const int2   pixel = (end != 0) == m_moves_start ? m_start_pixel : m_end_pixel;
-            const float2 at    = ctx.app_pos_at_pixel(float2(pixel) + 0.5f);
-            draw_list->AddCircleFilled(at, r, ctx.shown_color(ctx.colors->exposed(end != 0)));
-            draw_list->AddCircle(at, r, IM_COL32_BLACK, 0, 2.f);
-            draw_list->AddCircle(at, r, IM_COL32_WHITE, 0, 1.f);
-        }
+        auto         draw_list = ImGui::GetBackgroundDrawList();
+        const float2 a         = ctx.app_pos_at_pixel(float2(m_start_pixel) + 0.5f),
+                     b         = ctx.app_pos_at_pixel(float2(m_end_pixel) + 0.5f);
+        draw_list->AddLine(a, b, IM_COL32_BLACK, 2.f);
+        draw_list->AddLine(a, b, IM_COL32_WHITE, 1.f);
+        LaidTool::draw(ctx);
     }
 
     void save(json &j) const override
     {
+        LaidTool::save(j);
         j["falloff"]            = m_falloff;
         j["type"]               = m_type;
         j["opacity"]            = m_opacity;
@@ -435,40 +524,22 @@ public:
 
     void load(const json &j) override
     {
+        LaidTool::load(j);
         m_falloff = std::clamp(j.value("falloff", 0), 0, 1);
         m_type    = std::clamp(j.value("type", 0), 0, shader::GRADIENT_ANGLE);
         m_opacity = std::clamp(j.value("opacity", 1.f), 0.f, 1.f);
         m_clamp   = j.value("clamp to endpoints", true);
     }
 
-private:
-    /// How near an end, in screen pixels, a drag has to begin to move it.
-    static constexpr float k_grab_radius = 8.f;
-
-    /// Whether a gradient has been dragged out and is waiting to be applied.
-    bool waiting() const
-    {
-        return !m_dragging && is_valid(m_start_pixel) && is_valid(m_end_pixel) && m_start_pixel != m_end_pixel;
-    }
-
-    /// The context the gradient between the ruler's ends would be laid in, or nothing if there is none to lay.
-    std::optional<EditContext> editable(const ToolContext &ctx) const
-    {
-        if (!is_valid(m_start_pixel) || !is_valid(m_end_pixel) || m_start_pixel == m_end_pixel ||
-            !can_edit(ctx.edit.image))
-            return std::nullopt;
-        return edit_within(ctx, ctx.edit.image->data_window);
-    }
-
-    /// The gradient between the ruler's ends, with the current settings and colors.
+protected:
     GradientEdit gradient(const ToolContext &ctx) const
     {
         GradientEdit g;
         g.type       = m_type;
         g.clamped    = m_clamp;
         g.smooth     = m_falloff != 0;
-        g.start      = float2(m_moves_start ? m_end_pixel : m_start_pixel);
-        g.end        = float2(m_moves_start ? m_start_pixel : m_end_pixel);
+        g.start      = float2(from_pixel());
+        g.end        = float2(to_pixel());
         g.from       = ctx.colors->exposed(false);
         g.to         = ctx.colors->exposed(true);
         g.opacity    = m_opacity;
@@ -476,28 +547,31 @@ private:
         return g;
     }
 
-    /// Lay the waiting gradient down, as one edit, and put the ruler away.
-    void apply(const ToolContext &ctx)
+    EditPreview preview(const EditContext &edit, const ToolContext &ctx) const override
     {
-        if (const auto edit = editable(ctx); edit && waiting())
-        {
-            const GradientEdit g = gradient(ctx);
-            modify_group(*edit, m_info.name,
-                         [&g](const float4 &c, int2 p)
-                         {
-                             const float t =
-                                 shader::gradient_factor(g.type, g.clamped, g.smooth, g.start, g.end, float2(p));
-                             float4 out = c;
-                             for (int k = 0; k < 4; ++k)
-                                 out[k] =
-                                     shader::gradient_sample(c[k], k, t, g.from, g.to, g.opacity, float(g.alpha_slot));
-                             return out;
-                         });
-        }
-        finish();
+        return make_gradient_preview(edit, gradient(ctx));
     }
 
-    bool  m_moves_start = false; ///< Whether the drag under way moves the gradient's start, the ruler's ends turned
+    void lay(const EditContext &edit, const ToolContext &ctx) override
+    {
+        const GradientEdit g = gradient(ctx);
+        modify_group(edit, m_info.name,
+                     [&g](const float4 &c, int2 p)
+                     {
+                         const float t =
+                             shader::gradient_factor(g.type, g.clamped, g.smooth, g.start, g.end, float2(p));
+                         float4 out = c;
+                         for (int k = 0; k < 4; ++k)
+                             out[k] = shader::gradient_sample(c[k], k, t, g.from, g.to, g.opacity, float(g.alpha_slot));
+                         return out;
+                     });
+    }
+
+    Box2i reach(const ToolContext &ctx) const override { return ctx.edit.image->data_window; }
+
+    float4 end_color(const ToolContext &ctx, bool end) const override { return ctx.colors->exposed(end); }
+
+private:
     int   m_type    = shader::GRADIENT_LINEAR; ///< One of the GRADIENT_ constants in src/shared/edits.h
     int   m_falloff = 0;
     float m_opacity = 1.f;

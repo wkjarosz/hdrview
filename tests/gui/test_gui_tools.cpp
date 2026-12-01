@@ -266,7 +266,10 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         {
             IM_CHECK(load_fixture(ctx));
             auto img = app->current_image();
-            app->tool(c.mode).load(brush);
+            // the line lays itself as the mouse is released; the gradient waits to be applied
+            json settings          = brush;
+            settings["auto apply"] = c.mode == MouseMode_Line;
+            app->tool(c.mode).load(settings);
             app->paint_colors() = colors;
 
             const char *name = mouse_mode_action_name(c.mode);

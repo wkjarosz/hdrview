@@ -380,11 +380,13 @@ however closely the stamps are spaced. So a clone stamp reads the image as it wa
 (`rasterdraw.h`); `flush()`, once a frame, composites the tiles they reach across the worker threads, one tile to a
 task, and then uploads them from the main thread, the only one that may touch the graphics API. The image's
 statistics are paused meanwhile (`Image::stats_paused`) and computed once the stroke ends. The line and the
-gradient are single edits through `modify_group()`, the line by `line_coverage()`, a rectangle with ends square
-to it; the gradient is `EDIT_GRADIENT` in `src/shared/edits.h`, which
-the image shader previews through `ToolContext::preview` while it is dragged and while it then waits, its ends and
-settings adjustable, for Apply or Enter; anything that finishes the tool drops it. A brush shows one stamp under the
-mouse the same way (`EDIT_BRUSH`, by `brush_opacity()`, which also builds the `Brush` mask) until a stroke begins. `tests/test_paint.cpp` covers the brush,
+gradient are single edits through `modify_group()`, by `line_coverage()` (a rectangle with ends square to the line)
+and `gradient_sample()` in `src/shared/edits.h`. Both are a `LaidTool`: the image shader previews what a drag lays
+(`EDIT_LINE`, `EDIT_GRADIENT`) through `ToolContext::preview`, while it is dragged and while it then waits, its ends
+and settings adjustable, for Apply or Enter, unless Auto-apply lays it on release; anything that finishes the tool
+drops it. A brush shows one stamp under the mouse the same way (`EDIT_BRUSH`, by `brush_opacity()`, which also
+builds the `Brush` mask; the clone stamp's reads the pixels around its source) until a stroke begins.
+`tests/test_paint.cpp` covers the brush,
 the strokes and the gradient with no window; `tests/gui/test_gui_tools.cpp` drags each tool over an image.
 
 ### Image I/O: pluggable loader registry
