@@ -180,8 +180,9 @@ const Variant k_variants[] = {
      [](const Image &i, std::ostream &o, TransferFunction t) { save_tiff_image(i, o, "a.tif", t, TIFFCompression_PackBits, TIFFSampleType_UInt16); }},
     {"tiff float lzw", ".tif", "libtiff", Cap_Float | Cap_Alpha, 1e-5f, [](TransferFunction t) { return tiff_offers_tf(t, 2); }, icc_labels,
      [](const Image &i, std::ostream &o, TransferFunction t) { save_tiff_image(i, o, "a.tif", t, TIFFCompression_LZW, TIFFSampleType_Float32); }},
+    // at zlib's fastest level, as the clipboard writes it
     {"tiff half zip", ".tif", "libtiff", Cap_Float | Cap_Alpha, 1e-3f, [](TransferFunction t) { return tiff_offers_tf(t, 3); }, icc_labels,
-     [](const Image &i, std::ostream &o, TransferFunction t) { save_tiff_image(i, o, "a.tif", t, TIFFCompression_ZIP, TIFFSampleType_Float16); }},
+     [](const Image &i, std::ostream &o, TransferFunction t) { save_tiff_image(i, o, "a.tif", t, TIFFCompression_ZIP, TIFFSampleType_Float16, 1); }},
 #endif
     {"qoi", ".qoi", "qoi", Cap_Representative | Cap_Alpha, k_8bit, qoi_offers_tf, never,
      [](const Image &i, std::ostream &o, TransferFunction t)
@@ -567,6 +568,8 @@ TEST_CASE("every setting of every writer round-trips each transfer function its 
 
             // read by its own format's loader, which no loader load_image() asks first mistook it for one of theirs
             CHECK(back->metadata.value("loader", std::string{}).rfind(variant.loader, 0) == 0);
+            // and described, as the image info panel shows it
+            CHECK(back->metadata.contains("pixel format"));
 
             // Compared in code values, where the setting's step is a step whatever the level, and in the primaries the
             // samples were quantized in: the image's own when the file kept and recorded them, sRGB's when it

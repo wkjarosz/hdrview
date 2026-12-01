@@ -1,6 +1,6 @@
 #include "app.h"
 
-#include "clipboard.h"
+#include "clipboard/clipboard.h"
 #include "colorspace.h"
 #include "fonts.h"
 #include "image.h"

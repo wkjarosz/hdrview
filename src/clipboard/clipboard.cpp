@@ -4,8 +4,8 @@
 // be found in the LICENSE.txt file.
 //
 
-#include "clipboard.h"
-#include "clipboard_platform.h"
+#include "clipboard/clipboard.h"
+#include "clipboard/platform.h"
 
 #include <imgui.h>
 
@@ -97,9 +97,15 @@ bool is_own_clipboard_file(const ClipboardFile &file)
     return false;
 }
 
-bool clipboard_carries(const string &type) { return s_use_private || platform::carries(type); }
-
-bool clipboard_png_carries_hdr() { return s_use_private || platform::png_carries_hdr(); }
+ClipboardEncodings clipboard_encodings()
+{
+    // the private clipboard stands in for one carrying every file that keeps the values, which a bitmap does not
+    if (!s_use_private)
+        return platform::encodings();
+    ClipboardEncodings every;
+    every.exr = every.tiff = every.png_pq = true;
+    return every;
+}
 
 bool clipboard_holds_image()
 {
@@ -109,7 +115,7 @@ bool clipboard_holds_image()
     return !platform::can_ask() || s_holds_image;
 }
 
-void watch_clipboard()
+bool watch_clipboard()
 {
     static bool s_started = false;
     if (!std::exchange(s_started, true))
@@ -120,12 +126,13 @@ void watch_clipboard()
     if (ImGui::GetIO().AppFocusLost)
         s_away = true;
     if (!s_away || s_use_private || !platform::can_ask())
-        return;
+        return false;
 
-    // Dear ImGui's GLFW backend leaves its focus query out on Wayland and the web, which cannot be asked anyway
+    // Dear ImGui's GLFW backend has no focus query on Wayland or the web, where the focus events alone decide
     const auto &io = ImGui::GetPlatformIO();
     if (io.Platform_GetWindowFocus && !io.Platform_GetWindowFocus(ImGui::GetMainViewport()))
-        return;
+        return false;
     s_away        = false;
     s_holds_image = platform::holds_image();
+    return !s_holds_image;
 }

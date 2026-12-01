@@ -636,8 +636,8 @@ if(EMSCRIPTEN)
   target_include_directories(emscripten-browser-file INTERFACE "${emscripten-browser-file_SOURCE_DIR}")
   list(APPEND HDRVIEW_DEPENDENCIES "emscripten-browser-file")
 
-  # the browser's clipboard; see src/clipboard_platform.h
-  list(APPEND EXTRA_SOURCES src/clipboard_web.cpp)
+  # the browser's clipboard; see src/clipboard/platform.h
+  list(APPEND EXTRA_SOURCES src/clipboard/web.cpp)
 
 else()
 
@@ -671,13 +671,13 @@ else()
   endif()
 
   # The system clipboard on Windows, macOS and X11; Wayland's is HDRView's own wl_data_source, in
-  # clipboard_wayland.cpp, which needs only core protocol and the display GLFW opened. HDRView passes encoded
-  # files through clip's custom formats, and uses its image support only to read a Windows bitmap.
+  # src/clipboard/wayland.cpp, which needs only core protocol and the display GLFW opened. HDRView passes encoded
+  # files through clip's custom formats, and encodes even a Windows bitmap itself, so clip's image support stays out.
   CPMAddPackage(
     NAME clip
     GITHUB_REPOSITORY dacap/clip
     GIT_TAG 9cd472bbd8a97b115957fc5220f34e78fbac825e
-    OPTIONS "CLIP_EXAMPLES OFF" "CLIP_TESTS OFF" "CLIP_INSTALL OFF" "CLIP_ENABLE_IMAGE ON" "CLIP_X11_WITH_PNG OFF"
+    OPTIONS "CLIP_EXAMPLES OFF" "CLIP_TESTS OFF" "CLIP_INSTALL OFF" "CLIP_ENABLE_IMAGE OFF"
     SYSTEM YES
     EXCLUDE_FROM_ALL YES
   )
@@ -688,9 +688,15 @@ else()
     message(FATAL_ERROR "Could not download the clip library.")
   endif()
   list(APPEND HDRVIEW_DEPENDENCIES "clip")
-  list(APPEND EXTRA_SOURCES src/clipboard_native.cpp)
-  if(LINUX)
-    list(APPEND EXTRA_SOURCES src/clipboard_wayland.cpp)
+  list(APPEND EXTRA_SOURCES src/clipboard/native.cpp)
+  if(WIN32)
+    # the structured storage that reads Photoshop's OLE embedding off the clipboard; see psd_of_ole()
+    list(APPEND HDRVIEW_DEPENDENCIES ole32)
+  endif()
+  if(APPLE)
+    list(APPEND EXTRA_SOURCES src/clipboard/cocoa.mm)
+  elseif(LINUX)
+    list(APPEND EXTRA_SOURCES src/clipboard/wayland.cpp)
   endif()
 
 endif()
@@ -1840,7 +1846,7 @@ set(HDRVIEW_SOURCES
     src/app-zoom.cpp
     src/app.cpp
     src/chromaticity.cpp
-    src/clipboard.cpp
+    src/clipboard/clipboard.cpp
     src/colormap.cpp
     src/colorspace.cpp
     src/common.cpp

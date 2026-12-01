@@ -5,7 +5,7 @@
 //
 
 #include "app.h"
-#include "clipboard.h"
+#include "clipboard/clipboard.h"
 #include "edit/edit_ops.h"
 #include "edit/envmap.h"
 #include "edit/filters.h"
@@ -14,6 +14,7 @@
 #include "imageio/exr.h"
 #include "imageio/image_loader.h"
 #include "imageio/png.h"
+#include "imageio/stb.h"
 #include "imageio/streams.h"
 #include "imageio/tiff.h"
 #include "imgui_ext.h"
@@ -38,7 +39,7 @@ namespace
 /// The preview frame of an edit confirmed and handed to a worker, whose preview stays up until its result lands.
 constexpr int k_preview_held = std::numeric_limits<int>::max();
 
-void copy_to_system_clipboard(const Image &clip);
+std::optional<std::vector<ClipboardFile>> copy_to_system_clipboard(const Image &img, bool sdr);
 } // namespace
 
 ImagePtr HDRViewApp::target_image() { return m_target_image_override ? m_target_image_override : current_image(); }
@@ -151,76 +152,87 @@ void HDRViewApp::apply_edit_command(EditCommand &cmd)
 
     // what Copy or Cut put in the app's clipboard goes on the system's too
     if (m_clipboard && m_clipboard != clipboard_was)
-        copy_to_system_clipboard(*m_clipboard);
+        copy_to_system_clipboard(*m_clipboard, false);
 }
 
 namespace
 {
 
-/// zlib's fastest level, since nothing keeps a clipboard's file: six times faster than its default, for a file an
-/// eighth larger.
-constexpr int k_clipboard_png_level = 1;
-
-/// The image's own values, in each encoding the clipboard carries, among which other applications choose.
+/// zlib's fastest level, for the PNG and the TIFF, since nothing keeps a clipboard's file.
 /**
-    The EXR and the TIFF hold the samples as they are, in the image's own primaries: Photoshop takes the TIFF, as
-    does HDRView's own paste, and a clipboard with room for one file carries the EXR. Preview takes the PQ PNG,
-    which shows as HDR, and applications that show only SDR read its PQ correctly too. Where the clipboard would not
-    keep the PQ PNG's values, the PNG is 8-bit sRGB instead, clipped at SDR white.
+    Several times faster than its default, for a file at most an eighth larger.
 */
-std::vector<ClipboardFile> encode_data(const Image &img)
-{
-    std::vector<ClipboardFile> files;
-    if (clipboard_carries("image/x-exr"))
-    {
-        std::ostringstream exr;
-        save_exr_image(img, exr, "clipboard.exr");
-        files.push_back({"image/x-exr", exr.str()});
-    }
-    if (clipboard_carries("image/tiff"))
-    {
-        std::ostringstream tiff;
-        save_tiff_image(img, tiff, "clipboard.tiff", TransferFunction::Linear, TIFFCompression_None,
-                        TIFFSampleType_Float16);
-        files.push_back({"image/tiff", tiff.str()});
-    }
+constexpr int k_clipboard_zlib_level = 1;
 
-    if (clipboard_carries("image/png"))
+/// \p img in each encoding a copy carries, or with \p sdr only its 8-bit ones, which Copy as SDR writes.
+/**
+    The EXR and the TIFF hold the samples as they are, in the image's own primaries, and the PNG holds them as PQ, in
+    BT.2020's, where ClipboardEncodings says so. The 8-bit encodings, the sRGB PNG and the bitmap, are dithered and
+    clipped at SDR white.
+*/
+std::vector<ClipboardFile> encode_for_clipboard(const Image &img, bool sdr)
+{
+    const auto                 carried = clipboard_encodings();
+    std::vector<ClipboardFile> files;
+    const auto                 add = [&files](const char *type, const std::function<void(std::ostream &)> &write)
     {
-        std::ostringstream png;
-        if (clipboard_png_carries_hdr())
-        {
-            // in BT.2020's primaries, which PQ files conventionally use
-            const auto bt2020 =
-                visible_group_in(img, gamut_chromaticities(ColorGamut_BT2020_2100), img.adaptation_method);
-            save_png_image(*bt2020, png, "clipboard.png", false, false, true, TransferFunction::BT2100_PQ,
-                           k_clipboard_png_level);
-        }
-        else
-            save_png_image(img, png, "clipboard.png", true, false, false, TransferFunction::sRGB,
-                           k_clipboard_png_level);
-        files.push_back({"image/png", png.str()});
-    }
+        std::ostringstream os;
+        write(os);
+        files.push_back({type, os.str()});
+    };
+
+    if (carried.exr && !sdr)
+        add("image/x-exr", [&](std::ostream &os) { save_exr_image(img, os, "clipboard.exr"); });
+    // after the floating-point predictor, which every float TIFF gets: about the EXR's size
+    if (carried.tiff && !sdr)
+        add("image/tiff",
+            [&](std::ostream &os)
+            {
+                save_tiff_image(img, os, "clipboard.tiff", TransferFunction::Linear, TIFFCompression_ZIP,
+                                TIFFSampleType_Float16, k_clipboard_zlib_level);
+            });
+    if (carried.png_pq && !sdr)
+        add("image/png",
+            [&](std::ostream &os)
+            {
+                const auto bt2020 =
+                    visible_group_in(img, gamut_chromaticities(ColorGamut_BT2020_2100), img.adaptation_method);
+                save_png_image(*bt2020, os, "clipboard.png", false, false, true, TransferFunction::BT2100_PQ,
+                               k_clipboard_zlib_level);
+            });
+    else
+        add("image/png",
+            [&](std::ostream &os)
+            {
+                save_png_image(img, os, "clipboard.png", true, false, false, TransferFunction::sRGB,
+                               k_clipboard_zlib_level);
+            });
+    if (carried.bitmap)
+        add("image/bmp", [&](std::ostream &os) { save_stb_bmp(img, os, "clipboard.bmp"); });
     return files;
 }
 
-/// Put what Copy or Cut just took into the app's clipboard on the system clipboard too.
+/// Put \p img on the system clipboard, encoded as encode_for_clipboard() does, returning the files, or nothing.
 /**
-    HDRView's own paste recognizes these files when it reads them back, and takes the app's clipboard instead, at full
-    precision.
+    HDRView's own paste recognizes these files when it reads them back, and takes the app's clipboard instead, which
+    holds the image at full precision.
 */
-void copy_to_system_clipboard(const Image &clip)
+std::optional<std::vector<ClipboardFile>> copy_to_system_clipboard(const Image &img, bool sdr)
 {
     try
     {
         Timer timer;
-        if (set_clipboard_files(encode_data(clip)))
-            spdlog::info("Copied {}x{} pixels to the system clipboard in {:.0f} ms.", clip.size().x, clip.size().y,
-                         timer.elapsed());
+        auto  files = encode_for_clipboard(img, sdr);
+        if (!set_clipboard_files(files))
+            return std::nullopt;
+        spdlog::info("Copied {}x{} pixels to the system clipboard in {:.0f} ms.", img.size().x, img.size().y,
+                     timer.elapsed());
+        return files;
     }
     catch (const std::exception &e)
     {
         spdlog::error("Could not copy to the system clipboard: {}", e.what());
+        return std::nullopt;
     }
 }
 
@@ -255,23 +267,28 @@ string next_pasted_image_name()
     return fmt::format("Pasted image ({})", ++count);
 }
 
-/// Take another application's image that \p read found into the app's clipboard; HDRView's own is already there.
-void take_clipboard_file(HDRViewApp &app, const ClipboardRead &read)
+/// Take another application's image that \p read found into the app's clipboard, returning whether it then holds one.
+/**
+    HDRView's own copy is already there. A read that finds anything else means another application has copied since,
+    which leaves that copy stale, so a paste never falls back to it.
+*/
+bool take_clipboard_file(HDRViewApp &app, const ClipboardRead &read)
 {
-    const auto &file = read.file;
-    if (!file || is_own_clipboard_file(*file))
-    {
-        // HDRView has already logged why a failed read failed
-        if (!app.clipboard() && !read.failed)
-            spdlog::warn("The clipboard holds no image.");
-        return;
-    }
+    // HDRView has already logged why a failed read failed
+    if (read.failed || (read.file && is_own_clipboard_file(*read.file)))
+        return app.clipboard() != nullptr;
 
+    app.set_clipboard(nullptr);
+    if (!read.file)
+    {
+        spdlog::warn("The clipboard holds no image.");
+        return false;
+    }
     try
     {
         // decoded here and now, since the paste that asked for it runs next
-        SpanIStream in{file->bytes};
-        auto        images = load_image(in, clipboard_file_name("clipboard", *file), load_image_options());
+        SpanIStream in{read.file->bytes};
+        auto        images = load_image(in, clipboard_file_name("clipboard", *read.file), load_image_options());
         if (!images.empty())
             app.set_clipboard(images.front());
     }
@@ -279,6 +296,7 @@ void take_clipboard_file(HDRViewApp &app, const ClipboardRead &read)
     {
         spdlog::error("Could not read the image on the system clipboard: {}", e.what());
     }
+    return app.clipboard() != nullptr;
 }
 
 /// Open another application's image that \p read found, or else a copy of HDRView's own, beside the current image.
@@ -287,6 +305,12 @@ void open_clipboard_file(HDRViewApp &app, const ClipboardRead &read)
     const auto &file = read.file;
     if (file && !is_own_clipboard_file(*file))
         app.load_image(clipboard_file_name(next_pasted_image_name(), *file), file->bytes, true);
+    else if (!file && !read.failed)
+    {
+        // another application has copied something else since, which leaves HDRView's own copy stale
+        app.set_clipboard(nullptr);
+        spdlog::warn("The clipboard holds no image.");
+    }
     else if (auto clip = app.clipboard())
     {
         // a copy, since edits to the new image must not reach the clipboard; named without an extension, since no
@@ -311,27 +335,21 @@ void HDRViewApp::copy_rendition_to_clipboard()
     auto                 img = image_to_save(SaveMode_Rendition, m_edit_subject.selection_only, 0.f, &srgb);
     if (!img)
         return;
+    const auto files = copy_to_system_clipboard(*img, true);
+    if (!files)
+        return;
 
+    // the PNG read back, so a paste in HDRView gives what other applications get
     try
     {
-        Timer              timer;
-        std::ostringstream png;
-        save_png_image(*img, png, "clipboard.png", true, false, false, TransferFunction::sRGB, k_clipboard_png_level);
-        const std::vector<ClipboardFile> files{{"image/png", png.str()}};
-        if (!set_clipboard_files(files))
-            return;
-        spdlog::info("Copied {}x{} pixels to the system clipboard in {:.0f} ms.", img->size().x, img->size().y,
-                     timer.elapsed());
-
-        // so a paste in HDRView gives what other applications get
-        SpanIStream in{files.front().bytes};
+        SpanIStream in{files->front().bytes};
         auto        images = ::load_image(in, "clipboard.png");
         if (!images.empty())
             m_clipboard = images.front();
     }
     catch (const std::exception &e)
     {
-        spdlog::error("Could not copy to the system clipboard: {}", e.what());
+        spdlog::error("Could not read back the image copied to the system clipboard: {}", e.what());
     }
 }
 
@@ -359,8 +377,8 @@ void HDRViewApp::invoke_edit_command(EditCommand &cmd)
                             // with nothing to paste into, a paste opens what it would have pasted
                             if (!target_image())
                                 return open_clipboard_file(*this, read);
-                            take_clipboard_file(*this, read);
-                            run();
+                            if (take_clipboard_file(*this, read))
+                                run();
                         });
 }
 
@@ -430,7 +448,7 @@ void HDRViewApp::draw_edit_command_dialog(EditCommand &cmd, bool &open)
         // applies it; ctx.previewing tells the command, before it draws, whether this one does.
         static bool preview     = true;
         const bool  previewable = make_edit_preview(cmd, ctx).has_value();
-        ctx.previewing         = preview && previewable;
+        ctx.previewing          = preview && previewable;
 
         cmd.draw(ctx);
 
@@ -663,7 +681,7 @@ struct HDRViewApp::RunningFilter
     /// Filters one of `channels`, given its index among them and a share of the progress bar.
     std::function<Array2Df(const Array2Df &, int, AtomicProgress)> filter;
 
-    int2                  new_size{0};               ///< The size of the results; zero keeps the image's shape.
+    int2                  new_size{0};                   ///< The size of the results; zero keeps the image's shape.
     EditExtent            extent = EditExtent_Structure; ///< How a reshaping lands, whether the view refits to it
     std::vector<Array2Df> results;
     AtomicProgress        progress{true};

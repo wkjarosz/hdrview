@@ -1,4 +1,15 @@
 #include "psd.h"
+
+#include "colorspace.h"
+#include "endian-utils.h"
+#include "icc.h"
+#include "image.h"
+#include "imageio/alpha.h"
+#include "imageio/exif.h"
+#include "imageio/streams.h"
+#include "timer.h"
+
+#include <algorithm>
 #include <cstring>
 #include <spdlog/spdlog.h>
 
@@ -172,4 +183,257 @@ void PSDMetadata::read(std::istream &stream)
         if (data_size % 2 == 1)
             skip_bytes(stream, 1);
     }
+}
+// ---------------------------------------------------------------------------------------------------------------
+// The composite image of a 32-bit PSD. See psd.h for what this reads and what it leaves to stb_image.
+// ---------------------------------------------------------------------------------------------------------------
+
+namespace
+{
+
+/// \p n bytes of PackBits, which PSD calls run-length coding, decoded from \p src; throws if it runs off either end.
+void decode_packbits(const uint8_t *src, size_t n, uint8_t *dst, size_t count)
+{
+    size_t in = 0, out = 0;
+    while (out < count)
+    {
+        if (in >= n)
+            throw std::runtime_error("PSD: a run-length row ended early");
+        const int8_t len = int8_t(src[in++]);
+        if (len >= 0)
+        {
+            // len + 1 bytes follow, as they are
+            const size_t run = size_t(len) + 1;
+            if (in + run > n || out + run > count)
+                throw std::runtime_error("PSD: a run-length run runs past the row");
+            memcpy(dst + out, src + in, run);
+            in += run;
+            out += run;
+        }
+        else if (len != -128) // -128 is a no-op, as PackBits defines it
+        {
+            const size_t run = size_t(1 - len);
+            if (in >= n || out + run > count)
+                throw std::runtime_error("PSD: a run-length repeat runs past the row");
+            memset(dst + out, src[in++], run);
+            out += run;
+        }
+    }
+}
+
+} // namespace
+
+bool is_float_psd_image(std::istream &is) noexcept
+{
+    try
+    {
+        const auto start = is.tellg();
+        uint8_t    head[26];
+        is.read(reinterpret_cast<char *>(head), sizeof(head));
+        const bool ok = is.gcount() == std::streamsize(sizeof(head));
+        is.clear();
+        is.seekg(start);
+        // signature, version 1, and the depth stb_image will not take
+        return ok && memcmp(head, "8BPS", 4) == 0 && read_as<uint16_t>(head + 4, Endian::Big) == 1 &&
+               read_as<uint16_t>(head + 22, Endian::Big) == 32;
+    }
+    catch (...)
+    {
+        return false;
+    }
+}
+
+std::vector<ImagePtr> load_float_psd_image(std::istream &is, std::string_view filename, const ImageLoadOptions &opts)
+{
+    ScopedMDC mdc{"IO", "PSD"};
+    Timer     timer;
+
+    const StreamBytes  data{is};
+    const uint8_t     *p = data.data();
+    const size_t       n = data.size();
+    if (n < 26 || memcmp(p, "8BPS", 4) != 0)
+        throw std::invalid_argument("PSD: not a Photoshop file");
+
+    const uint16_t channels = read_as<uint16_t>(p + 12, Endian::Big);
+    const uint32_t height   = read_as<uint32_t>(p + 14, Endian::Big);
+    const uint32_t width    = read_as<uint32_t>(p + 18, Endian::Big);
+    const uint16_t depth    = read_as<uint16_t>(p + 22, Endian::Big);
+    const uint16_t mode     = read_as<uint16_t>(p + 24, Endian::Big);
+    if (depth != 32)
+        throw std::invalid_argument(fmt::format("PSD: {} bits a channel is left to stb_image", depth));
+    if (mode != PSDMetadata::RGB && mode != PSDMetadata::Grayscale)
+        throw std::invalid_argument(fmt::format("PSD: only grayscale and RGB are read, not {}",
+                                                PSDMetadata::color_mode_name(PSDMetadata::ColorMode(mode))));
+    check_image_dimensions(width, height, "PSD");
+    if (!channels)
+        throw std::invalid_argument("PSD: no channels");
+
+    // past the color mode data, the image resources and the layers, none of which the composite needs
+    size_t o = 26;
+    for (int section = 0; section < 3; ++section)
+    {
+        if (o + 4 > n)
+            throw std::invalid_argument("PSD: the header sections run past the end");
+        o += 4 + read_as<uint32_t>(p + o, Endian::Big);
+    }
+    if (o + 2 > n)
+        throw std::invalid_argument("PSD: no composite follows the layers");
+
+    const uint16_t compression = read_as<uint16_t>(p + o, Endian::Big);
+    o += 2;
+
+    // the composite stores whole channels one after another, not interleaved
+    const size_t pixels = size_t(width) * height;
+    const size_t plane  = pixels * 4;
+    const int    used   = std::min<int>(channels, mode == PSDMetadata::Grayscale ? 2 : 4);
+
+    // A composite cannot exceed the bytes behind it: a raw one is stored whole, and a run-length one expands by
+    // at most 64 times, two bytes being the least that can repeat into 128. Checked before the buffer exists, so
+    // a header claiming channels nothing backs costs no memory.
+    const size_t backing = n - o;
+    if (size_t(channels) * plane > (compression == 0 ? backing : backing * 64))
+        throw std::invalid_argument(
+            fmt::format("PSD: a {}-channel composite is more than the {} bytes left can hold", channels, backing));
+
+    std::vector<uint8_t> planar(size_t(channels) * plane);
+    if (compression == 0)
+    {
+        if (o + planar.size() > n)
+            throw std::invalid_argument("PSD: the composite is shorter than its size says");
+        memcpy(planar.data(), p + o, planar.size());
+    }
+    else if (compression == 1)
+    {
+        // every row's packed length first, for every channel, then the rows themselves
+        const size_t rows = size_t(height) * channels;
+        if (o + rows * 2 > n)
+            throw std::invalid_argument("PSD: the run-length table runs past the end");
+        std::vector<uint32_t> lengths(rows);
+        for (size_t r = 0; r < rows; ++r) lengths[r] = read_as<uint16_t>(p + o + r * 2, Endian::Big);
+        o += rows * 2;
+
+        const size_t row_bytes = size_t(width) * 4;
+        for (size_t r = 0; r < rows; ++r)
+        {
+            if (o + lengths[r] > n)
+                throw std::invalid_argument("PSD: a run-length row runs past the end");
+            decode_packbits(p + o, lengths[r], planar.data() + r * row_bytes, row_bytes);
+            o += lengths[r];
+        }
+    }
+    else
+        throw std::invalid_argument(
+            fmt::format("PSD: a composite compressed as {} is not read; only raw and run-length are", compression));
+
+    auto image                      = std::make_shared<Image>(int2((int)width, (int)height), used);
+    image->filename                 = filename;
+    image->metadata["loader"]       = "psd";
+    image->metadata["pixel format"] = fmt::format("{}-bit (32 bpc)", used * 32);
+    image->set_bits_per_sample(0); // floating point
+    const bool has_alpha = used == 2 || used == 4;
+    image->set_transparency(has_alpha ? TransparencyType_Straight : TransparencyType_None,
+                            transparency_override_of(opts));
+
+    // 32-bit samples are big-endian floats, one whole channel after another, the color channels and then alpha
+    std::vector<float> interleaved(pixels * size_t(used));
+    for (int c = 0; c < used; ++c)
+    {
+        const uint8_t *src = planar.data() + size_t(c) * plane;
+        for (size_t i = 0; i < pixels; ++i) interleaved[i * used + c] = read_as<float>(src + i * 4, Endian::Big);
+    }
+
+    // A composite's color is matted against white, with the transparency beside it rather than applied to it, so
+    // the color a pixel would have on its own is what is left once the matte is taken back out. stb_image does
+    // this for the PSDs it decodes, so both of HDRView's PSD paths hand on the same unassociated color.
+    if (has_alpha)
+    {
+        const int alpha = used - 1;
+        for (size_t i = 0; i < pixels; ++i)
+        {
+            const float a = interleaved[i * used + alpha];
+            // at zero the color the matte covered is unknowable, at one nothing was mixed in, and a sample
+            // that is neither -- a NaN among them -- has no matte to take out either
+            if (!(a > 0.f && a < 1.f))
+                continue;
+            for (int c = 0; c < alpha; ++c)
+                interleaved[i * used + c] = (interleaved[i * used + c] - 1.f) / a + 1.f;
+        }
+    }
+
+    // the image resources name the profile the samples are in, linear at 32 bits but in any set of primaries
+    PSDMetadata meta;
+    try
+    {
+        SpanIStream resources{std::string_view{reinterpret_cast<const char *>(p), n}};
+        meta.read(resources);
+        image->icc_data = meta.icc_profile;
+        image->xmp_data = meta.xmp;
+
+        if (!meta.exif.empty())
+        {
+            try
+            {
+                image->exif             = Exif{meta.exif};
+                image->metadata["exif"] = image->exif.to_json();
+            }
+            catch (const std::exception &e)
+            {
+                spdlog::warn("Exception while parsing a PSD's EXIF: {}", e.what());
+                image->exif.reset();
+            }
+        }
+
+        auto &header         = image->metadata["header"];
+        header["Color mode"] = {
+            {"value", meta.color_mode}, {"string", PSDMetadata::color_mode_name(meta.color_mode)}, {"type", "enum"}};
+        if (meta.is_copyright != uint8_t(-1))
+            header["Copyright flag"] = {
+                {"value", (bool)meta.is_copyright}, {"string", meta.is_copyright ? "yes" : "no"}, {"type", "boolean"}};
+        if (meta.is_icc_untagged != uint8_t(-1))
+            header["ICC Untagged flag"] = {{"value", (bool)meta.is_icc_untagged},
+                                           {"string", meta.is_icc_untagged ? "yes" : "no"},
+                                           {"type", "boolean"}};
+        if (!meta.url.empty())
+            header["URL"] = {{"value", meta.url}, {"string", meta.url}, {"type", "string"}};
+    }
+    catch (const std::exception &e)
+    {
+        spdlog::warn("Failed to extract metadata from PSD: {}", e.what());
+    }
+
+    const int3     shape{(int)width, (int)height, used};
+    std::string    profile_desc = color_profile_name(ColorGamut_Unspecified, TransferFunction::Linear);
+    Chromaticities chroma;
+
+    // inverting the transfer function does not commute with multiplication by alpha; see alpha.h
+    unpremultiply_before_transfer(interleaved.data(), shape, image->transparency);
+
+    if (opts.override_profile)
+    {
+        spdlog::info("Forcing color profile to {} gamut with {} transfer.", color_gamut_name(opts.gamut_override),
+                     transfer_function_name(opts.tf_override));
+        if (linearize_pixels(interleaved.data(), shape, gamut_chromaticities(opts.gamut_override), opts.tf_override,
+                             opts.keep_primaries, &profile_desc, &chroma))
+            image->chromaticities = chroma;
+        profile_desc += " (user override)";
+    }
+    else if (!image->icc_data.empty() &&
+             ICCProfile(image->icc_data)
+                 .linearize_pixels(interleaved.data(), shape, opts.keep_primaries, &profile_desc, &chroma))
+    {
+        spdlog::info("Converting colors using the PSD's ICC profile.");
+        image->chromaticities = chroma;
+    }
+
+    repremultiply_after_transfer(interleaved.data(), shape, image->transparency);
+
+    image->metadata["color profile"] = profile_desc;
+
+    for (int c = 0; c < used; ++c)
+        image->channels[c].copy_from_interleaved(interleaved.data(), (int)width, (int)height, used, c,
+                                                 [](float v) { return v; });
+
+    spdlog::info("Loaded a {}x{} {}-channel 32-bit PSD composite in {} seconds.", width, height, used,
+                 timer.elapsed() / 1000.f);
+    return {image};
 }

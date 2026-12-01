@@ -4,16 +4,16 @@
 // be found in the LICENSE.txt file.
 //
 
-/** \file clipboard_platform.h
+/** \file platform.h
     \author Wojciech Jarosz
 
-    Private header for the platform-specific implementations of the clipboard: clipboard_native.cpp and
-    clipboard_web.cpp.
+    Private header for the platform-specific implementations of the clipboard: native.cpp, with cocoa.mm on macOS,
+    and web.cpp.
 */
 
 #pragma once
 
-#include "clipboard.h"
+#include "clipboard/clipboard.h"
 
 #include <functional>
 #include <optional>
@@ -37,10 +37,8 @@ bool can_ask();
 /// Whether the system clipboard holds an image HDRView reads, which may wait on another application.
 bool holds_image();
 
-/// See clipboard_carries().
-bool carries(const std::string &type);
-/// See clipboard_png_carries_hdr().
-bool png_carries_hdr();
+/// See clipboard_encodings().
+ClipboardEncodings encodings();
 
 /// Whether \p file is what write() last put on the clipboard, where the platform tells that apart from its bytes.
 /**
@@ -48,5 +46,10 @@ bool png_carries_hdr();
     native clipboard returns nothing, and clipboard.cpp compares the bytes.
 */
 std::optional<bool> own_copy(const ClipboardFile &file);
+
+#if defined(__APPLE__)
+/// The types the pasteboard's items hold, without those macOS would convert them to on request.
+std::vector<std::string> declared_pasteboard_types();
+#endif
 
 } // namespace clipboard_platform

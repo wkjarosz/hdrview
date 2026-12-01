@@ -7,7 +7,7 @@
 */
 
 #include "app.h"
-#include "clipboard.h"
+#include "clipboard/clipboard.h"
 #include "colorspace.h"
 #include "edit/commands.h"
 #include "edit/edit_ops.h"
@@ -559,11 +559,11 @@ void RegisterTests_Edit(ImGuiTestEngine *engine)
         reset_images(ctx, img);
     };
 
-    // Copy puts the image's own values on the system clipboard, as a half-float TIFF and a PQ PNG, and Copy as SDR
-    // what the view shows, in eight bits; Paste and File > From clipboard bring in other applications' images: pasted
-    // into the image, or opened as a new one, which Paste also does when no image is open. HDRView's own copy pastes
-    // and opens at full precision. The tests keep the clipboard in memory, so writing to it directly stands in for
-    // another application.
+    // Copy puts the image's own values on the system clipboard, as an EXR, a half-float TIFF and a PQ PNG, and Copy as
+    // SDR what the view shows, in eight bits; Paste and File > From clipboard bring in other applications' images:
+    // pasted into the image, or opened as a new one, which Paste also does when no image is open. HDRView's own copy
+    // pastes and opens at full precision. The tests keep the clipboard in memory, so writing to it directly stands in
+    // for another application.
     t           = IM_REGISTER_TEST(engine, "edit", "the system clipboard carries copies out and other images in");
     t->TestFunc = [](ImGuiTestContext *ctx)
     {
@@ -785,6 +785,21 @@ void RegisterTests_Edit(ImGuiTestEngine *engine)
         menu_click(ctx, "File/From clipboard");
         IM_CHECK(wait_until(ctx, [app] { return app->num_images() == 3; }));
         IM_CHECK(app->current_image() && app->current_image()->channels[0](int2{0, 0}) == bright);
+
+        // but once another application copies something else, HDRView's copy is stale, and neither opens nor pastes:
+        // here nothing readable, then a file that fails to decode
+        system = {};
+        menu_click(ctx, "File/From clipboard");
+        ctx->Yield();
+        IM_CHECK_EQ(app->num_images(), 3);
+        IM_CHECK_EQ(app->action("From clipboard").enabled(), false);
+        IM_CHECK_EQ(app->action("Paste").enabled(), false);
+        menu_click(ctx, "Edit/Copy");
+        system = {{"image/png", "not a PNG"}};
+        menu_click(ctx, "Edit/Paste");
+        ctx->Yield();
+        IM_CHECK(app->clipboard() == nullptr);
+        IM_CHECK(app->current_image()->history.undo_name() != "Paste");
 
         // each image opened from the clipboard, of either kind, goes by a name of its own
         std::set<std::string> names;

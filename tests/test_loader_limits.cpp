@@ -13,6 +13,7 @@
 #include "image.h"
 #include "imageio/dds.h"
 #include "imageio/image_loader.h"
+#include "imageio/psd.h"
 #include "imageio/qoi.h"
 #include "imageio/raw.h"
 #include "imageio/stb.h"
@@ -149,6 +150,20 @@ std::string gif_header(uint16_t w, uint16_t h)
     return as_stream_contents(v);
 }
 
+/// A 32-bit RGB PSD header declaring \p w by \p h, which is the shape Photoshop's clipboard embedding has.
+std::string psd_header(uint32_t w, uint32_t h)
+{
+    std::vector<uint8_t> v{'8', 'B', 'P', 'S'};
+    put(v, uint16_t(1), Endian::Big); // version
+    v.resize(v.size() + 6, 0);        // reserved
+    put(v, uint16_t(3), Endian::Big); // channels
+    put(v, h, Endian::Big);
+    put(v, w, Endian::Big);
+    put(v, uint16_t(32), Endian::Big); // depth
+    put(v, uint16_t(3), Endian::Big);  // RGB
+    return as_stream_contents(v);
+}
+
 /// Why \p loader refused \p bytes, or an empty string if it didn't refuse.
 /**
     These headers are truncated, so a loader skipping the dimension check still fails, just later and for a
@@ -255,6 +270,8 @@ TEST_CASE("Loaders reject implausible dimensions before decoding")
         {load_dds_image, dds_header(4294967295u, 4294967295u), "4294967295x4294967295.dds"},
         {load_stb_image, gif_header(19789, 19789), "19789x19789.gif"},
         {load_stb_image, gif_header(7850, 57457), "7850x57457.gif"},
+        // a composite that size would be allocated for before a single byte of it was read
+        {load_float_psd_image, psd_header(4294967295u, 4294967295u), "4294967295x4294967295.psd"},
     };
 
     for (const auto &bomb : bombs)

@@ -54,7 +54,11 @@ Caveat tiff_caveat(TransferFunction tf, bool wide_gamut);
 // throws on error
 void save_tiff_image(const Image &img, std::ostream &os, std::string_view filename, const TIFFSaveOptions *params);
 
-// simplified wrapper with explicit parameters: a TIFFCompression and a TIFFSampleType
+/// Save \p img as a TIFF with the settings given explicitly rather than through the save dialog's options.
+/**
+    \p zip_level is zlib's level for ZIP, -1 for its default. Float samples compressed with LZW or ZIP are always
+    differenced first, with TIFF's floating-point predictor.
+*/
 void save_tiff_image(const Image &img, std::ostream &os, std::string_view filename,
                      TransferFunction tf = TransferFunction::Linear, TIFFCompression compression = TIFFCompression_LZW,
-                     TIFFSampleType data_type = TIFFSampleType_UInt8);
+                     TIFFSampleType data_type = TIFFSampleType_UInt8, int zip_level = -1);

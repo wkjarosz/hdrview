@@ -22,6 +22,7 @@ struct TIFFSaveOptions
     TransferFunction tf              = TransferFunction::sRGB; // for 8-bit samples, which linear ones would band
     TIFFCompression  compression     = TIFFCompression_LZW;
     TIFFSampleType   data_type_index = TIFFSampleType_UInt8;
+    int              zip_level       = -1;    ///< zlib's compression level for ZIP; -1 is its default
 };
 
 static bool is_float_type(TIFFSampleType data_type)
@@ -41,7 +42,7 @@ vector<ImagePtr> load_tiff_image(istream &is, string_view filename, const ImageL
 }
 
 void save_tiff_image(const Image &img, std::ostream &os, std::string_view filename, TransferFunction tf,
-                     TIFFCompression compression, TIFFSampleType data_type)
+                     TIFFCompression compression, TIFFSampleType data_type, int zip_level)
 {
     throw runtime_error("TIFF support not enabled in this build.");
 }
@@ -1400,10 +1401,17 @@ void save_tiff_image(const Image &img, std::ostream &os, std::string_view filena
     {
     case TIFFCompression_None: compression = COMPRESSION_NONE; break;
     case TIFFCompression_LZW: compression = COMPRESSION_LZW; break;
-    case TIFFCompression_ZIP: compression = COMPRESSION_DEFLATE; break;
+    // Deflate under the identifier Adobe registered, rather than the legacy one libtiff warns of on every write
+    case TIFFCompression_ZIP: compression = COMPRESSION_ADOBE_DEFLATE; break;
     case TIFFCompression_PackBits: compression = COMPRESSION_PACKBITS; break;
     }
     TIFFSetField(tif, TIFFTAG_COMPRESSION, compression);
+    if (compression == COMPRESSION_ADOBE_DEFLATE)
+        TIFFSetField(tif, TIFFTAG_ZIPQUALITY, opts->zip_level);
+    // Differencing float samples first takes about a third off a photograph's LZW and a quarter off its ZIP; libtiff
+    // applies the floating-point predictor to float samples only, and those two compressions alone take one
+    if (is_float && (compression == COMPRESSION_LZW || compression == COMPRESSION_ADOBE_DEFLATE))
+        TIFFSetField(tif, TIFFTAG_PREDICTOR, PREDICTOR_FLOATINGPOINT);
 
     // Set data type and write pixels
     if (is_float)
@@ -1473,12 +1481,13 @@ void save_tiff_image(const Image &img, std::ostream &os, std::string_view filena
 }
 
 void save_tiff_image(const Image &img, ostream &os, string_view filename, TransferFunction tf,
-                     TIFFCompression compression, TIFFSampleType data_type)
+                     TIFFCompression compression, TIFFSampleType data_type, int zip_level)
 {
     TIFFSaveOptions opts;
     opts.tf              = tf;
     opts.compression     = compression;
     opts.data_type_index = data_type;
+    opts.zip_level       = zip_level;
     save_tiff_image(img, os, filename, &opts);
 }
 

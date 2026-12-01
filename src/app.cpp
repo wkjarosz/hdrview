@@ -1,5 +1,5 @@
 #include "app.h"
-#include "clipboard.h"
+#include "clipboard/clipboard.h"
 
 #include <algorithm>
 
@@ -740,7 +740,8 @@ void HDRViewApp::setup_frame_callbacks()
     {
         drain_main_thread_queue();
         drain_running_filter();
-        watch_clipboard();
+        if (watch_clipboard())
+            m_clipboard = nullptr;
 
 #if HDRVIEW_ENABLE_IPC
         // See m_ipc_listen_requested: the toggle's Action needs a bool, but the socket is the truth.

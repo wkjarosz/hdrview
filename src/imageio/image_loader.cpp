@@ -26,6 +26,7 @@
 #include "imageio/jxl.h"
 #include "imageio/pfm.h"
 #include "imageio/png.h"
+#include "imageio/psd.h"
 #include "imageio/qoi.h"
 #include "imageio/raw.h"
 #include "imageio/stb.h"
@@ -200,6 +201,18 @@ static std::vector<LoaderEntry> default_loaders()
              return false;
          }},
 #endif
+        // before stb_image, which reads every PSD but the 32-bit ones
+        {"psd",
+         [](std::istream &is, std::string_view filename, const ImageLoadOptions &opts, std::vector<ImagePtr> &out)
+         {
+             if (is_float_psd_image(is))
+             {
+                 spdlog::info("Loading '{}' using PSD loader...", filename);
+                 out = load_float_psd_image(is, filename, opts);
+                 return true;
+             }
+             return false;
+         }},
         {"stb",
          [](std::istream &is, std::string_view filename, const ImageLoadOptions &opts, std::vector<ImagePtr> &out)
          {

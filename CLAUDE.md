@@ -302,6 +302,20 @@ Use American English: **color** not colour, **behavior** not behaviour, **normal
 messages as much as to identifiers: the API bakes it in (`colorspace.h`, `color_conversion_matrix()`,
 `ColorGamut_`, `colormap.cpp`), so a comment spelling it the other way hides from a grep for `color`.
 
+### Code reviews
+A review covers the feature a change belongs to, not only its diff. Read every file that implements or tests that
+feature in full, and judge the code against what the feature now provides: one built over several iterations keeps
+the shape of its earlier steps, which no single diff shows. Beyond correctness, look for:
+- simplification the final shape allows: duplicated logic, helpers and parameters that no longer earn their place,
+  special cases that a general path now covers, and a more direct structure where one exists;
+- dead code: functions, options and branches nothing reaches any more, which compiler warnings often point at;
+- comments that no longer match the code, or give a reason that a later change made untrue, and the same rationale
+  written in more than one place, where one copy goes stale;
+- tests whose comments or coverage still describe an earlier shape.
+
+Report each finding with its file and line and a concrete proposed change, most consequential first, and say which
+ones predate the change under review. Apply nothing until asked.
+
 ## Architecture
 
 ### Application core: the `HDRViewApp` god-object
@@ -424,6 +438,20 @@ dialog shows as a warning. That test sweeps every setting of every writer agains
 dialog offers, checking the pixels, the labels and the HDR metadata through HDRView's own reader and, on macOS,
 through ImageIO, the decoder every macOS application uses; it holds each caveat naming macOS to what ImageIO does,
 both ways, while the browsers' are checked by hand.
+
+### System clipboard
+`src/clipboard/` holds it. HDRView's own clipboard is `HDRViewApp::m_clipboard`, an `Image` at full precision, and
+each Copy also puts that image on the system clipboard as encoded files (`ClipboardFile`), which
+`encode_for_clipboard()` in `app-edit.cpp` writes: which ones, an EXR, a half-float TIFF, a PQ or sRGB PNG and a BMP,
+depends on the platform, which `clipboard_encodings()` reports with the applications that take each. A paste reads
+the system clipboard first; HDRView recognizes its own files there by their bytes (`is_own_clipboard_file()`) and
+pastes `m_clipboard` instead, and drops `m_clipboard` once a read finds no image, since another application has
+copied since. The platform code only moves bytes, behind `platform.h`: `native.cpp` through dacap/clip on macOS and
+X11, with `cocoa.mm` listing the types an application put on the pasteboard (macOS converts any image to a TIFF on
+request), and through Win32 directly on Windows, where clip's `set_data()` prefixes a length; `wayland.cpp` with a
+`wl_data_source` of its own; `web.cpp` through the browser's async clipboard. The GUI tests swap in a clipboard in
+memory (`use_private_clipboard()`), so they never reach the platform code, which only a hand test or CI's build of
+each platform exercises. dacap/clip bans AI-co-authored contributions, so fixes to it stay in HDRView.
 
 ### Rendering backend abstraction (GL vs Metal)
 `renderpass.h`, `shader.h`, and `texture.h` declare platform-agnostic interfaces (adapted from NanoGUI),

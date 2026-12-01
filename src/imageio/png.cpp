@@ -1056,10 +1056,9 @@ void save_png_image(const Image &img, ostream &os, string_view /*filename*/, boo
                                         "newer libpng.",
                                         transfer_function_name(tf), PNG_LIBPNG_VER_STRING));
     else
-        // the file is correct and reads back exactly, but other applications will get it wrong
-        spdlog::warn("PNG: the {} curve can only be recorded in the cICP chunk, which most readers still "
-                     "ignore; other applications will interpret this file as sRGB",
-                     transfer_function_name(tf));
+        // correct, and read so by Photoshop, Chromium and macOS's ImageIO; only a reader that ignores cICP takes
+        // it as sRGB
+        spdlog::debug("PNG: the {} curve is recorded only in the cICP chunk", transfer_function_name(tf));
 
     png_write_info(png_ptr, info_ptr.get());
 
