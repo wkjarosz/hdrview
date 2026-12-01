@@ -75,21 +75,39 @@ std::optional<EditPreview> make_edit_preview(EditCommand &cmd, const EditContext
     return p;
 }
 
-EditPreview make_gradient_preview(const EditContext &ctx, const GradientEdit &gradient)
+namespace
 {
-    EditPreview p;
-    p.image    = ctx.image;
-    p.gradient = gradient;
-    // the shader measures the gradient in the pixels of the textures it reads
-    const float2 corner{ctx.image->data_window.min};
-    p.gradient->start -= corner;
-    p.gradient->end -= corner;
-
+/// \p p covering what a tool edits: the group \p ctx's image shows, within its selection.
+EditPreview over_shown_group(EditPreview p, const EditContext &ctx)
+{
+    p.image                      = ctx.image;
     EditContext shown            = ctx;
     shown.subject.scope          = EditSubject::Scope_CurrentGroup;
     shown.subject.selection_only = true;
     cover_subject(p, shown);
     return p;
+}
+} // namespace
+
+// the shader measures a gradient or a brush in the pixels of the textures it reads, hence the corner
+
+EditPreview make_gradient_preview(const EditContext &ctx, const GradientEdit &gradient)
+{
+    EditPreview p;
+    p.gradient = gradient;
+    const float2 corner{ctx.image->data_window.min};
+    p.gradient->start -= corner;
+    p.gradient->end -= corner;
+    return over_shown_group(std::move(p), ctx);
+}
+
+EditPreview make_brush_preview(const EditContext &ctx, const BrushEdit &brush)
+{
+    EditPreview p;
+    p.cursor = true;
+    p.brush  = brush;
+    p.brush->center -= float2{ctx.image->data_window.min};
+    return over_shown_group(std::move(p), ctx);
 }
 
 namespace
@@ -130,6 +148,14 @@ ShaderEdit shader_edit(const EditPreview &preview)
         s.p1 = float4{float(g->alpha_slot), g->opacity, 0.f, 0.f};
         s.m0 = float4x4{g->from, g->to, float4{0.f}, float4{0.f}};
         s.i0 = int4{g->type, g->clamped, g->smooth, 0};
+    }
+    else if (const auto &b = preview.brush)
+    {
+        s.op = shader::EDIT_BRUSH;
+        s.p0 = float4{b->center.x, b->center.y, b->size, b->hardness};
+        s.p1 = float4{float(b->alpha_slot), b->opacity, b->roundness, b->angle};
+        s.m0 = float4x4{b->color, float4{0.f}, float4{0.f}, float4{0.f}};
+        s.i0 = int4{b->mode, 0, 0, 0};
     }
     else if (const auto &shift = preview.shift)
     {

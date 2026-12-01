@@ -7,11 +7,13 @@
 #include "common.h"
 
 #include "edit/edit_ops.h"
+#include "edit/preview.h"
 #include "edit/stroke.h"
 #include "edit/tools.h"
 #include "fonts.h"
 #include "image.h"
 #include "imgui_ext.h"
+#include "shared/edits.h"
 
 #include <hello_imgui/hello_imgui.h>
 #include <limits>
@@ -35,18 +37,34 @@ constexpr int k_max_radius = 300;
 /// How wide every slider in the options bar is, in ems.
 constexpr float k_slider_width = 7.f;
 
+/// Draws a setting's icon of \p size around \p center, for one no icon font has.
+using DrawIcon = void (*)(ImDrawList *draw_list, ImVec2 center, float size, ImU32 color);
+
 /// A slider of the options bar showing a percentage, for a setting between 0 and 1.
 /**
-    \p label goes before the value, with a colon when it is a word and without when it is an icon.
+    \p label goes before the value, with a colon when it is a word and without when it is an icon. \p icon draws
+    one in its place: over blanks ahead of the value, which the slider centers along with it.
 */
-bool percent_slider(const char *id, const char *label, float &value, const char *tooltip)
+bool percent_slider(const char *id, const char *label, float &value, const char *tooltip, DrawIcon icon = nullptr)
 {
+    const std::string blanks(icon ? size_t(std::ceil(ImGui::GetFontSize() / ImGui::CalcTextSize(" ").x)) : 0, ' ');
+    if (icon)
+        label = blanks.c_str();
+
     float percent = value * 100.f;
     ImGui::SetNextItemWidth(HelloImGui::EmSize(k_slider_width));
     const bool changed = ImGui::SliderFloat(id, &percent, 0.f, 100.f, fmt::format("{} %.0f%%", label).c_str(),
                                             ImGuiSliderFlags_AlwaysClamp);
     if (changed)
         value = percent / 100.f;
+    if (icon)
+    {
+        const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+        const float  text = ImGui::CalcTextSize(fmt::format("{} {:.0f}%", blanks, percent).c_str()).x;
+        icon(ImGui::GetWindowDrawList(),
+             ImVec2(0.5f * (lo.x + hi.x - text + ImGui::CalcTextSize(blanks.c_str()).x), 0.5f * (lo.y + hi.y)),
+             ImGui::GetFontSize(), ImGui::GetColorU32(ImGuiCol_Text));
+    }
     ImGui::Tooltip(tooltip);
     ImGui::SameLine();
     return changed;
@@ -90,8 +108,9 @@ public:
         ImGui::Tooltip("Angle: how far the brush is turned.");
         ImGui::SameLine();
         v = m_brush.roundness();
-        if (percent_slider("##BrushRoundness", ICON_MY_BRUSH_ROUNDNESS, v,
-                           "Roundness: how tall the brush is for its width."))
+        if (percent_slider("##BrushRoundness", "", v, "Roundness: how tall the brush is for its width.",
+                           [](ImDrawList *dl, ImVec2 center, float size, ImU32 color)
+                           { dl->AddEllipse(center, ImVec2(0.45f * size, 0.27f * size), color, 0.f, 0, 1.5f); }))
             m_brush.set_roundness(v);
         v = m_brush.spacing();
         if (percent_slider("##BrushSpacing", "Spacing:", v,
@@ -122,6 +141,18 @@ public:
         }
 
         const int2 pixel = ctx.mouse_pixel();
+
+        // one stamp of the brush under the mouse, until a stroke shows the paint itself
+        if (!m_stroke && ctx.hovered && ctx.preview && can_edit(ctx.edit.image))
+            if (const auto stamp = stamp_preview(ctx, pixel))
+            {
+                // an empty selection means "no selection", and one clear of the image leaves nothing to paint
+                Box2i reach = ctx.edit.image->data_window;
+                if (ctx.edit.roi.has_volume())
+                    reach.intersect(ctx.edit.roi);
+                if (reach.has_volume())
+                    ctx.preview(make_brush_preview(ctx.edit, *stamp));
+            }
 
         if (!m_stroke)
         {
@@ -200,6 +231,28 @@ protected:
         return s;
     }
 
+    /// The stamp to show under the mouse at \p pixel, as the stroke a click there begins would lay it, or nothing.
+    virtual std::optional<BrushEdit> stamp_preview(const ToolContext &ctx, int2 pixel) const
+    {
+        BrushEdit b = base_stamp(ctx, pixel);
+        b.color     = ctx.colors->exposed(ImGui::GetIO().KeyAlt);
+        return b;
+    }
+
+    /// The brush's shape and opacity at \p pixel, for stamp_preview().
+    BrushEdit base_stamp(const ToolContext &ctx, int2 pixel) const
+    {
+        BrushEdit b;
+        b.center     = float2(pixel);
+        b.size       = float(m_brush.radius() - 1);
+        b.hardness   = m_brush.hardness();
+        b.roundness  = m_brush.roundness();
+        b.angle      = m_brush.radians();
+        b.opacity    = m_opacity;
+        b.alpha_slot = premultiplying_alpha_slot(*ctx.edit.image);
+        return b;
+    }
+
     StrokeSettings base_settings() const
     {
         StrokeSettings s;
@@ -242,6 +295,16 @@ protected:
         else
             s.mode = ImGui::GetIO().KeyAlt ? PaintMode_EraseAlpha : PaintMode_Erase;
         return s;
+    }
+
+    std::optional<BrushEdit> stamp_preview(const ToolContext &ctx, int2 pixel) const override
+    {
+        BrushEdit b = base_stamp(ctx, pixel);
+        if (b.alpha_slot < 0)
+            b.color = ctx.colors->exposed(true);
+        else
+            b.mode = ImGui::GetIO().KeyAlt ? shader::BRUSH_ERASE_ALPHA : shader::BRUSH_ERASE;
+        return b;
     }
 };
 
@@ -298,6 +361,9 @@ protected:
         s.clone_offset   = m_src_pixel - m_dst_pixel;
         return s;
     }
+
+    /// None: the stamp would have to read the image elsewhere, which a point-wise preview cannot.
+    std::optional<BrushEdit> stamp_preview(const ToolContext &, int2) const override { return std::nullopt; }
 
 private:
     int2                       m_src_pixel{k_invalid}; ///< Where Alt+click put the source

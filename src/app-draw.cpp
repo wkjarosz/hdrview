@@ -84,9 +84,11 @@ void HDRViewApp::draw_pixel_grid() const
 
 void HDRViewApp::draw_pixel_info() const
 {
-    // not while an edit is previewed, when the stored values would contradict the colors shown
-    auto img = current_image();
-    if (!img || !m_draw_pixel_info || edit_preview())
+    // not while an edit is previewed, when the stored values would contradict the colors shown; a tool's cursor
+    // covers little and moves on
+    auto               img     = current_image();
+    const EditPreview *preview = edit_preview();
+    if (!img || !m_draw_pixel_info || (preview && !preview->cursor))
         return;
 
     // These numbers report the same pixel the status bar does, values and labels alike; see

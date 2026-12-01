@@ -50,8 +50,8 @@ float4 paint_over(const float4 &dst, const float4 &color, float a, int n, int al
 /**
     The stroke keeps how much the brush has covered each pixel, and the image shows the pixels as they were when
     the stroke began with the paint laid over them by that much. Each stamp builds the coverage up, one pass of
-    the brush over a pixel adding up to the brush's flow, and the opacity caps what a stroke reaches. Both live in 64 by 64 tiles saved the first time a stamp
-    reaches them, which are also what undo puts back.
+    the brush over a pixel adding up to the brush's flow, and the opacity caps what a stroke reaches. Both live in
+    64 by 64 tiles saved the first time a stamp reaches them, which are also what undo puts back.
 
     add_point() only collects where the brush stamps. flush() rasterizes those stamps across the worker threads,
     one tile to a task, and then uploads the tiles from the calling thread, which has to be the main one: the

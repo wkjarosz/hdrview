@@ -313,6 +313,7 @@ private:
     bool  m_background = false; ///< Whether Alt was down as the drag began, for the background color
 };
 
+/// Lay a gradient between the ends of a drag, which then waits, its ends and settings adjustable, to be applied.
 class GradientTool final : public Ruler
 {
 public:
@@ -336,79 +337,88 @@ public:
             m_opacity = percent / 100.f;
         ImGui::SameLine();
         ImGui::Checkbox("Clamp to endpoints", &m_clamp);
-        return true;
-    }
 
-    /// The gradient a drag between the ruler's ends lays down, with the current settings and colors.
-    GradientEdit gradient(const ToolContext &ctx) const
-    {
-        GradientEdit g;
-        g.type       = m_type;
-        g.clamped    = m_clamp;
-        g.smooth     = m_falloff != 0;
-        g.start      = float2(m_start_pixel);
-        g.end        = float2(m_end_pixel);
-        g.from       = ctx.colors->exposed(false);
-        g.to         = ctx.colors->exposed(true);
-        g.opacity    = m_opacity;
-        g.alpha_slot = premultiplying_alpha_slot(*ctx.edit.image);
-        return g;
+        ImGui::SameLine();
+        ImGui::BeginDisabled(!waiting());
+        const bool apply_it = ImGui::Button("Apply");
+        ImGui::Tooltip("Lay the gradient down (Enter). Until then its ends can be dragged, and its settings and the "
+                       "two colors changed.");
+        ImGui::SameLine();
+        const bool cancel = ImGui::Button("Cancel");
+        ImGui::Tooltip("Put the gradient away without laying it down (Escape).");
+        ImGui::EndDisabled();
+        if (apply_it)
+            apply(ctx);
+        else if (cancel)
+            finish();
+        return true;
     }
 
     void update(ToolContext &ctx) override
     {
+        const bool was_waiting = waiting();
+        const int2 from = m_start_pixel, to = m_end_pixel;
+        const bool begins = !m_dragging && ctx.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+        if (was_waiting && !ImGui::GetIO().WantTextInput)
+        {
+            if (ImGui::IsKeyPressed(ImGuiKey_Escape))
+                return finish();
+            if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter))
+                return apply(ctx);
+        }
+
         Ruler::update(ctx);
 
-        if (!is_valid(m_end_pixel) || m_start_pixel == m_end_pixel || !can_edit(ctx.edit.image))
-            return;
-
-        const GradientEdit g    = gradient(ctx);
-        const auto         edit = edit_within(ctx, ctx.edit.image->data_window);
-        if (!edit)
+        // A drag begun on an end of the gradient waiting moves that end. The ruler drags its own end, so moving the
+        // gradient's start turns the two around until the drag is over.
+        if (begins)
         {
-            if (m_released)
-                m_end_pixel.x = k_invalid;
-            return;
+            m_moves_start = false;
+            const float2 mouse{ImGui::GetIO().MousePos};
+            for (bool start : {false, true})
+                if (was_waiting &&
+                    length(ctx.app_pos_at_pixel(float2(start ? from : to) + 0.5f) - mouse) < k_grab_radius)
+                {
+                    m_moves_start = start;
+                    m_start_pixel = start ? to : from;
+                    m_end_pixel   = start ? from : to;
+                    break;
+                }
+        }
+        if (m_released && m_moves_start)
+        {
+            std::swap(m_start_pixel, m_end_pixel);
+            m_moves_start = false;
         }
 
-        // the viewport shows the gradient while it is dragged, through the code that lays it down on release
-        if (m_dragging)
-        {
-            if (ctx.preview)
-                ctx.preview(make_gradient_preview(*edit, g));
-            return;
-        }
-        if (!m_released)
-            return;
+        // the viewport shows the gradient through the code that lays it down, while it is dragged and while it waits
+        if (const auto edit = editable(ctx); edit && ctx.preview)
+            ctx.preview(make_gradient_preview(*edit, gradient(ctx)));
+        else if (!edit && !m_dragging)
+            finish();
+    }
 
-        // draw a gradient from the previously clicked point
-        modify_group(*edit, m_info.name,
-                     [&g](const float4 &c, int2 p)
-                     {
-                         const float t =
-                             shader::gradient_factor(g.type, g.clamped, g.smooth, g.start, g.end, float2(p));
-                         float4 out = c;
-                         for (int k = 0; k < 4; ++k)
-                             out[k] = shader::gradient_sample(c[k], k, t, g.from, g.to, g.opacity, float(g.alpha_slot));
-                         return out;
-                     });
-        m_end_pixel.x = k_invalid;
+    /// A gradient that was not applied is put away.
+    void finish() override
+    {
+        m_dragging    = false;
+        m_moves_start = false;
+        m_start_pixel = m_end_pixel = int2{k_invalid};
     }
 
     void draw(const ToolContext &ctx) const override
     {
-        if (!m_dragging || !is_valid(m_end_pixel))
+        if (!is_valid(m_end_pixel))
             return;
 
         // the line the gradient runs along, with the colors it runs between at its ends
-        auto         draw_list = ImGui::GetBackgroundDrawList();
-        const float2 start_pos = ctx.app_pos_at_pixel(float2(m_start_pixel) + 0.5f);
-        const float2 end_pos   = ctx.app_pos_at_pixel(float2(m_end_pixel) + 0.5f);
-        const float  r         = 0.4f * HelloImGui::EmSize();
+        auto        draw_list = ImGui::GetBackgroundDrawList();
+        const float r         = 0.4f * HelloImGui::EmSize();
         Ruler::draw(ctx);
         for (int end = 0; end < 2; ++end)
         {
-            const float2 at = end ? end_pos : start_pos;
+            const int2   pixel = (end != 0) == m_moves_start ? m_start_pixel : m_end_pixel;
+            const float2 at    = ctx.app_pos_at_pixel(float2(pixel) + 0.5f);
             draw_list->AddCircleFilled(at, r, ctx.shown_color(ctx.colors->exposed(end != 0)));
             draw_list->AddCircle(at, r, IM_COL32_BLACK, 0, 2.f);
             draw_list->AddCircle(at, r, IM_COL32_WHITE, 0, 1.f);
@@ -432,6 +442,62 @@ public:
     }
 
 private:
+    /// How near an end, in screen pixels, a drag has to begin to move it.
+    static constexpr float k_grab_radius = 8.f;
+
+    /// Whether a gradient has been dragged out and is waiting to be applied.
+    bool waiting() const
+    {
+        return !m_dragging && is_valid(m_start_pixel) && is_valid(m_end_pixel) && m_start_pixel != m_end_pixel;
+    }
+
+    /// The context the gradient between the ruler's ends would be laid in, or nothing if there is none to lay.
+    std::optional<EditContext> editable(const ToolContext &ctx) const
+    {
+        if (!is_valid(m_start_pixel) || !is_valid(m_end_pixel) || m_start_pixel == m_end_pixel ||
+            !can_edit(ctx.edit.image))
+            return std::nullopt;
+        return edit_within(ctx, ctx.edit.image->data_window);
+    }
+
+    /// The gradient between the ruler's ends, with the current settings and colors.
+    GradientEdit gradient(const ToolContext &ctx) const
+    {
+        GradientEdit g;
+        g.type       = m_type;
+        g.clamped    = m_clamp;
+        g.smooth     = m_falloff != 0;
+        g.start      = float2(m_moves_start ? m_end_pixel : m_start_pixel);
+        g.end        = float2(m_moves_start ? m_start_pixel : m_end_pixel);
+        g.from       = ctx.colors->exposed(false);
+        g.to         = ctx.colors->exposed(true);
+        g.opacity    = m_opacity;
+        g.alpha_slot = premultiplying_alpha_slot(*ctx.edit.image);
+        return g;
+    }
+
+    /// Lay the waiting gradient down, as one edit, and put the ruler away.
+    void apply(const ToolContext &ctx)
+    {
+        if (const auto edit = editable(ctx); edit && waiting())
+        {
+            const GradientEdit g = gradient(ctx);
+            modify_group(*edit, m_info.name,
+                         [&g](const float4 &c, int2 p)
+                         {
+                             const float t =
+                                 shader::gradient_factor(g.type, g.clamped, g.smooth, g.start, g.end, float2(p));
+                             float4 out = c;
+                             for (int k = 0; k < 4; ++k)
+                                 out[k] =
+                                     shader::gradient_sample(c[k], k, t, g.from, g.to, g.opacity, float(g.alpha_slot));
+                             return out;
+                         });
+        }
+        finish();
+    }
+
+    bool  m_moves_start = false; ///< Whether the drag under way moves the gradient's start, the ruler's ends turned
     int   m_type    = shader::GRADIENT_LINEAR; ///< One of the GRADIENT_ constants in src/shared/edits.h
     int   m_falloff = 0;
     float m_opacity = 1.f;

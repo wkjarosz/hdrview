@@ -283,8 +283,9 @@ std::optional<float2> HDRViewApp::preview_uv(float2 vp_pos) const
 
 void HDRViewApp::update_tool()
 {
-    // a menu, a popup or a dialog has the mouse from here on, so whatever a drag was doing ends where it got to
-    if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup))
+    // A dialog may edit the image, so whatever the tool had under way ends first. A menu or a popup does not: the
+    // tool's own options open them, and an action chosen from one ends the tool itself if it edits.
+    if (ImGui::GetTopMostPopupModal())
         finish_tool();
 
     ToolContext ctx = tool_context();

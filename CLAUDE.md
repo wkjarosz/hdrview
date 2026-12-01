@@ -382,7 +382,9 @@ task, and then uploads them from the main thread, the only one that may touch th
 statistics are paused meanwhile (`Image::stats_paused`) and computed once the stroke ends. The line and the
 gradient are single edits through `modify_group()`, the line by `line_coverage()`, a rectangle with ends square
 to it; the gradient is `EDIT_GRADIENT` in `src/shared/edits.h`, which
-the image shader previews during the drag through `ToolContext::preview`. `tests/test_paint.cpp` covers the brush,
+the image shader previews through `ToolContext::preview` while it is dragged and while it then waits, its ends and
+settings adjustable, for Apply or Enter; anything that finishes the tool drops it. A brush shows one stamp under the
+mouse the same way (`EDIT_BRUSH`, by `brush_opacity()`, which also builds the `Brush` mask) until a stroke begins. `tests/test_paint.cpp` covers the brush,
 the strokes and the gradient with no window; `tests/gui/test_gui_tools.cpp` drags each tool over an image.
 
 ### Image I/O: pluggable loader registry

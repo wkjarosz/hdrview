@@ -137,15 +137,17 @@ enum MouseMode_ : MouseMode
 {
     MouseMode_PanZoom = 0,
     MouseMode_RectangularSelection,
+    // the ones that leave the pixels alone
     MouseMode_ColorInspector,
+    MouseMode_Ruler,
     MouseMode_Annotate,
     MouseMode_Eyedropper,
+    // and the ones that edit them
     MouseMode_Brush,
-    MouseMode_Eraser,
     MouseMode_CloneStamp,
+    MouseMode_Eraser,
     MouseMode_Line,
     MouseMode_Gradient,
-    MouseMode_Ruler,
 
     MouseMode_COUNT
 };

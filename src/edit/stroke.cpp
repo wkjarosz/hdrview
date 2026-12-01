@@ -47,6 +47,10 @@ struct PaintStroke::Tile
     bool             dirty = false; ///< Whether a stamp has reached it since the last flush()
 };
 
+// the image shader's brush preview branches on these
+static_assert(shader::BRUSH_PAINT == PaintMode_Paint && shader::BRUSH_ERASE == PaintMode_Erase &&
+              shader::BRUSH_ERASE_ALPHA == PaintMode_EraseAlpha);
+
 PaintStroke::PaintStroke(const EditContext &ctx, const Brush &brush, const StrokeSettings &settings, std::string name,
                          int2 pixel) :
     m_ctx(ctx), m_brush(brush), m_settings(settings), m_name(std::move(name)), m_p0(k_invalid), m_p1(k_invalid),

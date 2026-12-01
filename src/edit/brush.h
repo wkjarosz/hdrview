@@ -29,6 +29,9 @@ public:
     void set_angle(float angle);
     void set_roundness(float roundness);
 
+    /// The angle in radians, as brush_opacity() in src/shared/edits.h takes it.
+    float radians() const { return 2.f * 3.14159265358979f * m_angle / 360.f; }
+
     /// The brush's opacity at each pixel, before flow, cropped to the pixels it reaches.
     const Array2Df &mask() const { return m_brush; }
 

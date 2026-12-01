@@ -290,12 +290,6 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                 IM_CHECK(!img->history.has_undo());
             }
 
-            const auto before = samples(img);
-            drag(ctx, from, to - from);
-            IM_CHECK_EQ(img->history.size(), 1);
-            IM_CHECK_STR_EQ(img->history.undo_name().c_str(), name);
-            IM_CHECK(samples(img) != before);
-
             // whether the pixel a fraction \p t of the way across the image holds \p want
             auto holds = [&](float2 t, const float4 &want)
             {
@@ -306,6 +300,23 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                         return false;
                 return true;
             };
+            const auto before = samples(img);
+            drag(ctx, from, to - from);
+            // A gradient waits to be applied, its ends still movable: with its end brought halfway back, the
+            // background color it ends on reaches from there on.
+            if (c.mode == MouseMode_Gradient)
+            {
+                IM_CHECK(!img->history.has_undo());
+                IM_CHECK(samples(img) == before);
+                drag(ctx, app->app_pos_at_pixel(float2(int2{0.7f * size}) + 0.5f),
+                     app->app_pos_at_pixel(0.5f * size) - to);
+                ctx->ItemClick("//##Top_2123243/Apply");
+                IM_CHECK(holds(float2{0.6f}, colors.exposed(true)));
+            }
+            IM_CHECK_EQ(img->history.size(), 1);
+            IM_CHECK_STR_EQ(img->history.undo_name().c_str(), name);
+            IM_CHECK(samples(img) != before);
+
             const float4 fg = colors.exposed(false), bg = colors.exposed(true);
 
             // The brush lays the foreground color and a gradient starts from it, ending on the background one; the

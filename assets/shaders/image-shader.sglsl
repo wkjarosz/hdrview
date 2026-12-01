@@ -216,7 +216,8 @@ vec4 resample_fetch(ResampleSource src, ivec2 p) { return fetch_shown(p, 0); }
     A remap or an irradiance map fills the output's quad, each output pixel taking the color remapped_envmap() (through
     envmap_sample.h) or irradiance_envmap() gives it. Within the subject's rectangle, a shift reads through resample.h
     as shifted() does, a bump map takes bump_normal() of heights read through resample.h's border modes, a gradient
-    lays gradient_sample() over the stored samples as the gradient tool does, and a point-wise edit maps them as
+    lays gradient_sample() over the stored samples as the gradient tool does, a brush lays brush_sample() by
+    brush_opacity() as one stamp of a stroke does, and a point-wise edit maps them as
     apply_point_edit() does.
 */
 vec4 edit_preview(vec4 value, vec2 uv, bool in_img)
@@ -305,6 +306,18 @@ vec4 edit_preview(vec4 value, vec2 uv, bool in_img)
             if (fsp.edit_slots[k] >= 0)
                 laid[k] = gradient_sample(value[k], fsp.edit_slots[k], factor, fsp.edit_m0[0], fsp.edit_m0[1],
                                           fsp.edit_p1.y, fsp.edit_p1.x);
+        return laid;
+    }
+
+    if (fsp.edit_op == EDIT_BRUSH)
+    {
+        vec2  pixel = floor(uv * vec2(shown_size()));
+        float a     = fsp.edit_p1.y * brush_opacity(pixel - fsp.edit_p0.xy, fsp.edit_p0.z, fsp.edit_p0.w,
+                                                    fsp.edit_p1.z, fsp.edit_p1.w);
+        vec4  laid  = value;
+        for (int k = 0; k < 4; ++k)
+            if (fsp.edit_slots[k] >= 0)
+                laid[k] = brush_sample(fsp.edit_i0.x, value[k], fsp.edit_slots[k], a, fsp.edit_m0[0], fsp.edit_p1.x);
         return laid;
     }
 

@@ -51,6 +51,12 @@ SHARED_CONST int EDIT_REMAP                = 11; ///< p0: size, spread; m0: rota
 SHARED_CONST int EDIT_BUMP_NORMAL          = 12; ///< p0.xy: bump_normal()'s scale; i0.xy: border modes
 SHARED_CONST int EDIT_IRRADIANCE           = 13; ///< m0, m1, p0: coefficients; p1.xy: size; i0: mapping, slots shown
 SHARED_CONST int EDIT_GRADIENT             = 14; ///< p0: start, end; m0: the two colors; p1.xy: alpha slot, opacity; i0: type, clamp, smooth
+SHARED_CONST int EDIT_BRUSH                = 15; ///< p0: center, size, hardness; p1: as brush_sample(); m0[0]: color; i0.x: mode
+
+// What a brush does to the pixels it covers.
+SHARED_CONST int BRUSH_PAINT               = 0; ///< Lay a color over them
+SHARED_CONST int BRUSH_ERASE               = 1; ///< Make them transparent
+SHARED_CONST int BRUSH_ERASE_ALPHA         = 2; ///< Take away their alpha and keep the color
 
 // The shapes of a gradient: how a position's distance along it is measured from its start and end.
 SHARED_CONST int GRADIENT_LINEAR           = 0; ///< Along the line from start to end
@@ -391,6 +397,40 @@ SHARED_FN float gradient_sample(float v, int slot, float factor, vec4 from, vec4
 {
     vec4 c = from + (to - from) * factor;
     return edit_sample(EDIT_FILL_BLEND, v, slot, vec4(c.x, c.y, c.z, c.w * opacity),
+                       vec4(alpha_slot, 0.0f, 0.0f, 0.0f));
+}
+
+//
+// Brushes
+//
+
+/// How opaque a brush is at \p offset, in pixels, from its center.
+/**
+    An ellipse reaching \p size pixels along its long axis and \p roundness of that along the other, turned by
+    \p angle radians: opaque out to \p hardness of the way, then fading to nothing one pixel past its edge.
+*/
+SHARED_FN float brush_opacity(vec2 offset, float size, float hardness, float roundness, float angle)
+{
+    float c     = cos(angle);
+    float s     = sin(angle);
+    vec2  uv    = vec2(offset.x * c + offset.y * s, (offset.y * c - offset.x * s) / roundness);
+    float start = hardness * size;
+    float fade  = cos(1.5707963f * clamp((length(uv) - start) / (size + 1.0f - start), 0.0f, 1.0f));
+    return fade * fade;
+}
+
+/// Sample \p v of the subject's channel \p slot, with a brush of mode \p mode covering it by \p a.
+/**
+    BRUSH_PAINT lays \p color, straight, as EDIT_FILL_BLEND lays one; \p alpha_slot is that op's p1.x. EDIT_BRUSH
+    packs p1 as the alpha slot, the brush's opacity, its roundness and its angle.
+*/
+SHARED_FN float brush_sample(int mode, float v, int slot, float a, vec4 color, float alpha_slot)
+{
+    if (mode == BRUSH_ERASE)
+        return v * (1.0f - a);
+    if (mode == BRUSH_ERASE_ALPHA)
+        return slot == int(alpha_slot) ? v * (1.0f - a) : v;
+    return edit_sample(EDIT_FILL_BLEND, v, slot, vec4(color.x, color.y, color.z, color.w * a),
                        vec4(alpha_slot, 0.0f, 0.0f, 0.0f));
 }
 

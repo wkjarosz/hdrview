@@ -87,6 +87,17 @@ struct GradientEdit
     int    alpha_slot = -1; ///< Which of the group's channels is an alpha premultiplying the others, or -1
 };
 
+/// One stamp of a brush over the shown group, as the image shader previews it; see brush_sample().
+struct BrushEdit
+{
+    int    mode = 0;    ///< One of the BRUSH_ constants in src/shared/edits.h
+    float2 center{0.f}; ///< In image coordinates
+    float  size = 0.f, hardness = 0.f, roundness = 1.f, angle = 0.f; ///< As brush_opacity() takes them
+    float4 color{0.f};                                                ///< What BRUSH_PAINT lays down, straight
+    float  opacity    = 1.f;
+    int    alpha_slot = -1; ///< Which of the group's channels is an alpha premultiplying the others, or -1
+};
+
 /// An irradiance map, as the image shader previews it: see irradiance_envmap() in edit/envmap.h.
 struct IrradianceEdit
 {

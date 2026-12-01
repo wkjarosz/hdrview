@@ -30,6 +30,9 @@ struct EditPreview
     std::optional<BumpEdit>       bump; ///< A bump map's normals in place of the shown group, if the subject has it
     std::optional<IrradianceEdit> irradiance; ///< An irradiance map of the whole image, in place of a point-wise edit
     std::optional<GradientEdit>   gradient;   ///< A gradient over the shown group, in place of a point-wise edit
+    std::optional<BrushEdit>      brush;      ///< A brush's stamp over the shown group, in place of a point-wise edit
+    /// Whether this is a tool's cursor, which comes and goes with the mouse and leaves the pixel readouts up.
+    bool                          cursor = false;
     std::optional<Box2i>          window; ///< The display window of the image shown in place of this one, if reshaped
     EditCommand                  *command = nullptr; ///< The command previewed, which a drag over the preview may steer
     std::weak_ptr<const Image>    image;             ///< The image previewed, which the preview shows over alone
@@ -48,6 +51,9 @@ std::optional<EditPreview> make_edit_preview(EditCommand &cmd, const EditContext
     No command stands behind it: the gradient tool shows one while it is dragged.
 */
 EditPreview make_gradient_preview(const EditContext &ctx, const GradientEdit &gradient);
+
+/// The preview of one stamp of \p brush over the group \p ctx's image shows, within its selection.
+EditPreview make_brush_preview(const EditContext &ctx, const BrushEdit &brush);
 
 /// A preview's edit as the image shader's edit_ uniforms hold it: one op, and the slots edits.h lists for it.
 struct ShaderEdit
