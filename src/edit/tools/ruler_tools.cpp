@@ -52,22 +52,28 @@ public:
         }
 
         const Measurement m{m_start_pixel, m_end_pixel};
-        const int2        d = m.end - m.start;
+        // ahead of the readout, which a narrow window cuts short
+        if (ctx.measurements)
+        {
+            ImGui::BeginDisabled(m_dragging);
+            const bool keep = ImGui::Button("Keep");
+            ImGui::EndDisabled();
+            ImGui::Tooltip("Add this measurement to the pixel inspector's list, where it stays for every image.");
+            ImGui::SameLine();
+            // kept, the measurement is the list's, and the ruler is free for the next
+            if (keep)
+            {
+                ctx.measurements->push_back(m);
+                m_start_pixel = m_end_pixel = int2{k_invalid};
+                return true;
+            }
+        }
+
+        const int2 d = m.end - m.start;
         ImGui::TextUnformatted(fmt::format("Start: ({}, {})   End: ({}, {})   Δ: ({}, {})   Distance: {:.2f} px   "
                                            "Angle: {:.2f}°",
                                            m.start.x, m.start.y, m.end.x, m.end.y, d.x, d.y, m.length(), m.angle())
                                    .c_str());
-        if (ctx.measurements && !m_dragging)
-        {
-            ImGui::SameLine();
-            // kept, the measurement is the list's, and the ruler is free for the next
-            if (ImGui::Button("Keep"))
-            {
-                ctx.measurements->push_back(m);
-                m_start_pixel = m_end_pixel = int2{k_invalid};
-            }
-            ImGui::Tooltip("Add this measurement to the pixel inspector's list, where it stays for every image.");
-        }
         return true;
     }
 
