@@ -29,8 +29,12 @@ ToolPtr make_ruler_tool();
 void draw_paint_color_wells(PaintColors &colors, const std::function<float4(float4)> &tonemap, float size,
                             bool swap_button);
 
-/// Draw a measurement between two positions in the window, in black and white, with \p label at its end.
-void draw_measurement(ImDrawList *draw_list, float2 start, float2 end, const std::string &label = "");
+/// Draw \p m between the two positions in the window its ends are shown at, with \p label at its end.
+/**
+    In black and white, which reads over any image, with its length and angle at its middle where the line has room.
+*/
+void draw_measurement(ImDrawList *draw_list, const Measurement &m, float2 start, float2 end,
+                      const std::string &label = "");
 
 /// Draw the outline of a tool's footprint, an ellipse, in black and white, which reads over any image.
 void draw_tool_outline(ImDrawList *draw_list, float2 center, float2 radii, float degrees);

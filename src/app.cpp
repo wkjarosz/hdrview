@@ -1701,7 +1701,7 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
 
         add(Action{{"Play forward"},
                    ICON_MY_PLAY_FORWARD,
-                   ImGuiKey_Space,
+                   ImGuiKey_L,
                    0,
                    [this]
                    {
@@ -1714,7 +1714,7 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    &m_play_forward});
         add(Action{{"Stop playback"},
                    ICON_MY_STOP,
-                   ImGuiKey_Space,
+                   ImGuiKey_K,
                    0,
                    [this]
                    {
@@ -1727,7 +1727,7 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    &m_play_stopped});
         add(Action{{"Play backward"},
                    ICON_MY_PLAY_BACKWARD,
-                   ImGuiMod_Shift | ImGuiKey_Space,
+                   ImGuiKey_J,
                    0,
                    [this]
                    {

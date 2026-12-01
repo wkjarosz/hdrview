@@ -1032,6 +1032,8 @@ private:
     void post_edit_preview(const EditPreview &preview);
     /// Let the tool in hand respond to this frame's input.
     void update_tool();
+    /// Whether Space is held, which lends the mouse to panning whatever the tool in hand.
+    static bool space_pans();
     /// What the tool in hand sees of the application this frame.
     ToolContext tool_context();
     /// Have the tool in hand finish any stroke it is drawing, before something else changes the image.

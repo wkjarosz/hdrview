@@ -281,6 +281,8 @@ std::optional<float2> HDRViewApp::preview_uv(float2 vp_pos) const
     return (pixel_at_vp_pos(vp_pos, w) - w.min) / w.size();
 }
 
+bool HDRViewApp::space_pans() { return ImGui::IsKeyDown(ImGuiKey_Space) && !ImGui::GetIO().WantTextInput; }
+
 void HDRViewApp::update_tool()
 {
     // A dialog may edit the image, so whatever the tool had under way ends first. A menu or a popup does not: the
@@ -341,9 +343,10 @@ void HDRViewApp::handle_mouse_interaction()
             zoom_at_vp_pos(scroll.y / 4.f, vp_mouse_pos);
     }
 
-    // under a dialog the tool in hand gets no mouse, and a drag pans as it does for the tools that take none
+    // under a dialog or with Space held the tool in hand gets no mouse, and a drag pans as it does for the tools
+    // that take none
     update_tool();
-    if (navigate_only || m_tools[size_t(m_mouse_mode)]->pans())
+    if (navigate_only || space_pans() || m_tools[size_t(m_mouse_mode)]->pans())
     {
         if (may_drag && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
         {

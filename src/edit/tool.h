@@ -73,6 +73,7 @@ struct ToolContext
     PaintColors *colors = nullptr; ///< The foreground and background colors, shared by every tool.
     /// The measurements kept, which the pixel inspector lists beside its watched pixels.
     std::vector<Measurement> *measurements = nullptr;
+    bool *show_probes = nullptr; ///< Whether the viewport draws the watched pixels and the measurements
     /// Whether the mouse is the viewport's this frame: over it, and over no window or dialog.
     bool  hovered = false;
     float zoom    = 1.f; ///< How many screen pixels one image pixel covers.

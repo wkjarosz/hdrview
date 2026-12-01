@@ -383,6 +383,17 @@ SHARED_FN float gradient_factor(int type, bool clamped, bool eased, vec2 start, 
         float turns =
             (atan2(start_to_end.y, start_to_end.x) - atan2(start_to_pixel.y, start_to_pixel.x)) / 6.283185307f;
         factor = turns - floor(turns);
+
+        // Across the ray toward the end the factor would jump from 1 back to 0. Within half a pixel of the ray it
+        // ramps between what it is at that distance to either side, which antialiases the edge.
+        float inv_d  = sqrt(inv_d2);
+        float along  = dot(start_to_pixel, start_to_end) * inv_d;
+        float across = (start_to_end.x * start_to_pixel.y - start_to_end.y * start_to_pixel.x) * inv_d;
+        if (along > 0.0f && abs(across) < 0.5f)
+        {
+            float edge = atan2(0.5f, along) / 6.283185307f;
+            factor     = edge + (1.0f - 2.0f * edge) * (across + 0.5f);
+        }
     }
 
     if (clamped || eased)

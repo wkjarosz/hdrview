@@ -19,12 +19,23 @@
 #include <limits>
 #include <optional>
 
-void draw_measurement(ImDrawList *draw_list, float2 start, float2 end, const std::string &label)
+void draw_measurement(ImDrawList *draw_list, const Measurement &m, float2 start, float2 end,
+                      const std::string &label)
 {
     draw_list->AddLine(start, end, IM_COL32_BLACK, 2.f);
     draw_list->AddLine(start, end, IM_COL32_WHITE, 1.f);
     ImGui::DrawCrosshairs(draw_list, start);
     ImGui::DrawCrosshairs(draw_list, end, label);
+
+    // the readout, on a white plate, where it leaves both ends clear
+    const std::string text = fmt::format("{:.1f} px, {:.1f}°", m.length(), m.angle());
+    const float2      size{ImGui::CalcTextSize(text.c_str())};
+    const float       pad = 0.3f * ImGui::GetFontSize();
+    if (length(end - start) < size.x + 2.f * pad + 3.f * ImGui::GetFontSize())
+        return;
+    const float2 corner = 0.5f * (start + end) - 0.5f * size;
+    draw_list->AddRectFilled(corner - pad, corner + size + pad, IM_COL32_WHITE, 2.f * pad);
+    draw_list->AddText(corner, IM_COL32_BLACK, text.c_str());
 }
 
 namespace
@@ -97,7 +108,8 @@ public:
         auto         draw_list = ImGui::GetBackgroundDrawList();
         const float2 start_pos = ctx.app_pos_at_pixel(float2(m_start_pixel) + 0.5f);
         if (is_valid(m_end_pixel))
-            draw_measurement(draw_list, start_pos, ctx.app_pos_at_pixel(float2(m_end_pixel) + 0.5f));
+            draw_measurement(draw_list, {m_start_pixel, m_end_pixel}, start_pos,
+                             ctx.app_pos_at_pixel(float2(m_end_pixel) + 0.5f));
         else
             ImGui::DrawCrosshairs(draw_list, start_pos);
     }
@@ -140,6 +152,27 @@ public:
     bool draw_options(ToolContext &ctx) override
     {
         ctx.icon(m_info.icon.c_str());
+        // ahead of the readout, which a narrow window cuts short
+        if (ctx.show_probes)
+        {
+            ImGui::Checkbox("Show in viewport", ctx.show_probes);
+            ImGui::Tooltip("Draw the measurements and the watched pixels over the image.");
+            ImGui::SameLine();
+        }
+        if (ctx.measurements)
+        {
+            ImGui::BeginDisabled(ctx.measurements->empty());
+            if (ImGui::Button("Clear"))
+            {
+                finish();
+                ctx.measurements->clear();
+                m_readout.reset();
+            }
+            ImGui::EndDisabled();
+            ImGui::Tooltip("Remove every measurement.");
+            ImGui::SameLine();
+        }
+
         ImGui::AlignTextToFramePadding();
         const bool live = m_dragging && is_valid(m_end_pixel);
         if (!live && !m_readout)

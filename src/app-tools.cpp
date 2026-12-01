@@ -30,8 +30,9 @@ ToolContext HDRViewApp::tool_context()
     ctx.edit             = edit_context(current_image());
     ctx.colors           = &m_paint_colors;
     ctx.measurements     = &m_measurements;
+    ctx.show_probes      = &m_draw_watched_pixels;
     ctx.zoom             = m_zoom;
-    ctx.hovered          = !io.WantCaptureMouse && app_pos_in_viewport(io.MousePos);
+    ctx.hovered          = !io.WantCaptureMouse && app_pos_in_viewport(io.MousePos) && !space_pans();
     ctx.pixel_at_app_pos = [this](float2 p) { return pixel_at_app_pos(p); };
     ctx.app_pos_at_pixel = [this](float2 p) { return app_pos_at_pixel(p); };
     ctx.tonemap          = [this](float4 v) { return tonemap_value(v); };
@@ -126,6 +127,23 @@ void HDRViewApp::create_tools()
             ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 18.f / 14.f);
             ImGui::DrawCrosshairs(ImGui::GetBackgroundDrawList(), float2{ImGui::GetIO().MousePos} + int2{18}, " +");
             ImGui::PopFont();
+        },
+        std::function<void()>{},
+        // as the ruler's: the controls ahead of the text, which a narrow window cuts short
+        [this](ToolContext &ctx)
+        {
+            ctx.icon(ICON_MY_WATCHED_PIXEL);
+            ImGui::Checkbox("Show in viewport", &m_draw_watched_pixels);
+            ImGui::Tooltip("Draw the watched pixels and the measurements over the image.");
+            ImGui::SameLine();
+            ImGui::BeginDisabled(m_watched_pixels.empty());
+            if (ImGui::Button("Clear"))
+                m_watched_pixels.clear();
+            ImGui::EndDisabled();
+            ImGui::Tooltip("Stop watching every pixel.");
+            ImGui::SameLine();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("Double-click to watch a pixel, or drag a watched pixel to move it.");
         });
 
     m_tools[MouseMode_Annotate] = make_unique<LambdaTool>(

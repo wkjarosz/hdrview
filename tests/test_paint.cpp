@@ -393,6 +393,11 @@ TEST_CASE("A gradient runs from 0 at its start to 1 at its end, along, around or
     const float down = gradient_factor(GRADIENT_ANGLE, false, false, start, end, float2{10.f, 40.f});
     CHECK(up == doctest::Approx(0.25f));
     CHECK(down == doctest::Approx(0.75f));
+    // On the ray toward the end, where a turn completes, it is half way from 1 back to 0, and a pixel to either
+    // side it is nearly there: nothing above the ray, with y down, and a whole turn below.
+    CHECK(gradient_factor(GRADIENT_ANGLE, false, false, start, end, past) == doctest::Approx(0.5f));
+    CHECK(gradient_factor(GRADIENT_ANGLE, false, false, start, end, past - float2{0.f, 1.f}) < 0.01f);
+    CHECK(gradient_factor(GRADIENT_ANGLE, false, false, start, end, past + float2{0.f, 1.f}) > 0.99f);
     // how far from the start makes no difference to it
     CHECK(gradient_factor(GRADIENT_ANGLE, false, false, start, end, float2{10.f, -500.f}) == doctest::Approx(up));
 

@@ -327,7 +327,7 @@ void HDRViewApp::draw_tool_decorations() const
             ImGui::DrawCrosshairs(draw_list, app_pos_at_pixel(m_watched_pixels[i].pixel + 0.5f),
                                   fmt::format(" {}", i + 1));
         for (int i = 0; i < (int)m_measurements.size(); ++i)
-            draw_measurement(draw_list, app_pos_at_pixel(float2(m_measurements[i].start) + 0.5f),
+            draw_measurement(draw_list, m_measurements[i], app_pos_at_pixel(float2(m_measurements[i].start) + 0.5f),
                              app_pos_at_pixel(float2(m_measurements[i].end) + 0.5f), fmt::format(" {}", i + 1));
         ImGui::PopFont();
     }
