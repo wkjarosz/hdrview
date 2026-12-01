@@ -283,6 +283,10 @@ std::optional<float2> HDRViewApp::preview_uv(float2 vp_pos) const
 
 void HDRViewApp::update_tool(bool hovered)
 {
+    // a menu, a popup or a dialog has the mouse from here on, so whatever a drag was doing ends where it got to
+    if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup))
+        finish_tool();
+
     ToolContext ctx = tool_context();
     ctx.hovered     = hovered;
     m_tools[size_t(m_mouse_mode)]->update(ctx);
@@ -350,8 +354,10 @@ void HDRViewApp::handle_mouse_interaction()
             if (m_steering_preview && !ImGui::IsKeyDown(ImGuiMod_Alt) && m_active_touches < 2)
                 if (const auto from = preview_uv(vp_mouse_pos - delta), to = preview_uv(vp_mouse_pos); from && to)
                 {
+                    // a tool's own preview, such as a gradient's, has no command behind it to steer
                     const EditPreview *p = edit_preview();
-                    steered = p->command->drag_preview(*from, *to, previewed_window(*p, current_image()).size());
+                    steered              = p && p->command &&
+                              p->command->drag_preview(*from, *to, previewed_window(*p, current_image()).size());
                 }
 
             // A second finger means a pinch, while the first still drives a synthesized left-drag, so

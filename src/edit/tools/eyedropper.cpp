@@ -76,8 +76,8 @@ public:
             const float a = color[alpha_slot];
             for (int k = 0; k < alpha_slot; ++k) color[k] = a > 0.f ? color[k] / a : 0.f;
         }
-        // a single channel is a gray
-        if (group.num_channels == 1)
+        // a lone channel, or Y beside its alpha, is a gray
+        if (group_is_gray(group.type))
             color.y = color.z = color.x;
         color.w = 1.f;
         return true;

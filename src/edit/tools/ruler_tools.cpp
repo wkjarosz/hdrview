@@ -17,6 +17,7 @@
 
 #include <hello_imgui/hello_imgui.h>
 #include <limits>
+#include <optional>
 
 namespace
 {
@@ -86,8 +87,7 @@ public:
 
         if (ImGui::IsKeyPressed(ImGuiKey_Escape))
         {
-            m_dragging    = false;
-            m_end_pixel.x = k_invalid;
+            finish();
             return;
         }
 
@@ -103,6 +103,16 @@ public:
         {
             m_dragging = false;
             m_released = true;
+        }
+    }
+
+    /// A drag under way is dropped, so that it cannot end as an edit once something else has had the image.
+    void finish() override
+    {
+        if (m_dragging)
+        {
+            m_dragging    = false;
+            m_end_pixel.x = k_invalid;
         }
     }
 
@@ -127,7 +137,11 @@ protected:
     static bool is_valid(const int2 &p) { return p.x != k_invalid; }
 
     /// The context an edit along the ruler runs in: the visible group, within the selection and \p reach.
-    static EditContext edit_within(const ToolContext &ctx, Box2i reach)
+    /**
+        Nothing when the two share no pixel: a rectangle without volume would mean "no selection" to the edit, which
+        would then run over the whole image.
+    */
+    static std::optional<EditContext> edit_within(const ToolContext &ctx, Box2i reach)
     {
         EditContext edit            = ctx.edit;
         edit.subject.scope          = EditSubject::Scope_CurrentGroup;
@@ -135,6 +149,8 @@ protected:
         // an empty selection means "no selection", not "select nothing"
         if (edit.roi.has_volume())
             reach.intersect(edit.roi);
+        if (!reach.has_volume())
+            return std::nullopt;
         edit.roi = reach;
         return edit;
     }
@@ -176,17 +192,25 @@ public:
         if (!m_released || !can_edit(ctx.edit.image))
             return;
 
+        // the line is drawn, or not, and the ruler is put away either way
+        const int2 start = m_start_pixel, end = m_end_pixel;
+        m_end_pixel.x = k_invalid;
+
         const Image &img = *ctx.edit.image;
 
         // how much the line covers each pixel around it
         Box2i reach;
-        reach.enclose(m_start_pixel);
-        reach.enclose(m_end_pixel);
+        reach.enclose(start);
+        reach.enclose(end);
         const int margin = int(std::ceil(m_width)) + 2;
         reach.min -= margin;
         reach.max += margin + 1;
+        const auto edit = edit_within(ctx, reach);
+        if (!edit)
+            return;
+
         Array2Df coverage{reach.size(), 0.f};
-        ::draw_line(m_start_pixel.x, m_start_pixel.y, m_end_pixel.x, m_end_pixel.y, m_width,
+        ::draw_line(start.x, start.y, end.x, end.y, m_width,
                     [&](int x, int y, float alpha)
                     {
                         if (reach.contains(int2{x, y}))
@@ -200,9 +224,8 @@ public:
         const int    alpha_slot = premultiplying_alpha_slot(img);
         const int    g          = img.active_group_index(Target_Primary);
         const int    n          = img.is_valid_group(g) ? img.groups[size_t(g)].num_channels : 0;
-        modify_group(edit_within(ctx, reach), m_info.name, [&](const float4 &c, int2 p)
+        modify_group(*edit, m_info.name, [&](const float4 &c, int2 p)
                      { return paint_over(c, color, coverage(p - reach.min), n, alpha_slot); });
-        m_end_pixel.x = k_invalid;
     }
 
     void draw(const ToolContext &ctx) const override
@@ -280,20 +303,26 @@ public:
             return;
 
         const GradientEdit g    = gradient(ctx);
-        const EditContext  edit = edit_within(ctx, ctx.edit.image->data_window);
+        const auto         edit = edit_within(ctx, ctx.edit.image->data_window);
+        if (!edit)
+        {
+            if (m_released)
+                m_end_pixel.x = k_invalid;
+            return;
+        }
 
         // the viewport shows the gradient while it is dragged, through the code that lays it down on release
         if (m_dragging)
         {
             if (ctx.preview)
-                ctx.preview(make_gradient_preview(edit, g));
+                ctx.preview(make_gradient_preview(*edit, g));
             return;
         }
         if (!m_released)
             return;
 
         // draw a gradient from the previously clicked point
-        modify_group(edit, m_info.name,
+        modify_group(*edit, m_info.name,
                      [&g](const float4 &c, int2 p)
                      {
                          const float t =

@@ -29,6 +29,9 @@ namespace
 
 constexpr int k_invalid = std::numeric_limits<int>::lowest();
 
+/// The largest brush, whose mask is this many pixels to each side of its center.
+constexpr int k_max_radius = 300;
+
 /// A slider one options-bar slot wide showing a percentage, for a setting between 0 and 1.
 bool percent_slider(const char *id, const char *label, float &value, float width, const char *tooltip)
 {
@@ -55,7 +58,7 @@ public:
     {
         int radius = m_brush.radius();
         ImGui::SetNextItemWidth(HelloImGui::EmSize(8));
-        if (ImGui::SliderInt("##BrushSize", &radius, 1, 300, "Size: %d px", ImGuiSliderFlags_Logarithmic))
+        if (ImGui::SliderInt("##BrushSize", &radius, 1, k_max_radius, "Size: %d px", ImGuiSliderFlags_Logarithmic))
             m_brush.set_radius(radius);
         ImGui::Tooltip("Decrease ([) or increase (]) the brush radius.");
         ImGui::SameLine();
@@ -101,8 +104,8 @@ public:
                 m_brush.set_radius(m_brush.radius() +
                                    std::min(-1, (int)ceil(m_brush.radius() / 1.1 - m_brush.radius())));
             if (ImGui::IsKeyPressed(ImGuiKey_RightBracket))
-                m_brush.set_radius(m_brush.radius() +
-                                   std::max(1, (int)ceil(m_brush.radius() * 1.1 - m_brush.radius())));
+                m_brush.set_radius(std::min(
+                    k_max_radius, m_brush.radius() + std::max(1, (int)ceil(m_brush.radius() * 1.1 - m_brush.radius()))));
         }
 
         const int2 pixel = ctx.mouse_pixel();
@@ -163,7 +166,7 @@ public:
 
     void load(const json &j) override
     {
-        m_brush.set_radius(std::clamp(j.value("size", m_brush.radius()), 1, 300));
+        m_brush.set_radius(std::clamp(j.value("size", m_brush.radius()), 1, k_max_radius));
         m_brush.set_hardness(j.value("hardness", m_brush.hardness()));
         m_brush.set_flow(j.value("flow", m_brush.flow()));
         m_brush.set_angle(j.value("angle", m_brush.angle()));

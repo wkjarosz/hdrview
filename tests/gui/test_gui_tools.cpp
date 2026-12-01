@@ -196,6 +196,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                              {
                                  app->set_mouse_mode(MouseMode_PanZoom);
                                  app->paint_colors() = PaintColors{};
+                                 app->roi()          = Box2i{};
                              }};
 
         auto samples = [](const ImagePtr &img)
@@ -271,6 +272,27 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                 }
 
             on_main_thread(ctx, [app] { app->undo(); });
+            IM_CHECK(samples(img) == before);
+
+            // a drag another tool was chosen in the middle of is dropped, not finished on coming back to this one
+            if (c.mode == MouseMode_Line || c.mode == MouseMode_Gradient)
+            {
+                ctx->MouseMoveToPos(ImVec2(from));
+                ctx->MouseDown(ImGuiMouseButton_Left);
+                ctx->MouseMoveToPos(ImVec2(to));
+                app->set_mouse_mode(MouseMode_PanZoom);
+                ctx->MouseUp(ImGuiMouseButton_Left);
+                ctx->Yield(2);
+                app->set_mouse_mode(c.mode);
+                ctx->MouseMoveToPos(ImVec2(from));
+                ctx->Yield(2);
+                IM_CHECK(!img->history.has_undo());
+            }
+
+            // and a selection that shares no pixel with the image leaves a tool nothing to edit
+            app->roi() = Box2i{img->data_window.max + 10, img->data_window.max + 20};
+            drag(ctx, from, to - from);
+            IM_CHECK(!img->history.has_undo());
             IM_CHECK(samples(img) == before);
         }
 
