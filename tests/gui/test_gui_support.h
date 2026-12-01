@@ -23,6 +23,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -266,18 +267,57 @@ inline void drag(ImGuiTestContext *ctx, float2 from, float2 by, ImGuiKeyChord mo
 
 /// A point of the edit preview, in app coordinates, that lies in the viewport clear of the window \p dialog.
 /**
-    Tried at the middle of each side of the viewport in turn, which a dialog centered over it leaves clear.
+    Found by scanning the viewport outwards from its middle, and, if the dialog covers everything the preview
+    reaches, by moving the dialog into a corner and scanning again. Both the preview's extent and the dialog's
+    depend on the window's size and on how far the display scales the interface, so neither is assumed.
 */
 inline std::optional<float2> preview_point(ImGuiTestContext *ctx, const char *dialog)
 {
     auto        *app    = hdrview();
     ImGuiWindow *window = ctx->WindowInfo(dialog).Window;
-    for (const float2 t : {float2{0.1f, 0.5f}, float2{0.9f, 0.5f}, float2{0.5f, 0.1f}, float2{0.5f, 0.9f}})
+    if (!window)
+        return std::nullopt;
+
+    // Searched rather than guessed at a few fixed fractions: where the preview falls in the viewport is a
+    // property of the window's size and of what is being previewed -- a shift covers about what the image
+    // does, a remap is its output fitted to the view -- so no one set of fractions lands on both. The scan
+    // works outwards from the middle, where a preview is, so the point comes back with room around it.
+    constexpr int k_steps = 9;
+    auto          scan    = [&]() -> std::optional<float2>
     {
-        const float2 vp = t * app->viewport_size(), at = app->app_pos_at_vp_pos(vp);
-        const auto   uv = app->preview_uv(vp);
-        if (uv && la::all(la::gequal(*uv, float2{0.f})) && la::all(la::lequal(*uv, float2{1.f})) && window &&
-            !window->Rect().Contains(ImVec2(at)))
+        for (int ring = 0; ring <= k_steps / 2; ++ring)
+            for (int j = 0; j < k_steps; ++j)
+                for (int i = 0; i < k_steps; ++i)
+                {
+                    // the ring this candidate sits on, as Chebyshev distance from the middle of the grid
+                    if (std::max(std::abs(i - k_steps / 2), std::abs(j - k_steps / 2)) != ring)
+                        continue;
+
+                    const float2 t{(i + 0.5f) / k_steps, (j + 0.5f) / k_steps};
+                    const float2 vp = t * app->viewport_size();
+                    const float2 at = app->app_pos_at_vp_pos(vp);
+                    const auto   uv = app->preview_uv(vp);
+                    if (uv && la::all(la::gequal(*uv, float2{0.f})) && la::all(la::lequal(*uv, float2{1.f})) &&
+                        !window->Rect().Contains(ImVec2(at)))
+                        return at;
+                }
+        return std::nullopt;
+    };
+
+    if (auto at = scan())
+        return at;
+
+    // The dialog can cover every point the preview reaches: it is sized in em, so a display that scales the
+    // interface up grows the dialog while the preview, drawn at the image's zoom, stays where it is. Move it
+    // into a corner, which is what a user would do, and look again.
+    const ImGuiViewport *screen = ImGui::GetMainViewport();
+    for (const ImVec2 corner :
+         {ImVec2{screen->WorkPos.x, screen->WorkPos.y + screen->WorkSize.y - window->Size.y},
+          ImVec2{screen->WorkPos.x + screen->WorkSize.x - window->Size.x, screen->WorkPos.y}})
+    {
+        ctx->WindowMove(dialog, corner);
+        ctx->Yield(2);
+        if (auto at = scan())
             return at;
     }
     return std::nullopt;

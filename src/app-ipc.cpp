@@ -13,6 +13,7 @@
 #include "image.h"
 #include "imageio/image_loader.h"
 #include "imgui_ext.h"
+#include "ipc/ipc_target.h"
 
 #include <hello_imgui/dpi_aware.h>
 #include <spdlog/fmt/fmt.h>
@@ -22,11 +23,21 @@
 
 #if HDRVIEW_ENABLE_IPC
 
-int HDRViewApp::image_index_by_name(std::string_view name) const
+int ipc_live_image_index(const std::vector<ImagePtr> &images, std::string_view name)
 {
-    for (int i = 0; i < num_images(); ++i)
-        if (m_images[size_t(i)]->filename == name)
-            return i;
+    for (size_t i = 0; i < images.size(); ++i)
+        if (images[i]->is_live && images[i]->filename == name)
+            return int(i);
+    return -1;
+}
+
+int ipc_image_index(const std::vector<ImagePtr> &images, std::string_view name)
+{
+    if (const int live = ipc_live_image_index(images, name); live >= 0)
+        return live;
+    for (size_t i = 0; i < images.size(); ++i)
+        if (images[i]->filename == name)
+            return int(i);
     return -1;
 }
 
@@ -230,7 +241,7 @@ void HDRViewApp::apply_ipc_open(const IpcOpenImage &info)
 
 void HDRViewApp::apply_ipc_reload(const IpcReloadImage &info)
 {
-    const int idx = image_index_by_name(info.name);
+    const int idx = ipc_image_index(m_images, info.name);
     if (!is_valid(idx))
     {
         spdlog::warn("Cannot reload '{}': no such image is open.", info.name);
@@ -241,7 +252,7 @@ void HDRViewApp::apply_ipc_reload(const IpcReloadImage &info)
 
 void HDRViewApp::apply_ipc_close(const IpcCloseImage &info)
 {
-    const int idx = image_index_by_name(info.name);
+    const int idx = ipc_image_index(m_images, info.name);
     if (!is_valid(idx))
     {
         spdlog::warn("Cannot close '{}': no such image is open.", info.name);
@@ -273,8 +284,9 @@ void HDRViewApp::apply_ipc_create(const IpcCreateImage &info)
         return;
     }
 
-    // recreating an existing name replaces it in place, matching tev, whose CreateImage overwrites
-    const int existing = image_index_by_name(info.name);
+    // Recreating a live image replaces it in place, matching tev, whose CreateImage overwrites. Any other image of
+    // that name, a file or a duplicate that may hold edits, is the user's and stays as it is beside the new one.
+    const int existing = ipc_live_image_index(m_images, info.name);
     if (is_valid(existing))
         m_images[size_t(existing)] = image;
     else
@@ -292,7 +304,7 @@ void HDRViewApp::apply_ipc_create(const IpcCreateImage &info)
 
 void HDRViewApp::apply_ipc_vector_graphics(const IpcVectorGraphics &info)
 {
-    const int idx = image_index_by_name(info.name);
+    const int idx = ipc_image_index(m_images, info.name);
     if (!is_valid(idx))
     {
         spdlog::warn("Cannot draw over '{}': no such image is open.", info.name);
@@ -311,10 +323,14 @@ void HDRViewApp::apply_ipc_vector_graphics(const IpcVectorGraphics &info)
 
 void HDRViewApp::apply_ipc_update(const IpcUpdateImage &info)
 {
-    const int idx = image_index_by_name(info.name);
+    // Only into an image a renderer created: any other may hold edits and a history the tile would overwrite.
+    const int idx = ipc_live_image_index(m_images, info.name);
     if (!is_valid(idx))
     {
-        spdlog::warn("Cannot update '{}': no such image is open. Send a CreateImage first.", info.name);
+        if (is_valid(ipc_image_index(m_images, info.name)))
+            spdlog::error("Cannot update '{}': it was not created over IPC. Send a CreateImage first.", info.name);
+        else
+            spdlog::error("Cannot update '{}': no such image is open. Send a CreateImage first.", info.name);
         return;
     }
 
