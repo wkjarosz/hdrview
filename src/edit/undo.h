@@ -94,6 +94,42 @@ private:
     std::vector<Array2Df> m_pixels; ///< One per entry of m_channels, sized to m_bounds
 };
 
+/// The tiles of some channels a paint stroke reached, saved before it painted them.
+/**
+    Undo and redo both swap the stored pixels with the image's, as ChannelRectUndo does for one rectangle.
+*/
+class TilesUndo : public UndoEntry
+{
+public:
+    struct Tile
+    {
+        Box2i                 box;    ///< In channel-local coordinates
+        std::vector<Array2Df> pixels; ///< One per channel, sized to box
+    };
+
+    /**
+        \param channels Indices into Image::channels
+        \param tiles    The pixels to put back, which the image no longer holds
+        \param name     Shown beside "Undo"/"Redo"
+    */
+    TilesUndo(std::vector<int> channels, std::vector<Tile> tiles, std::string name) :
+        m_name(std::move(name)), m_channels(std::move(channels)), m_tiles(std::move(tiles))
+    {
+    }
+
+    void        undo(Image &img) override { swap(img); }
+    void        redo(Image &img) override { swap(img); }
+    std::string name() const override { return m_name; }
+    size_t      memory_usage() const override;
+
+private:
+    void swap(Image &img);
+
+    std::string       m_name;
+    std::vector<int>  m_channels;
+    std::vector<Tile> m_tiles;
+};
+
 /// An image's whole channel list and windows, for cropping, resizing, and anything that adds or removes one.
 class StructureUndo : public UndoEntry
 {

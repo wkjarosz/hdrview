@@ -66,6 +66,37 @@ size_t ChannelRectUndo::memory_usage() const
     return total;
 }
 
+void TilesUndo::swap(Image &img)
+{
+    for (Tile &tile : m_tiles)
+    {
+        const int2 extent = tile.box.size();
+        for (size_t i = 0; i < m_channels.size(); ++i)
+        {
+            Channel &channel = img.channels[size_t(m_channels[i])];
+
+            // read what is there now before overwriting it, so this entry ends up holding the other direction
+            Array2Df displaced{extent};
+            for (int y = 0; y < extent.y; ++y)
+                for (int x = 0; x < extent.x; ++x) displaced(x, y) = channel(tile.box.min.x + x, tile.box.min.y + y);
+
+            channel.upload_tile(tile.box, tile.pixels[i].data());
+            tile.pixels[i] = std::move(displaced);
+        }
+    }
+
+    // statistics and histograms are cached against this; see Image::content_version
+    ++img.content_version;
+}
+
+size_t TilesUndo::memory_usage() const
+{
+    size_t total = 0;
+    for (const auto &t : m_tiles)
+        for (const auto &p : t.pixels) total += size_t(p.num_elements()) * sizeof(float);
+    return total;
+}
+
 ColorMetadata ColorMetadata::of(const Image &img)
 {
     return {img.chromaticities,    img.adopted_neutral,
