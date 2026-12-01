@@ -194,7 +194,11 @@ public:
             return true;
         }
 
-        const Measurement m = live ? Measurement{m_start_pixel, m_end_pixel} : *m_readout;
+        // an end being moved belongs to a measurement in the list, which has its ends the right way around
+        const bool        moving = live && m_grab && m_grab->index < m_grab->list->size();
+        const Measurement m      = moving ? (*m_grab->list)[m_grab->index]
+                                   : live ? Measurement{m_start_pixel, m_end_pixel}
+                                          : *m_readout;
         const int2        d = m.end - m.start;
         ImGui::TextUnformatted(fmt::format("Start: ({}, {})   End: ({}, {})   Δ: ({}, {})   Distance: {:.2f} px   "
                                            "Angle: {:.2f}°",
@@ -452,11 +456,27 @@ public:
                            ImGuiSliderFlags_AlwaysClamp);
         ImGui::Tooltip("How wide a stroke runs around the line, in the other of the two colors.");
         ImGui::SameLine();
-        ImGui::SetNextItemWidth(HelloImGui::EmSize(7));
-        int caps = m_round_caps;
-        if (ImGui::Combo("##LineCaps", &caps, "Flat caps\0Round caps\0"))
-            m_round_caps = caps != 0;
-        ImGui::SameLine();
+        // the two caps as a pair of buttons, each drawn as the end of a line that has it
+        for (bool round : {false, true})
+        {
+            const float h = ImGui::GetFrameHeight();
+            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(m_round_caps == round ? ImGuiCol_ButtonActive
+                                                                                                    : ImGuiCol_Button));
+            if (ImGui::Button(round ? "##RoundCaps" : "##FlatCaps", ImVec2(1.4f * h, h)))
+                m_round_caps = round;
+            ImGui::PopStyleColor();
+            ImGui::Tooltip(round ? "Round the line's ends." : "End the line square.");
+
+            const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+            const float  t = 0.45f * h, cy = 0.5f * (lo.y + hi.y), tip = lo.x + 0.7f * (hi.x - lo.x);
+            const ImU32  color = ImGui::GetColorU32(ImGuiCol_Text);
+            auto        *dl    = ImGui::GetWindowDrawList();
+            dl->AddRectFilled(ImVec2(lo.x, cy - 0.5f * t), ImVec2(tip - (round ? 0.5f * t : 0.f), cy + 0.5f * t),
+                              color);
+            if (round)
+                dl->AddCircleFilled(ImVec2(tip - 0.5f * t, cy), 0.5f * t, color);
+            ImGui::SameLine(0.f, round ? -1.f : 1.f);
+        }
         draw_apply_options(ctx);
         return true;
     }
