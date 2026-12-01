@@ -362,26 +362,9 @@ void HDRViewApp::draw_tool_decorations() const
         }
     }
 
-    float2 pos = ImGui::GetIO().MousePos;
-    if (m_mouse_mode == MouseMode_RectangularSelection)
-    {
-        // draw selection indicator
-        ImGui::AddTextAligned(draw_list, pos + int2{18} + int2{1, 1}, IM_COL32_BLACK, ICON_MY_SELECT, {0.5f, 0.5f});
-        ImGui::AddTextAligned(draw_list, pos + int2{18}, IM_COL32_WHITE, ICON_MY_SELECT, {0.5f, 0.5f});
-    }
-    else if (m_mouse_mode == MouseMode_ColorInspector)
-    {
-        // draw pixel watcher indicator
-        ImGui::DrawCrosshairs(draw_list, pos + int2{18}, " +");
-    }
-    else if (m_mouse_mode == MouseMode_Annotate)
-    {
-        // draw annotate indicator
-        ImGui::AddTextAligned(draw_list, pos + int2{18} + int2{1, 1}, IM_COL32_BLACK, ICON_MY_ANNOTATE, {0.5f, 0.5f});
-        ImGui::AddTextAligned(draw_list, pos + int2{18}, IM_COL32_WHITE, ICON_MY_ANNOTATE, {0.5f, 0.5f});
-    }
-
     ImGui::PopFont();
+
+    m_tools[size_t(m_mouse_mode)]->draw(const_cast<HDRViewApp *>(this)->tool_context());
 }
 
 void HDRViewApp::draw_image() const

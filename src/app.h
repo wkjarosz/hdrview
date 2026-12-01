@@ -14,6 +14,7 @@
 #include "edit/filters.h"
 #include "edit/preview.h"
 #include "edit/subject.h"
+#include "edit/tool.h"
 #include "edit/undo.h"
 #include "imageio/image_loader.h"
 #include "imgui_ext.h"
@@ -490,6 +491,10 @@ public:
 
     /// The tool the mouse is currently in.
     MouseMode mouse_mode() const { return m_mouse_mode; }
+    /// The tool the given mode names.
+    Tool &tool(MouseMode m) { return *m_tools[size_t(m)]; }
+    /// The foreground and background colors the tools paint with.
+    PaintColors &paint_colors() { return m_paint_colors; }
     /// Switch to the given tool.
     /**
         The only way to set the mode: it also updates the m_mouse_mode_enabled array the tool actions
@@ -1010,7 +1015,22 @@ private:
     /**
         The tool actions point their Action::p_selected at these.
     */
-    bool m_mouse_mode_enabled[MouseMode_COUNT] = {true, false, false, false};
+    bool m_mouse_mode_enabled[MouseMode_COUNT] = {true};
+
+    /// The tools, indexed by MouseMode_; see create_tools().
+    std::vector<ToolPtr> m_tools;
+    PaintColors          m_paint_colors; ///< The foreground and background colors the tools paint with.
+
+    /// Make every tool: those wrapping state kept here, and those from edit/tools.h.
+    void create_tools();
+    /// Let the tool in hand respond to this frame's input; \p hovered says whether the mouse is the viewport's.
+    void update_tool(bool hovered);
+    /// What the tool in hand sees of the application this frame.
+    ToolContext tool_context();
+    /// Have the tool in hand finish any stroke it is drawing, before something else changes the image.
+    void finish_tool();
+    /// Draw the foreground and background color wells, each opening an HDR color picker.
+    void draw_paint_color_wells();
 
     /// Choose the shape the annotate tool draws; the tool's own icon follows it.
     void set_annotation_shape(Annotation::Shape shape);

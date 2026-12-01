@@ -677,6 +677,10 @@ void HDRViewApp::draw_top_toolbar()
 
     auto img = current_image();
 
+    // the tool in hand's settings, for a tool that has any, in place of the view's
+    if (ToolContext ctx = tool_context(); m_tools[size_t(m_mouse_mode)]->draw_options(ctx))
+        return;
+
     ImGui::BeginGroup();
     ImGui::AlignTextToFramePadding();
     ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 16.f / 14.f);

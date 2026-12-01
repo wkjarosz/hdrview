@@ -281,6 +281,13 @@ std::optional<float2> HDRViewApp::preview_uv(float2 vp_pos) const
     return (pixel_at_vp_pos(vp_pos, w) - w.min) / w.size();
 }
 
+void HDRViewApp::update_tool(bool hovered)
+{
+    ToolContext ctx = tool_context();
+    ctx.hovered     = hovered;
+    m_tools[size_t(m_mouse_mode)]->update(ctx);
+}
+
 void HDRViewApp::handle_mouse_interaction()
 {
     auto &io = ImGui::GetIO();
@@ -304,9 +311,12 @@ void HDRViewApp::handle_mouse_interaction()
         }
         else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
             m_dragging_around_dialog = m_steering_preview = false;
-        if (!around && !m_dragging_around_dialog)
-            return;
         navigate_only = true;
+        if (!around && !m_dragging_around_dialog)
+        {
+            update_tool(false);
+            return;
+        }
         // a drag of one of the dialog's own widgets, carried out over the viewport, is the widget's
         may_drag   = m_dragging_around_dialog;
         may_scroll = around && (m_dragging_around_dialog || !ImGui::IsMouseDown(ImGuiMouseButton_Left));
@@ -327,35 +337,9 @@ void HDRViewApp::handle_mouse_interaction()
             zoom_at_vp_pos(scroll.y / 4.f, vp_mouse_pos);
     }
 
-    const MouseMode mouse_mode = navigate_only ? MouseMode(MouseMode_PanZoom) : m_mouse_mode;
-    if (mouse_mode == MouseMode_RectangularSelection)
-    {
-        // set m_roi based on dragged region
-        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-            m_roi_live = Box2i{int2{0}};
-        else if (ImGui::IsMouseDragging(ImGuiMouseButton_Left))
-        {
-            m_roi_live.make_empty();
-            m_roi_live.enclose(int2{pixel_at_app_pos(io.MouseClickedPos[0])});
-            m_roi_live.enclose(int2{pixel_at_app_pos(io.MousePos)});
-        }
-        else if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
-            m_roi = m_roi_live;
-    }
-    else if (mouse_mode == MouseMode_Annotate)
-        handle_annotate_tool();
-    else if (mouse_mode == MouseMode_ColorInspector)
-    {
-        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-            // add watched pixel
-            m_watched_pixels.emplace_back(WatchedPixel{int2{pixel_at_app_pos(io.MousePos)}});
-        else if (ImGui::IsMouseDragging(ImGuiMouseButton_Left))
-        {
-            if (m_watched_pixels.size())
-                m_watched_pixels.back().pixel = int2{pixel_at_app_pos(io.MousePos)};
-        }
-    }
-    else
+    // under a dialog the tool in hand gets no mouse, and a drag pans as it does for the tools that take none
+    update_tool(!navigate_only && app_pos_in_viewport(io.MousePos));
+    if (navigate_only || m_tools[size_t(m_mouse_mode)]->pans())
     {
         if (may_drag && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
         {

@@ -1,0 +1,148 @@
+//
+// Copyright (C) Wojciech Jarosz. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can
+// be found in the LICENSE.txt file.
+//
+
+#pragma once
+
+#include "edit/command.h"
+#include "fwd.h"
+#include "json.h"
+
+#include <cmath>
+#include <functional>
+#include <imgui.h>
+#include <memory>
+#include <string>
+#include <vector>
+
+/// The foreground and background colors the tools paint with.
+/**
+    Linear values in the primaries of whichever image they land on, each with an exposure in stops so a color can
+    reach past 1 while its well still shows a hue.
+*/
+struct PaintColors
+{
+    float4 foreground{0.f, 0.f, 0.f, 1.f}, background{1.f, 1.f, 1.f, 1.f};
+    float  foreground_exposure = 0.f, background_exposure = 0.f;
+
+    /// The foreground color, or the background one, with its exposure applied.
+    float4 exposed(bool background_color = false) const
+    {
+        const float4 &c = background_color ? background : foreground;
+        const float   s = std::pow(2.f, background_color ? background_exposure : foreground_exposure);
+        return float4{c.x * s, c.y * s, c.z * s, c.w};
+    }
+};
+
+/// What a tool sees of the application for one frame: the image under the mouse, and the view it is shown through.
+/**
+    Filled in by HDRViewApp::tool_context(), and by the tests directly. A tool reads the mouse and the keyboard
+    from Dear ImGui itself, as any widget does.
+*/
+struct ToolContext
+{
+    EditContext  edit;             ///< The current image and the selection; see EditContext.
+    PaintColors *colors = nullptr; ///< The foreground and background colors, shared by every tool.
+    /// Whether the mouse is the viewport's this frame: over it, and over no window or dialog.
+    bool  hovered = false;
+    float zoom    = 1.f; ///< How many screen pixels one image pixel covers.
+
+    std::function<float2(float2)> pixel_at_app_pos; ///< Where in the image a position in the window falls.
+    std::function<float2(float2)> app_pos_at_pixel; ///< Where in the window a position in the image is drawn.
+    std::function<float4(float4)> tonemap;          ///< An image value as the viewport would show it.
+
+    /// The image pixel under the mouse.
+    int2 mouse_pixel() const
+    {
+        const float2 p = pixel_at_app_pos(float2{ImGui::GetIO().MousePos});
+        return int2{int(std::floor(p.x)), int(std::floor(p.y))};
+    }
+};
+
+/// One of the things the mouse can do over the viewport: what it is called, what it draws, and what it does.
+/**
+    Add one by writing a subclass and handing it out from a make_*_tool() (edit/tools.h). Settings live as members,
+    so they persist while the application runs, and through save() and load() between runs. Everything is called
+    once a frame, for the tool in hand only: there are no widgets to build or keep in step.
+*/
+class Tool
+{
+public:
+    /// Everything the action registry, the Tools menu and the tool palette need to address this tool.
+    struct Info
+    {
+        std::string   name; ///< Shown in the menu; also the key the action registry and the tests address it by.
+        std::string   icon;
+        ImGuiKeyChord chord = ImGuiKey_None;
+        std::string   tooltip;
+    };
+
+    explicit Tool(Info info) : m_info(std::move(info)) {}
+    virtual ~Tool() = default;
+
+    const Info &info() const { return m_info; }
+
+    /// Whether a drag over the viewport pans the view, as it does for the tools that take no drags themselves.
+    virtual bool pans() const { return false; }
+
+    /// Draw the tool's settings into the options bar, or return false to leave the bar to the view's controls.
+    virtual bool draw_options(ToolContext &) { return false; }
+
+    /// Respond to the mouse and the keyboard; called every frame there is an image, whether or not ctx.hovered.
+    virtual void update(ToolContext &) {}
+
+    /// Draw the tool's decorations over the viewport, such as the outline of a brush.
+    virtual void draw(const ToolContext &) const {}
+
+    /// Called when the tool is chosen while it is already the one in hand.
+    virtual void reselect() {}
+
+    /// Finish whatever spans frames, such as a stroke, before something else changes the image or the tool.
+    virtual void finish() {}
+
+    /// Write the tool's settings into \p j, and read them back.
+    virtual void save(json &) const {}
+    virtual void load(const json &) {}
+
+protected:
+    Info m_info;
+};
+
+using ToolPtr = std::unique_ptr<Tool>;
+
+/// A tool given as functions, for the ones whose state the application already keeps.
+class LambdaTool final : public Tool
+{
+public:
+    LambdaTool(Info info, bool pans, std::function<void(ToolContext &)> update,
+               std::function<void(const ToolContext &)> draw, std::function<void()> reselect = {}) :
+        Tool(std::move(info)), m_pans(pans), m_update(std::move(update)), m_draw(std::move(draw)),
+        m_reselect(std::move(reselect))
+    {
+    }
+
+    bool pans() const override { return m_pans; }
+    void update(ToolContext &ctx) override
+    {
+        if (m_update)
+            m_update(ctx);
+    }
+    void draw(const ToolContext &ctx) const override
+    {
+        if (m_draw)
+            m_draw(ctx);
+    }
+    void reselect() override
+    {
+        if (m_reselect)
+            m_reselect();
+    }
+
+private:
+    bool                                     m_pans;
+    std::function<void(ToolContext &)>       m_update;
+    std::function<void(const ToolContext &)> m_draw;
+    std::function<void()>                    m_reselect;
+};

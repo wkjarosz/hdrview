@@ -39,6 +39,16 @@ struct StrokeSettings
     bool smoothing = true; ///< Whether to connect the mouse positions with a smooth curve, not line segments
 };
 
+/// Which channel of \p img's visible group is an alpha that premultiplies the others, or -1.
+int premultiplying_alpha_slot(const Image &img);
+
+/// \p dst with \p color laid over it by \p a, as EDIT_FILL_BLEND does it, in the first \p n slots.
+/**
+    \p alpha_slot is premultiplying_alpha_slot()'s; without one, the slots are data that take the color's by its
+    alpha times \p a.
+*/
+float4 paint_over(const float4 &dst, const float4 &color, float a, int n, int alpha_slot);
+
 /// One stroke of a brush tool, from the mouse going down to it coming back up: one undoable edit.
 /**
     The stroke keeps how much the brush has covered each pixel, and the image shows the pixels as they were when

@@ -8,15 +8,19 @@
 
 #include "app.h"
 #include "test_gui_registry.h"
+#include "test_gui_support.h"
 
 #include "imgui_internal.h"
 #include "imgui_test_engine/imgui_te_context.h"
 #include "imgui_test_engine/imgui_te_engine.h"
 
+#include <cmath>
 #include <cstring>
 #include <string>
+#include <vector>
 
 using std::string;
+using namespace hdrview_test;
 
 static bool is_selected(const char *name) { return *hdrview()->action(name).p_selected; }
 
@@ -40,9 +44,7 @@ static string palette_tool_ref(const char *action_name)
 
 /// True when the palette is expanded; collapsed, ImGui submits its title bar and nothing else.
 static bool palette_expanded(ImGuiTestContext *ctx)
-{
-    return ctx->ItemExists(palette_tool_ref("Rectangular select").c_str());
-}
+{ return ctx->ItemExists(palette_tool_ref("Rectangular select").c_str()); }
 
 /// Puts the palette in a known state: its visibility and collapsed state come from the user's settings.
 static void show_and_expand_palette(ImGuiTestContext *ctx)
@@ -130,8 +132,8 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         // pixels, so fractional padding or spacing shows up as a bottom edge tighter than the top one
         {
             ImGuiTestItemInfo first = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(0)).c_str());
-            ImGuiTestItemInfo last =
-                ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(MouseMode_COUNT - 1)).c_str());
+            // the color wells come after the last tool, and are as tall as a button
+            ImGuiTestItemInfo last = ctx->ItemInfo(PALETTE "/background/Background color");
             IM_CHECK_EQ(first.RectFull.Min.y - (w->Pos.y + w->TitleBarHeight),
                         (w->Pos.y + w->Size.y) - last.RectFull.Max.y);
             IM_CHECK_EQ(first.RectFull.Min.x - w->Pos.x, (w->Pos.x + w->Size.x) - first.RectFull.Max.x);
@@ -181,5 +183,109 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         ctx->SetRef("");
         ctx->Yield(4);
         IM_CHECK(palette_expanded(ctx));
+    };
+
+    // The tools that edit: whatever one does over a drag is one entry in the history under the tool's name, which
+    // undo takes back to the last sample, and its settings take the options bar over from the view's.
+    t           = IM_REGISTER_TEST(engine, "tools", "each editing tool makes one undoable edit and shows its options");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        auto *app = hdrview();
+        show_and_expand_palette(ctx);
+        const OnExit restore{[app]
+                             {
+                                 app->set_mouse_mode(MouseMode_PanZoom);
+                                 app->paint_colors() = PaintColors{};
+                             }};
+
+        auto samples = [](const ImagePtr &img)
+        {
+            std::vector<float> out;
+            for (const auto &ch : img->channels)
+                for (int i = 0; i < ch.num_elements(); ++i) out.push_back(ch(i));
+            return out;
+        };
+
+        // the settings a user may have left the brushes with would otherwise decide what a stroke does
+        const json brush = {{"size", 6},    {"hardness", 1.f},  {"flow", 1.f},    {"opacity", 1.f},
+                            {"angle", 0.f}, {"roundness", 1.f}, {"spacing", 0.f}, {"smoothing", true}};
+        // a color no pixel of the fixture holds, so painting it anywhere changes the image
+        PaintColors colors;
+        colors.foreground          = float4{0.25f, 0.5f, 1.f, 1.f};
+        colors.foreground_exposure = 3.f;
+        colors.background          = float4{1.f, 0.5f, 0.25f, 1.f};
+        colors.background_exposure = 4.f;
+
+        struct Case
+        {
+            MouseMode   mode;
+            const char *option; ///< An item only this tool's options bar has
+        };
+        for (const Case &c : {Case{MouseMode_Brush, "##BrushSize"}, Case{MouseMode_Eraser, "##BrushSize"},
+                              Case{MouseMode_CloneStamp, "##BrushSize"}, Case{MouseMode_Line, "##LineWidth"},
+                              Case{MouseMode_Gradient, "##GradientType"}})
+        {
+            IM_CHECK(load_fixture(ctx));
+            auto img = app->current_image();
+            app->tool(c.mode).load(brush);
+            app->paint_colors() = colors;
+
+            const char *name = mouse_mode_action_name(c.mode);
+            ctx->LogInfo("%s", name);
+            ctx->SetRef("");
+            ctx->ItemClick(palette_tool_ref(name).c_str());
+            ctx->Yield(2);
+            IM_CHECK(ctx->ItemExists((string("//##Top_2123243/") + c.option).c_str()));
+            IM_CHECK(!ctx->ItemExists("//##Top_2123243/##ExposureSlider"));
+
+            const float2 size{img->size()};
+            const float2 from = app->app_pos_at_pixel(0.3f * size), to = app->app_pos_at_pixel(0.7f * size);
+
+            // the clone stamp reads from where Alt+click put its source, a corner here
+            if (c.mode == MouseMode_CloneStamp)
+            {
+                ctx->KeyDown(ImGuiMod_Alt);
+                ctx->MouseMoveToPos(ImVec2(app->app_pos_at_pixel(0.1f * size)));
+                ctx->MouseClick(ImGuiMouseButton_Left);
+                ctx->KeyUp(ImGuiMod_Alt);
+                IM_CHECK(!img->history.has_undo());
+            }
+
+            const auto before = samples(img);
+            drag(ctx, from, to - from);
+            IM_CHECK_EQ(img->history.size(), 1);
+            IM_CHECK_STR_EQ(img->history.undo_name().c_str(), name);
+            IM_CHECK(samples(img) != before);
+
+            on_main_thread(ctx, [app] { app->undo(); });
+            IM_CHECK(samples(img) == before);
+        }
+
+        // the two that only look: the eyedropper takes the pixel under it as the foreground color, exposure and
+        // all, and the ruler measures between the ends of a drag
+        IM_CHECK(load_fixture(ctx));
+        auto         img = app->current_image();
+        const float2 size{img->size()};
+        const int2   pixel{0.6f * size};
+        ctx->ItemClick(palette_tool_ref(mouse_mode_action_name(MouseMode_Eyedropper)).c_str());
+        app->tool(MouseMode_Eyedropper).load(json{{"size", 0}});
+        ctx->MouseMoveToPos(ImVec2(app->app_pos_at_pixel(float2(pixel) + 0.5f)));
+        ctx->MouseClick(ImGuiMouseButton_Left);
+        const float4 picked = app->paint_colors().exposed();
+        for (int k = 0; k < 3; ++k)
+            IM_CHECK_LT(
+                std::abs(picked[k] - img->channels[size_t(img->groups[size_t(img->selected_group)].channels[k])](
+                                         pixel - img->data_window.min)),
+                1e-5f);
+
+        ctx->ItemClick(palette_tool_ref(mouse_mode_action_name(MouseMode_Ruler)).c_str());
+        drag(ctx, app->app_pos_at_pixel(0.3f * size),
+             app->app_pos_at_pixel(0.7f * size) - app->app_pos_at_pixel(0.3f * size));
+        IM_CHECK(!img->history.has_undo());
+
+        // and with a tool that has no settings of its own, the options bar is the view's again
+        ctx->ItemClick(palette_tool_ref("Pan and zoom").c_str());
+        ctx->Yield(2);
+        IM_CHECK(ctx->ItemExists("//##Top_2123243/##ExposureSlider"));
     };
 }

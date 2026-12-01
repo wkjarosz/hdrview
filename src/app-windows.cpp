@@ -224,6 +224,9 @@ void HDRViewApp::draw_tool_palette()
                 ImGui::SameLine(0.f, gap);
             ImGui::IconButton(action(mouse_mode_action_name(i)));
         }
+        if (!m_tool_palette_vertical)
+            ImGui::SameLine(0.f, gap);
+        draw_paint_color_wells();
         ImGui::PopStyleVar();
 
         if (ImGui::BeginPopupContextWindow())

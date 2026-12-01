@@ -59,18 +59,13 @@ HDRViewApp *hdrview() { return g_hdrview; }
 
 const char *mouse_mode_action_name(MouseMode m)
 {
-    switch (m)
-    {
-    case MouseMode_PanZoom: return "Pan and zoom";
-    case MouseMode_RectangularSelection: return "Rectangular select";
-    case MouseMode_ColorInspector: return "Pixel/color inspector";
-    case MouseMode_Annotate: return "Annotate";
-    default: return "Pan and zoom";
-    }
+    return hdrview()->tool(m >= 0 && m < MouseMode_COUNT ? m : MouseMode(MouseMode_PanZoom)).info().name.c_str();
 }
 
 void HDRViewApp::set_mouse_mode(MouseMode m)
 {
+    if (m != m_mouse_mode)
+        finish_tool();
     m_mouse_mode = m;
     for (int i = 0; i < MouseMode_COUNT; ++i) m_mouse_mode_enabled[i] = (i == m);
 }
@@ -82,6 +77,7 @@ HDRViewApp::HDRViewApp(optional<float> force_exposure, optional<float> force_gam
     setup_window_and_backend(force_sdr);
     setup_hello_imgui_params();
     m_edit_commands = all_edit_commands();
+    create_tools();
 
     auto window_setup = setup_dockable_windows();
     setup_platform_backend_callbacks(in_files);
@@ -603,6 +599,12 @@ json HDRViewApp::user_settings() const
     j["tool palette corner"]     = m_tool_palette_corner;
     j["playback speed"]          = m_playback_speed;
     j["colormap index"]          = m_colormap_index;
+    j["foreground color"]        = m_paint_colors.foreground;
+    j["background paint color"]  = m_paint_colors.background;
+    j["foreground exposure"]     = m_paint_colors.foreground_exposure;
+    j["background exposure"]     = m_paint_colors.background_exposure;
+    // each tool's own settings, under its name
+    for (const auto &tool : m_tools) tool->save(j["tools"][tool->info().name]);
 
     m_theme.save(j, m_params.dpiAwareParams.dpiWindowSizeFactor);
     return j;
@@ -610,6 +612,15 @@ json HDRViewApp::user_settings() const
 
 void HDRViewApp::apply_user_settings(const json &j)
 {
+    m_paint_colors.foreground          = j.value<float4>("foreground color", m_paint_colors.foreground);
+    m_paint_colors.background          = j.value<float4>("background paint color", m_paint_colors.background);
+    m_paint_colors.foreground_exposure = j.value<float>("foreground exposure", m_paint_colors.foreground_exposure);
+    m_paint_colors.background_exposure = j.value<float>("background exposure", m_paint_colors.background_exposure);
+    if (const auto tools = j.find("tools"); tools != j.end() && tools->is_object())
+        for (const auto &tool : m_tools)
+            if (const auto it = tools->find(tool->info().name); it != tools->end() && it->is_object())
+                tool->load(*it);
+
     m_image_loader.set_recent_files(j.value<vector<string>>("recent files", m_image_loader.recent_files()));
     m_bg_mode        = clamp(j.value<int>("background mode", m_bg_mode), 0, BackgroundMode_COUNT - 1);
     m_bg_color.xyz() = j.value<float3>("background color", m_bg_color.xyz());
@@ -1497,26 +1508,25 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
 
         // The tools are a radio group: each callback routes through set_mouse_mode(), which clears the other
         // tools' selected flags.
-        const ImGuiKeyChord tool_chords[MouseMode_COUNT] = {ImGuiKey_P, ImGuiKey_M, ImGuiKey_I, ImGuiKey_A};
-        const char         *tool_icons[MouseMode_COUNT] = {ICON_MY_PAN_ZOOM_TOOL, ICON_MY_SELECT, ICON_MY_WATCHED_PIXEL,
-                                                           ICON_MY_ANNOTATE};
         for (int i = 0; i < MouseMode_COUNT; ++i)
-            add(Action{{mouse_mode_action_name(i)},
-                       tool_icons[i],
-                       tool_chords[i],
+        {
+            const Tool::Info &info = m_tools[size_t(i)]->info();
+            add(Action{{info.name},
+                       info.icon,
+                       info.chord,
                        0,
                        [this, i]()
                        {
-                           // The tool's own key cycles what it draws once it is the tool in hand.
-                           if (i == MouseMode_Annotate && m_mouse_mode == MouseMode_Annotate)
-                               set_annotation_shape(
-                                   Annotation::Shape((int(m_annotation_shape) + 1) % int(Annotation::Shape::COUNT)));
-                           else
-                               set_mouse_mode(i);
+                           if (m_mouse_mode == i)
+                               m_tools[size_t(i)]->reselect();
+                           // also for the tool in hand: a button toggles the selected flag it is given
+                           set_mouse_mode(i);
                        },
                        always_enabled,
                        false,
-                       &m_mouse_mode_enabled[i]});
+                       &m_mouse_mode_enabled[i],
+                       info.tooltip});
+        }
 
         add(Action{{"Delete annotation"},
                    ICON_MY_DELETE,

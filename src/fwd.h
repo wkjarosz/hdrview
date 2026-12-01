@@ -139,6 +139,13 @@ enum MouseMode_ : MouseMode
     MouseMode_RectangularSelection,
     MouseMode_ColorInspector,
     MouseMode_Annotate,
+    MouseMode_Eyedropper,
+    MouseMode_Brush,
+    MouseMode_Eraser,
+    MouseMode_CloneStamp,
+    MouseMode_Line,
+    MouseMode_Gradient,
+    MouseMode_Ruler,
 
     MouseMode_COUNT
 };

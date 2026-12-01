@@ -360,6 +360,8 @@ void HDRViewApp::open_clipboard_image()
 
 void HDRViewApp::invoke_edit_command(EditCommand &cmd)
 {
+    finish_tool();
+
     const auto run = [this, c = &cmd]
     {
         if (c->info().has_dialog || (c->info().may_ask && c->asks(edit_context())))
@@ -566,9 +568,17 @@ bool HDRViewApp::step_selected_histories(bool forward)
     return stepped;
 }
 
-bool HDRViewApp::undo() { return step_selected_histories(false); }
+bool HDRViewApp::undo()
+{
+    finish_tool();
+    return step_selected_histories(false);
+}
 
-bool HDRViewApp::redo() { return step_selected_histories(true); }
+bool HDRViewApp::redo()
+{
+    finish_tool();
+    return step_selected_histories(true);
+}
 
 void HDRViewApp::close_image(int index)
 {

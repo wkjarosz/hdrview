@@ -1842,6 +1842,7 @@ set(HDRVIEW_SOURCES
     src/app-edit.cpp
     src/app-file-io.cpp
     src/app-gui.cpp
+    src/app-tools.cpp
     src/app-windows.cpp
     src/app-zoom.cpp
     src/app.cpp
@@ -1866,6 +1867,8 @@ set(HDRVIEW_SOURCES
     src/edit/filters.cpp
     src/edit/edit_ops.cpp src/edit/subject.cpp
     src/edit/brush.cpp
+    src/edit/tools/brush_tools.cpp
+    src/edit/tools/shape_tools.cpp
     src/edit/rasterdraw.cpp
     src/edit/stroke.cpp
     src/edit/undo.cpp

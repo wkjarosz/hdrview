@@ -11,6 +11,7 @@
 #include "edit/rasterdraw.h"
 #include "edit/undo.h"
 #include "image.h"
+#include "shared/edits.h"
 
 #include <limits>
 #include <smallthreadpool.h>
@@ -25,6 +26,24 @@ constexpr int k_invalid = std::numeric_limits<int>::lowest();
 bool is_valid(const int2 &p) { return p.x != k_invalid; }
 
 } // namespace
+
+int premultiplying_alpha_slot(const Image &img)
+{
+    const int g = img.active_group_index(Target_Primary);
+    if (!img.is_valid_group(g))
+        return -1;
+    const ChannelGroup &group = img.groups[size_t(g)];
+    // the samples in memory are premultiplied whenever alpha means transparency
+    return img.alpha_is_transparency() && group_has_alpha(group.type) ? group.num_channels - 1 : -1;
+}
+
+float4 paint_over(const float4 &dst, const float4 &color, float a, int n, int alpha_slot)
+{
+    const float4 p0{color.x, color.y, color.z, color.w * a}, p1{float(alpha_slot), 0.f, 0.f, 0.f};
+    float4       out = dst;
+    for (int k = 0; k < n; ++k) out[k] = shader::edit_sample(shader::EDIT_FILL_BLEND, dst[k], k, p0, p1);
+    return out;
+}
 
 /// A square of the stroke's channels: what it held before the stroke, and how much the brush has covered it.
 struct PaintStroke::Tile
@@ -53,9 +72,7 @@ PaintStroke::PaintStroke(const EditContext &ctx, const Brush &brush, const Strok
     const ChannelGroup &group = img->groups[size_t(g)];
     for (int c = 0; c < group.num_channels; ++c) m_channels.push_back(group.channels[c]);
 
-    // the samples in memory are premultiplied whenever alpha means transparency
-    if (img->alpha_is_transparency() && group_has_alpha(group.type))
-        m_alpha_slot = group.num_channels - 1;
+    m_alpha_slot = premultiplying_alpha_slot(*img);
 
     m_size   = img->channels[size_t(m_channels[0])].size();
     m_bounds = Box2i{int2{0}, m_size};
@@ -248,17 +265,7 @@ void PaintStroke::composite(Tile &tile, const vector<Stamp> &stamps) const
                 switch (mode)
                 {
                 default:
-                case PaintMode_Paint:
-                    if (m_alpha_slot >= 0)
-                    {
-                        // source-over, which premultiplied storage makes the same expression for color and alpha
-                        float4 src{0.f};
-                        for (int k = 0; k < n; ++k) src[k] = (k == m_alpha_slot ? 1.f : fg[k]) * fg.w * a;
-                        out = src + dst * (1.f - fg.w * a);
-                    }
-                    else
-                        out = lerp(dst, fg, fg.w * a);
-                    break;
+                case PaintMode_Paint: out = paint_over(dst, fg, a, n, m_alpha_slot); break;
                 case PaintMode_Erase: out = dst * (1.f - a); break;
                 case PaintMode_EraseAlpha:
                     if (m_alpha_slot >= 0)
