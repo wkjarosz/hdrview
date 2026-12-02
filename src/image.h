@@ -599,10 +599,9 @@ public:
         retained shapes the user draws and edits. See annotations.h.
     */
     std::vector<Annotation> annotations;
-    /// The annotations as the history last recorded them, or nothing before it has looked.
+    /// The annotations as last recorded in the history, or std::nullopt before the first record.
     /**
-        An edit of the annotations is whatever sets them apart from this once the edit has settled; see
-        record_annotation_edit() in edit/undo.h.
+        record_annotation_edit() (edit/undo.h) records any difference from this list as an undo entry.
     */
     std::optional<std::vector<Annotation>> annotations_recorded;
 
@@ -619,10 +618,10 @@ public:
     */
     int content_version = 0;
 
-    /// While set, no statistics computation starts, and the ones already cached keep being served.
+    /// While set, no statistics computation starts, and the cached statistics remain in use.
     /**
-        A paint stroke sets it from its first stamp to its end, since it rewrites pixels every frame and a pass over
-        the image would be canceled before it finished.
+        A paint stroke sets this from its first stamp to its end. The stroke rewrites pixels every frame, so a pass
+        over the image would be canceled before it finished.
     */
     bool stats_paused = false;
 

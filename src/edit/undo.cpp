@@ -48,7 +48,7 @@ void ChannelRectsUndo::swap(Image &img)
         {
             Channel &channel = img.channels[size_t(m_channels[i])];
 
-            // read what is there now before overwriting it, so this entry ends up holding the other direction
+            // we save the current pixels before overwriting them, so this entry then stores the reverse edit
             Array2Df displaced{extent};
             for (int y = 0; y < extent.y; ++y)
                 for (int x = 0; x < extent.x; ++x) displaced(x, y) = channel(rect.box.min.x + x, rect.box.min.y + y);
@@ -181,7 +181,7 @@ std::string describe_annotation_edit(const std::vector<Annotation> &before, cons
     const Annotation &was = before[size_t(changed)], &is = after[size_t(changed)];
     if (was.shape != is.shape)
         return "Convert annotation to path";
-    // the shape's name as the panel has it, in the middle of a phrase
+    // the shape's display name, lowercased for use mid-phrase
     std::string shape = annotation_shape_name(is.shape);
     shape[0]          = char(std::tolower(static_cast<unsigned char>(shape[0])));
     return "Edit " + shape;
@@ -189,7 +189,7 @@ std::string describe_annotation_edit(const std::vector<Annotation> &before, cons
 
 int changed_annotation(const std::vector<Annotation> &before, const std::vector<Annotation> &after)
 {
-    // the one that is new: the first place the two lists part, if they agree again past it
+    // an addition: the first index where the lists differ, if they match after it
     if (after.size() == before.size() + 1)
     {
         size_t i = 0;

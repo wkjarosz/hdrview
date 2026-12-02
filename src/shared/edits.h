@@ -54,15 +54,15 @@ SHARED_CONST int EDIT_GRADIENT             = 14; ///< p0: start, end; m0: the tw
 SHARED_CONST int EDIT_BRUSH                = 15; ///< p0: center, size, hardness; p1: see brush_sample(); m0[0]: color; i0: mode, clone offset
 SHARED_CONST int EDIT_LINE                 = 16; ///< p0: start, end; p1: alpha slot, stroke, width, cap roundness; m0: fill, stroke
 
-// What a brush does to the pixels it covers.
-SHARED_CONST int BRUSH_PAINT               = 0; ///< Lay a color over them
+// How a brush changes the pixels it covers.
+SHARED_CONST int BRUSH_PAINT               = 0; ///< Composite a color over them
 SHARED_CONST int BRUSH_ERASE               = 1; ///< Make them transparent
-SHARED_CONST int BRUSH_ERASE_ALPHA         = 2; ///< Take away their alpha and keep the color
-SHARED_CONST int BRUSH_CLONE               = 3; ///< Lay the pixels an offset away over them
+SHARED_CONST int BRUSH_ERASE_ALPHA         = 2; ///< Reduce their alpha and keep the color
+SHARED_CONST int BRUSH_CLONE               = 3; ///< Composite the pixels at an offset over them
 
-// The shapes of a gradient: how a position's distance along it is measured from its start and end.
+// Gradient types, which differ in how they measure a position's progress from the start to the end.
 SHARED_CONST int GRADIENT_LINEAR           = 0; ///< Along the line from start to end
-SHARED_CONST int GRADIENT_RADIAL           = 1; ///< Outward from the start, reaching the end's distance
+SHARED_CONST int GRADIENT_RADIAL           = 1; ///< Outward from the start, reaching 1 at the end's distance
 SHARED_CONST int GRADIENT_ANGLE            = 2; ///< Around the start, a full turn from the direction of the end
 
 // What brightness/contrast curves, in p1.x; the L*a*b* ones take m0 to XYZ, m1 back, and the white in p1.yzw.
@@ -362,10 +362,10 @@ SHARED_FN vec4 edit_color(int op, vec4 c, vec4 p0, vec4 p1, mat3 m0, mat3 m1)
 // Gradients
 //
 
-/// How far along the gradient from \p start to \p end the position \p pixel is.
+/// The position of \p pixel along the gradient from \p start to \p end.
 /**
-    0 at the start and 1 at the end, and beyond them unless \p clamped. \p eased eases between the two with
-    Perlin's smootherstep, which also clamps.
+    The factor is 0 at the start and 1 at the end, and extends beyond them unless \p clamped. With \p eased, we
+    apply Perlin's smootherstep, which also clamps.
 */
 SHARED_FN float gradient_factor(int type, bool clamped, bool eased, vec2 start, vec2 end, vec2 pixel)
 {
@@ -384,8 +384,8 @@ SHARED_FN float gradient_factor(int type, bool clamped, bool eased, vec2 start, 
             (atan2(start_to_end.y, start_to_end.x) - atan2(start_to_pixel.y, start_to_pixel.x)) / 6.283185307f;
         factor = turns - floor(turns);
 
-        // Across the ray toward the end the factor would jump from 1 back to 0. Within half a pixel of the ray it
-        // ramps between what it is at that distance to either side, which antialiases the edge.
+        // The factor jumps from 1 to 0 across the ray through the end. To antialias this edge, we ramp linearly
+        // within half a pixel of the ray, between the factors at that distance on either side.
         float inv_d  = sqrt(inv_d2);
         float along  = dot(start_to_pixel, start_to_end) * inv_d;
         float across = (start_to_end.x * start_to_pixel.y - start_to_end.y * start_to_pixel.x) * inv_d;
@@ -401,10 +401,10 @@ SHARED_FN float gradient_factor(int type, bool clamped, bool eased, vec2 start, 
     return eased ? factor * factor * factor * (factor * (factor * 6.0f - 15.0f) + 10.0f) : factor;
 }
 
-/// Sample \p v of the subject's channel \p slot, with a gradient's color at \p factor laid over it.
+/// Sample \p v of the subject's channel \p slot, with a gradient's color at \p factor composited over it.
 /**
-    The color runs from \p from to \p to, both straight, and goes over the sample as EDIT_FILL_BLEND lays a color,
-    its alpha scaled by \p opacity; \p alpha_slot is that op's p1.x.
+    The color interpolates from \p from to \p to, both with straight alpha. We composite it over the sample as
+    EDIT_FILL_BLEND does, with its alpha scaled by \p opacity. \p alpha_slot is that op's p1.x.
 */
 SHARED_FN float gradient_sample(float v, int slot, float factor, vec4 from, vec4 to, float opacity, float alpha_slot)
 {
@@ -417,10 +417,10 @@ SHARED_FN float gradient_sample(float v, int slot, float factor, vec4 from, vec4
 // Brushes
 //
 
-/// How opaque a brush is at \p offset, in pixels, from its center.
+/// The opacity of a brush at \p offset, in pixels, from its center.
 /**
-    An ellipse reaching \p size pixels along its long axis and \p roundness of that along the other, turned by
-    \p angle radians: opaque out to \p hardness of the way, then fading to nothing one pixel past its edge.
+    The brush is an ellipse with semi-axes \p size and \p roundness times \p size, rotated by \p angle radians. It
+    is opaque out to \p hardness times its radius, then fades to zero one pixel past its edge.
 */
 SHARED_FN float brush_opacity(vec2 offset, float size, float hardness, float roundness, float angle)
 {
@@ -434,9 +434,9 @@ SHARED_FN float brush_opacity(vec2 offset, float size, float hardness, float rou
 
 /// Sample \p v of the subject's channel \p slot, with a brush of mode \p mode covering it by \p a.
 /**
-    BRUSH_PAINT lays \p color, straight, as EDIT_FILL_BLEND lays one; \p alpha_slot is that op's p1.x. EDIT_BRUSH
-    packs p1 as the alpha slot, the brush's opacity, its roundness and its angle. BRUSH_CLONE reads other pixels, so
-    its caller mixes them in itself.
+    BRUSH_PAINT composites \p color, with straight alpha, as EDIT_FILL_BLEND does; \p alpha_slot is that op's p1.x.
+    EDIT_BRUSH packs p1 as the alpha slot, the brush's opacity, its roundness and its angle. BRUSH_CLONE reads other
+    pixels, so the caller blends them in.
 */
 SHARED_FN float brush_sample(int mode, float v, int slot, float a, vec4 color, float alpha_slot)
 {
@@ -452,12 +452,12 @@ SHARED_FN float brush_sample(int mode, float v, int slot, float a, vec4 color, f
 // Lines
 //
 
-/// How much of the pixel centered at \p p a line of \p width pixels from \p a to \p b covers, between 0 and 1.
+/// The coverage, between 0 and 1, of the pixel centered at \p p by a line \p width pixels wide from \p a to \p b.
 /**
-    The line is a rectangle with rounded corners and edges a pixel wide for antialiasing. \p roundness takes its
-    ends from square, where it stops at \p a and \p b, to round at 1, where it is the pixels within half its width
-    of the segment, the ends reaching further out as their corners round. \p grow widens it by that much all
-    around, as a stroke about it is. One with nowhere to go is a dot.
+    The line is a rounded rectangle with a one-pixel antialiased edge. \p roundness varies the ends from square at
+    0, where the line stops at \p a and \p b, to round at 1, where the line covers the pixels within half its width
+    of the segment. As the corners round, the ends extend further. \p grow widens the line by that amount on all
+    sides, as for a stroke around it. A line with \p a equal to \p b is a dot.
 */
 SHARED_FN float line_coverage(vec2 a, vec2 b, float width, float grow, float roundness, vec2 p)
 {
@@ -471,8 +471,8 @@ SHARED_FN float line_coverage(vec2 a, vec2 b, float width, float grow, float rou
     vec2  u      = d / len;
     float along  = abs(dot(a_to_p, u) - 0.5f * len);
     float across = abs(a_to_p.x * u.y - a_to_p.y * u.x);
-    // A square end reaches half a pixel past the line's, so the pixel that end sits on is covered whole, and a
-    // round one half the width.
+    // A square end extends half a pixel past the endpoint, so the endpoint's pixel is fully covered. A round end
+    // extends half the width.
     float past   = 0.5f + grow + (half_w - 0.5f - grow) * roundness;
     float radius = half_w * roundness;
     // the distance outside a rectangle whose corners are rounded by that radius
@@ -484,10 +484,10 @@ SHARED_FN float line_coverage(vec2 a, vec2 b, float width, float grow, float rou
     return clamp(0.5f - outside, 0.0f, 1.0f);
 }
 
-/// Sample \p v of the subject's channel \p slot, with a line's stroke and then its fill laid over it.
+/// Sample \p v of the subject's channel \p slot, with a line's stroke and then its fill composited over it.
 /**
-    \p stroke_cover and \p fill_cover are line_coverage() of the line grown by its stroke and of the line itself;
-    the colors are straight and go over the sample as EDIT_FILL_BLEND lays one, \p alpha_slot being that op's p1.x.
+    \p stroke_cover and \p fill_cover are line_coverage() of the line grown by its stroke and of the line itself.
+    The colors have straight alpha, and we composite them as EDIT_FILL_BLEND does; \p alpha_slot is that op's p1.x.
 */
 SHARED_FN float line_sample(float v, int slot, float stroke_cover, float fill_cover, vec4 stroke, vec4 fill,
                             float alpha_slot)

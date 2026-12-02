@@ -34,13 +34,13 @@ constexpr int k_invalid = std::numeric_limits<int>::lowest();
 /// How wide every slider in the options bar is, in ems.
 constexpr float k_slider_width = 7.f;
 
-/// Draws a setting's icon of \p size around \p center, for one no icon font has.
+/// Draws a setting's icon of \p size around \p center, for an icon that no icon font has.
 using DrawIcon = void (*)(ImDrawList *draw_list, ImVec2 center, float size, ImU32 color);
 
-/// A slider of the options bar showing a percentage, for a setting between 0 and 1.
+/// An options-bar slider that shows a setting between 0 and 1 as a percentage.
 /**
-    \p label goes before the value, with a colon when it is a word and without when it is an icon. \p icon draws
-    one in its place: over blanks ahead of the value, which the slider centers along with it.
+    \p label goes before the value; end it with a colon if it is a word. If \p icon is given, it replaces \p label:
+    we put blanks before the value and draw the icon over them, so the slider centers the icon with the value.
 */
 bool percent_slider(const char *id, const char *label, float &value, const char *tooltip, DrawIcon icon = nullptr)
 {
@@ -123,7 +123,7 @@ public:
     {
         auto &io = ImGui::GetIO();
 
-        // a stroke whose image is no longer current ends where it got to
+        // we finish, not cancel, a stroke whose image is no longer current
         if (m_stroke && m_stroke->image() != ctx.edit.image)
             finish();
 
@@ -134,7 +134,7 @@ public:
 
         const int2 pixel = ctx.mouse_pixel();
 
-        // one stamp of the brush under the mouse, until a stroke shows the paint itself
+        // a preview of one brush stamp under the mouse, until a stroke begins
         if (!m_stroke && ctx.hovered && ctx.preview && can_edit(ctx.edit.image))
             if (const auto stamp = stamp_preview(ctx, pixel))
                 if (const auto edit = edit_within(ctx, ctx.edit.image->data_window))
@@ -149,7 +149,7 @@ public:
             if (!settings)
                 return;
 
-            // draw a straight line from the previously clicked point
+            // Shift+click draws a straight line from where the last stroke ended
             const bool line = io.KeyShift && is_valid(m_last) && m_last_image.lock() == ctx.edit.image;
             m_stroke = std::make_unique<PaintStroke>(ctx.edit, m_brush, *settings, m_info.name, line ? m_last : pixel);
             if (line)
@@ -179,7 +179,7 @@ public:
             draw_brush(ctx, ctx.mouse_pixel());
     }
 
-    /// The stroke's destructor draws its last part and records it.
+    /// The stroke's destructor paints its last part and records the stroke as an undo entry.
     void finish() override { m_stroke.reset(); }
 
     void save(json &j) const override
@@ -209,7 +209,7 @@ public:
 protected:
     static bool is_valid(const int2 &p) { return p.x != k_invalid; }
 
-    /// What a stroke begun at \p pixel paints with, or nothing if the click begins none.
+    /// The settings for a stroke begun at \p pixel, or nullopt if the click begins no stroke.
     virtual std::optional<StrokeSettings> stroke_settings(const ToolContext &ctx, int2 /*pixel*/)
     {
         StrokeSettings s = base_settings();
@@ -217,7 +217,7 @@ protected:
         return s;
     }
 
-    /// The stamp to show under the mouse at \p pixel, as the stroke a click there begins would lay it, or nothing.
+    /// The stamp to preview at \p pixel, as a stroke begun there would paint it, or nullopt.
     virtual std::optional<BrushEdit> stamp_preview(const ToolContext &ctx, int2 pixel) const
     {
         BrushEdit b = base_stamp(ctx, pixel);
@@ -225,7 +225,7 @@ protected:
         return b;
     }
 
-    /// The brush's shape at \p pixel, as opaque as one pass of it, for stamp_preview().
+    /// The brush's shape at \p pixel, with the opacity of one pass, for stamp_preview().
     BrushEdit base_stamp(const ToolContext &ctx, int2 pixel) const
     {
         BrushEdit b;
@@ -257,9 +257,9 @@ protected:
     Brush                        m_brush;
     float                        m_opacity   = 1.f;
     bool                         m_smoothing = true;
-    std::unique_ptr<PaintStroke> m_stroke; ///< The stroke being drawn, while the mouse is down
+    std::unique_ptr<PaintStroke> m_stroke; ///< The stroke in progress, while the mouse is down
 
-    int2                       m_last{k_invalid}; ///< Where the last stroke got to, which a Shift+click draws from
+    int2                       m_last{k_invalid}; ///< Where the last stroke ended, the start of a Shift+click line
     std::weak_ptr<const Image> m_last_image;
 };
 
@@ -311,19 +311,18 @@ public:
 
         if (has_src && !m_stroke)
         {
-            // draw brush with crosshairs at the source clicked point
             draw_brush(ctx, m_src_pixel);
             ImGui::DrawCrosshairs(draw_list, ctx.app_pos_at_pixel(float2(m_src_pixel) + 0.5f));
         }
         else if (has_src)
         {
-            // draw brush with crosshairs at the source clicked point, offset by current drag amount
+            // during a stroke, the source follows the mouse at a fixed offset
             const int2 at = cur_pixel - m_dst_pixel + m_src_pixel;
             draw_brush(ctx, at);
             ImGui::DrawCrosshairs(draw_list, ctx.app_pos_at_pixel(float2(at) + 0.5f));
         }
 
-        // draw brush and crosshairs centered at current mouse position
+        // the brush at the mouse, with crosshairs while Alt is held to set the source
         BrushTool::draw(ctx);
         if (ctx.hovered && ImGui::GetIO().KeyAlt)
             ImGui::DrawCrosshairs(draw_list, ctx.app_pos_at_pixel(float2(cur_pixel) + 0.5f));
@@ -348,7 +347,7 @@ protected:
         return s;
     }
 
-    /// The pixels around the source, once there is one, and none while Alt is down to choose it.
+    /// The pixels around the source once it is set, and nullopt while Alt is held to set it.
     std::optional<BrushEdit> stamp_preview(const ToolContext &ctx, int2 pixel) const override
     {
         if (ImGui::GetIO().KeyAlt || !is_valid(m_src_pixel) || m_src_image.lock() != ctx.edit.image)
@@ -361,7 +360,7 @@ protected:
 
 private:
     int2                       m_src_pixel{k_invalid}; ///< Where Alt+click put the source
-    int2                       m_dst_pixel{k_invalid}; ///< Where the stroke that reads from it began
+    int2                       m_dst_pixel{k_invalid}; ///< Where the stroke that copies from the source began
     std::weak_ptr<const Image> m_src_image;
 };
 

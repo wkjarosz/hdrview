@@ -496,12 +496,12 @@ TEST_CASE("An edit of the annotations is one entry, which steps with the others 
 {
     auto img = make_test_image();
 
-    // the first look only notes what the image has, and a look that finds nothing new records nothing
+    // the first call only stores the current annotations, and a call with no change records nothing
     CHECK_FALSE(record_annotation_edit(*img));
     CHECK_FALSE(record_annotation_edit(*img));
     CHECK(img->history.size() == 0);
 
-    // each edit, the name it goes by, and the annotations it leaves
+    // each edit with its expected undo name
     Annotation box;
     box.points = {float2{1.f, 2.f}, float2{30.f, 40.f}};
     Annotation line = box;
@@ -534,8 +534,8 @@ TEST_CASE("An edit of the annotations is one entry, which steps with the others 
     }
     CHECK(img->history.size() == int(std::size(steps)));
 
-    // back through every one and forward again, the list being each time what that edit left, and no step
-    // looking to the history like a new edit
+    // We undo every edit and redo them all. Each step restores the matching state, and
+    // record_annotation_edit() records no new edit.
     for (int i = int(std::size(steps)) - 1; i >= 0; --i)
     {
         REQUIRE(img->history.undo(*img));
@@ -550,14 +550,14 @@ TEST_CASE("An edit of the annotations is one entry, which steps with the others 
     }
     CHECK(matches_original(img));
 
-    // an edit recorded under a name of its own goes by that name
+    // an edit recorded with an explicit name uses that name
     img->annotations[0].stroke_width = 3.f;
     REQUIRE(record_annotation_edit(*img, "Simplify path"));
     CHECK(img->history.undo_name() == "Simplify path");
     REQUIRE(img->history.undo(*img));
 
-    // What a step leaves selected is the one annotation it changed or brought back: one put back anywhere in the
-    // list, or one altered, but not when several changed or one went.
+    // changed_annotation() finds the one annotation a step changed or restored: one inserted anywhere in the
+    // list, or one altered. It returns -1 when several changed or one was removed.
     const std::vector<Annotation> two{box, line};
     Annotation                    third = line;
     third.stroke_width                 = 11.f;
@@ -570,8 +570,8 @@ TEST_CASE("An edit of the annotations is one entry, which steps with the others 
     CHECK(changed_annotation(two, {box}) == -1);
     CHECK(changed_annotation(two, {third, line, box}) == -1);
 
-    // An edit of the pixels is what modifies the image, wherever among the others it sits: undone, the image
-    // is as its file has it again, annotated or not.
+    // Only an edit of the pixels marks the image modified, wherever it sits in the history. Once it is undone,
+    // the image matches its file again, whatever its annotations.
     img->history.add(std::make_unique<LambdaUndo>(
         "Pixels", [](Image &) {}, [](Image &) {}));
     CHECK(img->history.is_modified());

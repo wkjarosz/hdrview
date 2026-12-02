@@ -7,8 +7,8 @@
 /** \file app-tools.cpp
     \author Wojciech Jarosz
 
-    The tools the mouse can be in: the ones whose state HDRViewApp keeps, wrapped as Tools, beside those from
-    edit/tools.h.
+    This file builds the ToolContext and creates every tool: LambdaTools over state in HDRViewApp, and the tools
+    from edit/tools.h and edit/tools/annotate.h.
 */
 
 #include "app.h"
@@ -85,14 +85,13 @@ void HDRViewApp::create_tools()
         Tool::Info{"Pixel/color inspector", ICON_MY_WATCHED_PIXEL, ImGuiKey_I,
                    "Inspect the pixel under the mouse; double-click to keep watching one."},
         false,
-        // a drag moves the watched pixel it began on, or the newest when it began on none
+        // a drag moves the watched pixel it began on, or the newest one if it began on none
         [this, grabbed = size_t(0)](ToolContext &ctx) mutable
         {
             if (!ctx.hovered)
                 return;
             auto &io = ImGui::GetIO();
             if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-                // add watched pixel
                 m_watched_pixels.emplace_back(WatchedPixel{pixel_index_at_app_pos(io.MousePos)});
             if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
             {
@@ -106,13 +105,12 @@ void HDRViewApp::create_tools()
         },
         [this](const ToolContext &)
         {
-            // draw pixel watcher indicator
             ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 18.f / 14.f);
             ImGui::DrawCrosshairs(ImGui::GetBackgroundDrawList(), float2{ImGui::GetIO().MousePos} + int2{18}, " +");
             ImGui::PopFont();
         },
         std::function<void()>{},
-        // as the ruler's: the controls ahead of the text, which a narrow window cuts short
+        // the controls go before the text, as in the ruler's options, since a narrow window clips the end of the bar
         [this](ToolContext &ctx)
         {
             ctx.icon(ICON_MY_WATCHED_PIXEL);

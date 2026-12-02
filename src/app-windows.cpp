@@ -191,18 +191,16 @@ void HDRViewApp::draw_tool_palette()
     // Opaque: the palette sits over image content of arbitrary brightness.
     ImGui::SetNextWindowBgAlpha(1.f);
 
-    // The title bar is a standard frame tall, in a smaller font that padding makes up for, since its height
-    // follows the font's.
+    // The title bar's height follows the font's, so we pad the smaller font to keep the bar one standard frame tall.
     const float bar_height = ImGui::GetFrameHeight();
     ImGui::PushFont(nullptr, 0.75f * ImGui::GetStyle().FontSizeBase);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
                         ImVec2(ImGui::GetStyle().FramePadding.x, 0.5f * (bar_height - ImGui::GetFontSize())));
 
-    // The stock title bar supplies the drag handle, and a "##" name suppresses its text; NoCollapse leaves out
-    // its arrow, for draw_tool_palette_contents()'s button. AlwaysAutoResize keeps this a compact box hugging its
-    // buttons; NoDocking is required, since the app runs in ProvideFullScreenDockSpace mode and the dockspace would
-    // otherwise swallow the window; NoSavedSettings keeps a stale position in imgui.ini from fighting the anchoring
-    // above.
+    // The stock title bar is the drag handle, and the "##" name hides its text. NoCollapse removes its arrow to
+    // make room for draw_tool_palette_contents()'s button. AlwaysAutoResize fits the window to its buttons.
+    // NoDocking is required because the app runs in ProvideFullScreenDockSpace mode, whose dockspace would otherwise
+    // absorb the window. NoSavedSettings prevents a stale position in imgui.ini from overriding the anchoring above.
     bool open = ImGui::Begin("##ToolPalette", nullptr,
                              ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar |
                                  ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings |
@@ -714,7 +712,7 @@ void HDRViewApp::draw_statistics_window()
         if (pe_delete_idx >= 0)
             m_watched_pixels.erase(m_watched_pixels.begin() + pe_delete_idx);
 
-        // The measurements the ruler kept: length and angle on the row, its two ends beneath, each draggable.
+        // The ruler's measurements: length and angle on the row, with the two draggable ends below it.
         pe_delete_idx = -1;
         for (int i = 0; i < (int)m_toolbox.measurements.size(); ++i)
         {
@@ -731,7 +729,7 @@ void HDRViewApp::draw_statistics_window()
             const float  sz      = ImGui::GetFontSize();
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(fmt::format("{:.2f} px, {:.2f}°", m.length(), m.angle()).c_str());
-            // where a watched pixel's row has its own
+            // a delete button, placed where a watched pixel's row has its own
             if (ImGui::CloseButton(ImGui::GetID("##delete"), ImVec2{row_pos.x + ImGui::PE::ColumnWidth(1) - sz,
                                                                     row_pos.y + ImGui::GetStyle().FramePadding.y}))
                 pe_delete_idx = i;

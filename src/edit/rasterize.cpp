@@ -16,7 +16,7 @@
 #include <algorithm>
 #include <cmath>
 
-// Dear ImGui carries stb_truetype but compiles it out where FreeType draws its text, so this file has its own.
+// Dear ImGui includes stb_truetype but compiles it out when it uses FreeType, so this file has its own copy.
 #define STBTT_STATIC
 #define STB_TRUETYPE_IMPLEMENTATION
 #if defined(__GNUC__) || defined(__clang__)
@@ -38,7 +38,7 @@ struct SubPath
 {
     vector<float2> points;
     bool           closed = false;
-    bool           rect   = false; ///< Whether the points are a rectangle's corners, whose corners stay sharp
+    bool           rect   = false; ///< Whether the points are a rectangle's corners, stroked with sharp corners
 };
 
 float clamp01(float v) { return std::clamp(v, 0.f, 1.f); }
@@ -57,17 +57,17 @@ Box2i reach_of(const vector<SubPath> &paths, float pad, const Box2i &clip)
     return box;
 }
 
-/// Lower \p distance, over \p box, to each pixel center's distance from \p sp, out to \p reach from it.
+/// Lower each pixel of \p distance over \p box to its center's distance from \p sp, up to \p reach from \p sp.
 /**
-    Each segment answers for the pixels beside it, and each joint for those in the wedge its two segments leave on
-    the outside of the turn, which rounds the join. An open path's two ends are cut square: past one, the distance
-    is what makes a stroke of \p half_width stop there, as the overlay's does, however short the segment that
-    ends it.
+    Each segment sets the distance for the pixels beside it. Each joint sets it for the pixels in the wedge outside
+    the turn between its two segments, which gives a round join. An open path has butt ends: beyond an end, we set
+    the distance so that a stroke of \p half_width stops at the end, as the overlay's does, however short the end
+    segment.
 */
 void lower_distance(Array2Df &distance, const Box2i &box, const SubPath &sp, bool closed, float reach,
                     float half_width)
 {
-    // without the points that repeat the one before, so that every segment has a direction
+    // we drop repeated points, so that every segment has a direction
     vector<float2> points;
     for (const auto &p : sp.points)
         if (points.empty() || p != points.back())
@@ -125,7 +125,7 @@ void lower_distance(Array2Df &distance, const Box2i &box, const SubPath &sp, boo
     }
 }
 
-/// How far the pixel centered at \p p is outside the rectangle \p sp's points span, negative inside it.
+/// How far \p p lies outside the bounding rectangle of \p sp's points, negative inside it.
 float outside_rect(const SubPath &sp, float2 p)
 {
     Box2f r;
@@ -134,7 +134,7 @@ float outside_rect(const SubPath &sp, float2 p)
     return std::max(d.x, d.y);
 }
 
-/// The coat a stroke \p width wide along \p paths lays.
+/// The coat of a stroke \p width wide along \p paths.
 PaintCoat stroke_coat(const vector<SubPath> &paths, float width, const float4 &color, const Box2i &clip)
 {
     const float half = 0.5f * width;
@@ -161,7 +161,7 @@ PaintCoat stroke_coat(const vector<SubPath> &paths, float width, const float4 &c
     return coat;
 }
 
-/// The coat filling \p paths lays, each on its own, as the overlay fills them.
+/// The coat from filling each of \p paths separately, as the overlay fills them.
 PaintCoat fill_coat(const vector<SubPath> &paths, const float4 &color, const Box2i &clip)
 {
     PaintCoat coat{reach_of(paths, 1.f, clip), {}, color};
@@ -192,7 +192,7 @@ PaintCoat fill_coat(const vector<SubPath> &paths, const float4 &color, const Box
             continue;
         }
 
-        // inside by the nonzero winding rule, a row at a time, softened over the pixel the outline crosses
+        // nonzero winding rule, one row at a time, antialiased over the pixel the outline crosses
         Array2Df distance{size, 1e30f};
         lower_distance(distance, coat.box, sp, true, 1.f, 0.f);
         for (int y = 0; y < size.y; ++y)
@@ -237,7 +237,7 @@ struct Face
         }
     }
 
-    /// The first file that has a glyph for \p codepoint, and the glyph; the first file's missing glyph otherwise.
+    /// The first font with a glyph for \p codepoint, and the glyph in \p index; else the first font's missing glyph.
     const stbtt_fontinfo &glyph(int codepoint, int &index) const
     {
         for (const auto &f : fonts)
@@ -248,7 +248,7 @@ struct Face
     }
 };
 
-/// The next codepoint of the UTF-8 in \p s at \p i, which it moves past it.
+/// Decode the UTF-8 codepoint in \p s at \p i, and advance \p i past it.
 int next_codepoint(const std::string &s, size_t &i)
 {
     const auto byte = [&s](size_t k) { return k < s.size() ? (unsigned char)s[k] : 0; };
@@ -260,7 +260,7 @@ int next_codepoint(const std::string &s, size_t &i)
     return code;
 }
 
-/// How wide \p line is set in \p face at \p size pixels.
+/// The width of \p line set in \p face at \p size pixels.
 float line_width(const Face &face, const std::string &line, float size)
 {
     float width = 0.f;
@@ -275,10 +275,10 @@ float line_width(const Face &face, const std::string &line, float size)
     return width;
 }
 
-/// The coat \p text lays, set in \p face at \p size pixels and anchored at \p anchor under \p align.
+/// The coat of \p text set in \p face at \p size pixels, placed at \p anchor by \p align.
 /**
-    Laid out as Dear ImGui lays the overlay's out: a line is as tall as the size, glyphs follow one another by
-    their advances with no kerning, and the box the lines fill is what the alignment places.
+    We lay out the text as Dear ImGui does for the overlay. Each line is \p size tall, glyphs advance without
+    kerning, and \p align positions the bounding box of all the lines.
 */
 PaintCoat text_coat(const Face &face, const std::string &text, float size, float2 anchor, VgCommand::TextAlign align,
                     const float4 &color, const Box2i &clip)
@@ -294,7 +294,7 @@ PaintCoat text_coat(const Face &face, const std::string &text, float size, float
     for (const auto &line : lines) extent.x = std::max(extent.x, line_width(face, line, size));
     const float2 at = aligned_text_pos(anchor, extent, align);
 
-    // glyphs overhang the box they are set in by a fraction of their size: a slant, a swash
+    // glyphs with a slant or a swash extend past their box by a fraction of their size
     const float pad = std::ceil(0.25f * size) + 1.f;
     PaintCoat   coat{Box2i{int2{int(std::floor(at.x - pad)), int(std::floor(at.y - pad))},
                            int2{int(std::ceil(at.x + extent.x + pad)), int(std::ceil(at.y + extent.y + pad))}},
@@ -318,7 +318,7 @@ PaintCoat text_coat(const Face &face, const std::string &text, float size, float
             stbtt_GetFontVMetrics(&font, &ascent, &descent, &gap);
             stbtt_GetGlyphHMetrics(&font, g, &advance, &bearing);
 
-            // rasterized at the fraction of a pixel it sits at, so nothing is resampled
+            // we rasterize at the glyph's subpixel offset to avoid resampling
             const float baseline = at.y + float(l) * size + ascent * scale;
             const float fx = std::floor(pen), fy = std::floor(baseline);
             int         x0, y0, x1, y1;
@@ -342,7 +342,7 @@ PaintCoat text_coat(const Face &face, const std::string &text, float size, float
     return coat;
 }
 
-/// An ellipse as a closed run of chords about two pixels long.
+/// An ellipse as a closed polygon with edges about two pixels long.
 SubPath ellipse_path(float2 center, float2 radii)
 {
     SubPath   sp;
@@ -361,7 +361,7 @@ SubPath ellipse_path(float2 center, float2 radii)
 vector<PaintCoat> rasterize_vg(const vector<VgCommand> &commands, float scale, const Box2i &clip,
                                const FontLookup &fonts)
 {
-    // NanoVG's state, with tev's defaults, as draw_vector_overlay() keeps it
+    // NanoVG's state with tev's defaults, as in draw_vector_overlay()
     struct State
     {
         float4               fill{1.f}, stroke{1.f};
@@ -440,7 +440,7 @@ vector<PaintCoat> rasterize_vg(const vector<VgCommand> &commands, float scale, c
             const float2 from = current.points.back();
             if (cubic)
                 flatten_cubic(current.points, from, c1, c2, float2{f[4], f[5]});
-            else // the same curve as a cubic: its control points two thirds of the way to the quadratic's one
+            else // the quadratic as a cubic, with control points two thirds of the way from each end to c1
                 flatten_cubic(current.points, from, from + (c1 - from) * (2.f / 3.f), c2 + (c1 - c2) * (2.f / 3.f), c2);
         }
         break;
@@ -499,7 +499,7 @@ int rasterize_annotations(const EditContext &ctx, const vector<int> &which, floa
     if (!can_edit(img) || !img->is_valid_group(img->selected_group))
         return 0;
 
-    // whatever was done to the annotations before this is an entry of its own
+    // earlier edits to the annotations get an undo entry of their own
     record_annotation_edit(*img);
 
     const ChannelGroup &group = img->groups[size_t(img->selected_group)];
@@ -516,8 +516,8 @@ int rasterize_annotations(const EditContext &ctx, const vector<int> &which, floa
     std::sort(sorted.begin(), sorted.end());
     sorted.erase(std::unique(sorted.begin(), sorted.end()), sorted.end());
 
-    // An annotation's colors are what the screen shows, sRGB encoded; the image holds linear values in its own
-    // primaries, and a gray group one value that stands for all three.
+    // Annotation colors are sRGB-encoded display values. The image holds linear values in its own primaries, and
+    // a gray group holds a single luminance value.
     const float3x3 from_sRGB = inverse(img->M_to_sRGB);
     const bool     gray      = group_is_gray(group.type);
 
@@ -535,7 +535,7 @@ int rasterize_annotations(const EditContext &ctx, const vector<int> &which, floa
                                                sRGB_to_linear(coat.color.z)});
             if (gray)
                 rgb = float3{dot(img->luminance_weights, rgb)};
-            coat.color = float4{rgb.x, rgb.y, rgb.z, coat.color.w}; // from here on in the image's own values
+            coat.color = float4{rgb.x, rgb.y, rgb.z, coat.color.w}; // now in the image's own values
             bounds.enclose(coat.box);
             coats.push_back(std::move(coat));
             any = true;
@@ -577,7 +577,7 @@ int rasterize_annotations(const EditContext &ctx, const vector<int> &which, floa
         },
         [&](const Image &image, const std::string &name) -> UndoPtr
         {
-            // the list without the ones laid, which is what the op above leaves
+            // the list without the rasterized annotations, as the op above leaves it
             std::vector<Annotation> after = image.annotations;
             for (auto it = laid.rbegin(); it != laid.rend(); ++it) after.erase(after.begin() + it->first);
             return std::make_unique<AnnotationsUndo>(

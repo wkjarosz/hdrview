@@ -402,8 +402,8 @@ void HDRViewApp::post_edit_preview(const EditPreview &preview)
 {
     m_edit_preview       = preview;
     m_edit_preview_frame = ImGui::GetFrameCount();
-    // The shader that draws it, built in the background since startup where the driver can, and here
-    // otherwise, which can take seconds. Until it is done the viewer's draws, and the dialog says so.
+    // We build the preview shader in the background from startup where the driver allows it, and here otherwise,
+    // which can take seconds. Until it is ready, the viewer's shader draws the image and the dialog shows a notice.
     if (!m_preview_shader && !m_preview_shader_failed)
         try
         {
@@ -546,8 +546,8 @@ void HDRViewApp::after_modify(const ImagePtr &img)
 
 bool HDRViewApp::step_selected_histories(bool forward)
 {
-    // Whatever a tool or a drag had under way ends first, and an annotation edit already made is recorded, so
-    // the step starts from a history that holds everything done so far.
+    // We first finish any tool action or drag in progress and record any pending annotation edit, so that the
+    // history holds every edit before we step it.
     m_toolbox.finish();
     AnnotateTool &annotate = annotate_tool(m_toolbox);
     annotate.settle();
@@ -562,8 +562,8 @@ bool HDRViewApp::step_selected_histories(bool forward)
         if (forward ? !img->history.has_redo() : !img->history.has_undo())
             return false;
 
-        // an entry of the annotations alone leaves the pixels and what is computed from them as they are, and
-        // is stepped over on an image that takes no other edit
+        // an entry that changes only annotations leaves the pixels and their statistics unchanged, and can be
+        // undone or redone even on an image that can_edit() rejects
         const bool pixels = forward ? img->history.redo_changes_pixels() : img->history.undo_changes_pixels();
         if (pixels && !can_edit(img))
             return false;

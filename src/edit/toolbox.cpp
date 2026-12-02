@@ -71,9 +71,9 @@ void draw_tool_palette_contents(Toolbox &box, bool vertical, bool open,
                                 const std::function<void(MouseMode)> &button,
                                 const std::function<float4(float4)> &tonemap)
 {
-    // A button at the start of the title bar widens the palette to two buttons across and narrows it again: a
-    // pair of chevrons pointing the way the palette would grow or shrink. It is put together from Dear ImGui's
-    // internals as its own collapse button is, since an ordinary item cannot sit in a title bar.
+    // A button at the start of the title bar toggles the palette between one and two buttons wide. It shows two
+    // chevrons pointing the way the palette would grow or shrink. We build it from Dear ImGui's internals, as Dear
+    // ImGui builds its collapse button, because an ordinary item cannot go in a title bar.
     {
         ImGuiWindow *w   = ImGui::GetCurrentWindow();
         const ImRect bar = w->TitleBarRect();
@@ -90,7 +90,7 @@ void draw_tool_palette_contents(Toolbox &box, bool vertical, bool open,
             w->DrawList->AddCircleFilled(c, 0.8f * r,
                                          ImGui::GetColorU32(held ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered));
 
-        // across the palette: outward to widen it, back to narrow it
+        // the chevrons point across the palette: outward to widen it, inward to narrow it
         const float  sign = box.wide ? -1.f : 1.f, s = 0.3f * r;
         const ImVec2 out = vertical ? ImVec2(sign, 0.f) : ImVec2(0.f, sign), side(out.y, out.x);
         for (float at : {-0.5f, 0.5f})
@@ -109,14 +109,13 @@ void draw_tool_palette_contents(Toolbox &box, bool vertical, bool open,
     if (!open)
         return;
 
-    // Whole pixels: ImGui truncates the layout cursor to integers as it stacks items, so a fractional gap drifts
-    // out of step with the auto-fit size. The same gap whichever way the buttons run; ItemSpacing supplies it down
-    // a column.
+    // The gap is a whole number of pixels because ImGui truncates the layout cursor to integers, so a fractional
+    // gap drifts out of step with the auto-fit size. ItemSpacing sets the gap down a column, and SameLine() across
+    // a row.
     const float gap = ImTrunc(ImGui::GetStyle().ItemInnerSpacing.x);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, gap));
 
-    // The buttons run along the palette, one or two across it, with the color wells after them, as large as the
-    // palette is across.
+    // The tool buttons run along the palette, one or two across. The color wells follow, as wide as the palette.
     const int across = box.wide ? 2 : 1;
     const int along  = (MouseMode_COUNT + across - 1) / across;
     ImGui::BeginGroup();
@@ -131,7 +130,7 @@ void draw_tool_palette_contents(Toolbox &box, bool vertical, bool open,
     ImGui::EndGroup();
     if (!vertical)
         ImGui::SameLine(0.f, gap);
-    // with a button to swap the two in the corner they leave free, once there is room for one
+    // in a wide palette, a swap button fills the corner the two wells leave free
     draw_paint_color_wells(box.colors, tonemap, across * ImGui::IconButtonSize().y + (across - 1) * gap, box.wide);
     ImGui::PopStyleVar();
 }

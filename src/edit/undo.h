@@ -38,10 +38,10 @@ public:
     /// Bytes of pixel data this entry holds, which CommandHistory uses to bound itself.
     virtual size_t memory_usage() const { return 0; }
 
-    /// Whether this changes the image's pixels or windows, as every entry does but one of the annotations alone.
+    /// Whether this entry changes the image's pixels or windows; only an annotation-only entry does not.
     /**
-        One that does not leaves the image as its file has it, and can be stepped over on an image that refuses
-        edits of its pixels.
+        An annotation-only entry leaves the pixels as the file has them, so it can be undone or redone on an image
+        whose pixels cannot be edited.
     */
     virtual bool changes_pixels() const { return true; }
 };
@@ -71,8 +71,8 @@ private:
 
 /// Rectangles of some channels, saved before an edit overwrote them.
 /**
-    One rectangle for an edit command, or the tiles a paint stroke reached. Undo and redo both swap the stored
-    pixels with the image's, so only those rectangles reach the GPU.
+    An edit command saves one rectangle, and a paint stroke saves the tiles it touched. Undo and redo both swap
+    the stored pixels with the image's, so only those rectangles are uploaded to the GPU.
 */
 class ChannelRectsUndo : public UndoEntry
 {
@@ -95,7 +95,7 @@ public:
 
     /**
         \param channels Indices into Image::channels
-        \param rects    The pixels to put back, which the image no longer holds
+        \param rects    Pixels to restore, saved before the image was overwritten
         \param name     Shown beside "Undo"/"Redo"
     */
     ChannelRectsUndo(std::vector<int> channels, std::vector<Rect> rects, std::string name) :
@@ -202,10 +202,10 @@ private:
 /// Builds the entry that reverses an edit, from the image as it was before it; see modify_image().
 using UndoFactory = std::function<UndoPtr(const Image &, const std::string &)>;
 
-/// An edit of an image's annotations: the list as it was and as it became, and the pixels if it painted any.
+/// An edit of an image's annotations: the list before and after the edit, and the pixels if it painted any.
 /**
-    The whole list either way, which is small, so nothing has to say which annotation is which. Rasterizing an
-    annotation is the one edit that also carries pixels.
+    We store the whole list each way because it is small, and so we do not have to match annotations between the
+    two. Rasterizing an annotation is the only such edit that also changes pixels.
 */
 class AnnotationsUndo : public UndoEntry
 {
@@ -228,20 +228,21 @@ private:
     UndoPtr                 m_pixels;
 };
 
-/// What to call the edit that took the annotations from \p before to \p after.
+/// The undo name for the edit that changed the annotations from \p before to \p after.
 std::string describe_annotation_edit(const std::vector<Annotation> &before, const std::vector<Annotation> &after);
 
-/// The annotation of \p after that an edit from \p before changed or added, when it was the only one; else -1.
+/// Index in \p after of the one annotation that differs from \p before, changed or added; else -1.
 /**
-    What a step through the history leaves selected: the annotation an undo brought back, or the one it put back
-    as it was.
+    After an undo or redo, we select this annotation: one the step restored, or one it returned to its previous
+    state.
 */
 int changed_annotation(const std::vector<Annotation> &before, const std::vector<Annotation> &after);
 
-/// Record whatever has changed \p img's annotations since the history last looked, as one entry; whether any had.
+/// Record any change to \p img's annotations since the last call as one undo entry; return whether there was one.
 /**
-    Called once an edit has settled, so that a drag is one entry and not one per frame, under \p name or, with
-    none, what describe_annotation_edit() makes of it. The first look at an image only notes what it has.
+    We call this only between edits, so that a drag becomes one entry, not one per frame. The entry takes \p name,
+    or describe_annotation_edit() of the change when \p name is empty. The first call on an image only stores its
+    current annotations.
 */
 bool record_annotation_edit(Image &img, const std::string &name = "");
 
@@ -258,8 +259,7 @@ public:
     /// \param already_modified True for an image that differs from its file before any edit
     explicit CommandHistory(bool already_modified = false) : m_saved_state(already_modified ? -1 : 0) {}
 
-    /// Whether the pixels differ from the file's: an entry of the annotations alone, which no image file holds,
-    /// does not count.
+    /// Whether the pixels differ from the file's; annotation-only entries do not count, as files lack annotations.
     bool is_modified() const;
     void mark_saved() { m_saved_state = m_current_state; }
 
@@ -269,7 +269,7 @@ public:
 
     /// Name of the entry "Undo" would apply, or "" if there is none.
     std::string undo_name() const { return has_undo() ? m_entries[size_t(m_current_state - 1)]->name() : ""; }
-    /// Whether the entry "Undo" or "Redo" would apply changes the pixels; false when there is none.
+    /// Whether the entry that "Undo" or "Redo" would apply changes pixels; false if there is none.
     bool undo_changes_pixels() const { return has_undo() && m_entries[size_t(m_current_state - 1)]->changes_pixels(); }
     bool redo_changes_pixels() const { return has_redo() && m_entries[size_t(m_current_state)]->changes_pixels(); }
     /// Name of the entry "Redo" would apply, or "" if there is none.

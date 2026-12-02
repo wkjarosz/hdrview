@@ -14,13 +14,13 @@
 void draw_paint_color_wells(PaintColors &colors, const std::function<float4(float4)> &tonemap, float size,
                             bool swap_button)
 {
-    // Two thirds of the control each, overlapping by half of that, as ImGui::StrokeFillSwatches() pairs its own.
+    // Each well is two thirds of the control wide, and they overlap by half a well, as in ImGui::StrokeFillSwatches().
     const float  sw  = std::floor(size * 2.f / 3.f);
     const float2 pos = ImGui::GetCursorScreenPos();
 
     auto well = [&tonemap, sw](const char *id, const char *name, float2 at, float4 &color, float &exposure)
     {
-        // as the viewport would show the color, exposure and all
+        // the color as the viewport would show it, with its exposure applied
         const float4 t = tonemap(float4{float3{color.x, color.y, color.z} * std::pow(2.f, exposure), 1.f});
         const ImVec4 shown(t.x, t.y, t.z, color.w);
 
@@ -40,12 +40,12 @@ void draw_paint_color_wells(PaintColors &colors, const std::function<float4(floa
     };
 
     ImGui::BeginGroup();
-    // the background first, so the foreground draws over its corner and takes the click there
+    // the background first, so that the foreground is drawn over its corner and gets the clicks there
     ImGui::SetNextItemAllowOverlap();
     well("background", "Background color", pos + float2{size - sw}, colors.background, colors.background_exposure);
     well("foreground", "Foreground color", pos, colors.foreground, colors.foreground_exposure);
 
-    // in the corner neither well reaches
+    // the swap button, in the corner the wells leave free
     if (swap_button)
     {
         const float corner = size - sw;
@@ -53,7 +53,7 @@ void draw_paint_color_wells(PaintColors &colors, const std::function<float4(floa
         if (ImGui::InvisibleButton("##swap", ImVec2(corner, corner)))
             colors.swap();
 
-        // a quarter circle from above the background well around to beside the foreground one, an arrow at each end
+        // a quarter-circle arc from above the background well to beside the foreground one, an arrowhead at each end
         ImDrawList  *dl    = ImGui::GetWindowDrawList();
         const ImU32  col   = ImGui::GetColorU32(ImGui::IsItemHovered() ? ImGuiCol_Text : ImGuiCol_TextDisabled);
         const float  head  = 0.13f * corner;
@@ -63,7 +63,7 @@ void draw_paint_color_wells(PaintColors &colors, const std::function<float4(floa
         dl->PathArcTo(c, r, -1.5707963f, 0.f);
         dl->PathStroke(col, std::max(1.f, 0.08f * corner));
         dl->AddTriangleFilled(up + float2{-head, 0.f}, up + float2{0.f, -head}, up + float2{0.f, head}, col);
-        // both wound the same way, which the antialiased fill's size depends on
+        // both triangles have the same winding, since the antialiased fill's size depends on it
         dl->AddTriangleFilled(right + float2{0.f, head}, right + float2{-head, 0.f}, right + float2{head, 0.f}, col);
         ImGui::Tooltip("Swap the foreground and background colors (X).");
     }

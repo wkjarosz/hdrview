@@ -39,7 +39,7 @@ void draw_measurement(ImDrawList *draw_list, const Measurement &m, float2 start,
     ImGui::DrawCrosshairs(draw_list, start);
     ImGui::DrawCrosshairs(draw_list, end, label);
 
-    // the readout along the line, on a white plate over it, where it leaves both ends clear
+    // the readout on a white rounded rectangle at the line's middle, if the line leaves room for both ends
     const std::string text = fmt::format("{:.1f} px, {:.1f}°", m.length(), m.angle());
     const float2      size{ImGui::CalcTextSize(text.c_str())};
     const float       pad = 0.3f * ImGui::GetFontSize();
@@ -51,7 +51,7 @@ void draw_measurement(ImDrawList *draw_list, const Measurement &m, float2 start,
     draw_list->AddRectFilled(corner - pad, corner + size + pad, IM_COL32_WHITE, 2.f * pad);
     draw_list->AddText(corner, IM_COL32_BLACK, text.c_str());
 
-    // drawn level, then turned about the middle onto the line, whichever way keeps the text upright
+    // we draw the readout level, then rotate its vertices about the middle onto the line, keeping the text upright
     float2 u = (end - start) / len;
     if (u.x < 0.f)
         u = -u;
@@ -67,7 +67,7 @@ namespace
 
 constexpr int k_invalid = std::numeric_limits<int>::lowest();
 
-/// A drag from one pixel to another, which the tools below measure or draw along.
+/// The base of the tools below: a drag from one pixel to another, which they measure or draw along.
 class Ruler : public Tool
 {
 public:
@@ -114,7 +114,7 @@ public:
         }
     }
 
-    /// A drag under way is dropped, so that it cannot end as an edit once something else has had the image.
+    /// Cancel a drag in progress, so that it cannot become an edit after something else has changed the image.
     void finish() override
     {
         if (m_dragging)
@@ -148,7 +148,7 @@ protected:
     std::weak_ptr<const Image> m_image; ///< The image the ends are on
 };
 
-/// Measure distances and angles: each drag adds a measurement to the list, and one begun on an end moves that end.
+/// Measures distances and angles: each drag adds a measurement, and a drag begun on an end moves that end.
 class RulerTool final : public Ruler
 {
 public:
@@ -157,7 +157,7 @@ public:
     bool draw_options(ToolContext &ctx) override
     {
         ctx.icon(m_info.icon.c_str());
-        // ahead of the readout, which a narrow window cuts short
+        // the controls go before the readout, since a narrow window clips the end of the bar
         if (ctx.show_probes)
         {
             ImGui::Checkbox("Show in viewport", ctx.show_probes);
@@ -187,7 +187,7 @@ public:
             return true;
         }
 
-        // an end being moved belongs to a measurement in the list, which has its ends the right way around
+        // while an end is moved, we show the measurement from the list, whose ends are in the right order
         const bool        moving = live && m_grab && m_grab->index < m_grab->list->size();
         const Measurement m      = moving ? (*m_grab->list)[m_grab->index]
                                    : live ? Measurement{m_start_pixel, m_end_pixel}
@@ -210,7 +210,7 @@ public:
 
         if (begins)
         {
-            // a drag begun on an end of a measurement moves that end, the other staying where it is
+            // a drag begun on an end of a measurement moves that end, so the ruler starts at the other end
             m_grab.reset();
             for (size_t i = 0; i < list.size() && !m_grab; ++i)
                 for (bool start : {false, true})
@@ -233,7 +233,7 @@ public:
         if (!m_released)
             return;
 
-        // the measurement is the list's from here, and the ruler is put away for the next
+        // the measurement is now in the list, and we reset the ruler for the next one
         if (grabbed)
             m_readout = list[m_grab->index];
         else if (m_start_pixel != m_end_pixel)
@@ -242,14 +242,14 @@ public:
         m_start_pixel = m_end_pixel = int2{k_invalid};
     }
 
-    /// Nothing while an end is moved: the measurement it belongs to is drawn with the others.
+    /// Draw nothing while an end is moved, since its measurement is drawn with the others in the list.
     void draw(const ToolContext &ctx) const override
     {
         if (!m_grab)
             Ruler::draw(ctx);
     }
 
-    /// An end being moved goes back to where it was.
+    /// Return an end being moved to its original position.
     void finish() override
     {
         if (m_dragging && m_grab && m_grab->index < m_grab->list->size())
@@ -259,7 +259,7 @@ public:
     }
 
 private:
-    /// The end of a measurement that the drag under way moves.
+    /// The measurement end that the drag in progress moves.
     struct Grab
     {
         std::vector<Measurement> *list;
@@ -271,11 +271,11 @@ private:
     std::optional<Measurement> m_readout; ///< The last measurement taken, which the options bar shows
 };
 
-/// A tool that lays something between the ends of a drag, shown through the image shader before it is laid.
+/// A tool that paints a shape between the ends of a drag, previewed by the image shader before it is applied.
 /**
-    Once dragged out it waits: its ends can be dragged and its settings changed, the preview following, until Apply
-    or Enter lays it down as one edit. Cancel, Escape and whatever finishes the tool put it away. With auto-apply
-    the drag's release lays it at once.
+    After the drag, the shape stays pending: the user can drag its ends and change its settings, and the preview
+    updates. Apply or Enter applies it as one edit. Cancel, Escape and finish() discard it. With Auto-apply on,
+    releasing the mouse applies it at once.
 */
 class LaidTool : public Ruler
 {
@@ -289,7 +289,7 @@ public:
         const bool begins = !m_dragging && ctx.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
         if (was_waiting)
         {
-            // each asked for whether or not the one before it was pressed, to keep all three routed here
+            // we request all three every frame, even if an earlier one was pressed, to keep their routes
             const bool cancel = tool_shortcut(ImGuiKey_Escape);
             const bool enter  = tool_shortcut(ImGuiKey_Enter), keypad = tool_shortcut(ImGuiKey_KeypadEnter);
             if (cancel)
@@ -300,8 +300,8 @@ public:
 
         Ruler::update(ctx);
 
-        // A drag begun on an end of what is waiting moves that end. The ruler drags its own end, so moving the
-        // start turns the two around until the drag is over.
+        // A drag begun on an end of the pending shape moves that end. Ruler::update() moves only m_end_pixel, so to
+        // move the start we swap the two ends until the drag is over.
         m_began = false;
         if (begins)
         {
@@ -325,14 +325,14 @@ public:
         if (m_released && m_auto_apply)
             return apply(ctx);
 
-        // the viewport shows it through the code that lays it down, while it is dragged and while it waits
+        // we preview the shape with the code that applies it, during the drag and while it is pending
         if (const auto edit = editable(ctx); edit && ctx.preview)
             ctx.preview(preview(*edit, ctx));
         else if (!edit && !m_dragging)
             finish();
     }
 
-    /// What was not applied is put away.
+    /// Discard a shape that was not applied.
     void finish() override
     {
         m_dragging    = false;
@@ -340,7 +340,7 @@ public:
         m_start_pixel = m_end_pixel = int2{k_invalid};
     }
 
-    /// A handle at each end, in the color laid there.
+    /// Draw a handle at each end, in the color painted there.
     void draw(const ToolContext &ctx) const override
     {
         if (!is_valid(m_end_pixel))
@@ -361,23 +361,23 @@ public:
     void load(const json &j) override { m_auto_apply = j.value("auto apply", m_auto_apply); }
 
 protected:
-    /// The preview of what would be laid in \p edit.
+    /// The preview of what lay() would paint in \p edit.
     virtual EditPreview preview(const EditContext &edit, const ToolContext &ctx) const = 0;
-    /// Lay it down in \p edit, as one entry in the history.
+    /// Paint the shape in \p edit, as one undo entry.
     virtual void lay(const EditContext &edit, const ToolContext &ctx) = 0;
-    /// Every pixel it may reach.
+    /// The bounds of every pixel the shape may change.
     virtual Box2i reach(const ToolContext &ctx) const = 0;
-    /// The color laid at the start, or at the end.
+    /// The color painted at the start, or at the end.
     virtual float4 end_color(const ToolContext &ctx, bool end) const = 0;
 
-    /// The ends as what is laid has them, whichever the drag under way moves.
+    /// The shape's start and end, whichever end the drag in progress moves.
     int2 from_pixel() const { return m_moves_start ? m_end_pixel : m_start_pixel; }
     int2 to_pixel() const { return m_moves_start ? m_start_pixel : m_end_pixel; }
 
-    /// The Auto-apply checkbox, and the Apply and Cancel buttons it makes redundant, at the end of the options bar.
+    /// Draw the Auto-apply checkbox, and the Apply and Cancel buttons it disables, at the end of the options bar.
     void draw_apply_options(ToolContext &ctx)
     {
-        // turned on over something waiting, it lays that down too
+        // turning Auto-apply on also applies a pending shape
         const bool turned_on = ImGui::Checkbox("Auto-apply", &m_auto_apply) && m_auto_apply;
         ImGui::Tooltip("Lay it down as the mouse is released. Otherwise it waits, its ends draggable and its settings "
                        "and colors adjustable, until it is applied.");
@@ -395,16 +395,16 @@ protected:
             finish();
     }
 
-    bool m_began = false; ///< Whether this frame's update() began a drag that is not of an end
+    bool m_began = false; ///< Whether this frame's update() began a new drag, not a drag of an end
 
 private:
-    /// Whether something has been dragged out and is waiting to be applied.
+    /// Whether a shape has been dragged out and is pending.
     bool waiting() const
     {
         return !m_dragging && is_valid(m_start_pixel) && is_valid(m_end_pixel) && m_start_pixel != m_end_pixel;
     }
 
-    /// The context it would be laid in, or nothing if there is nothing to lay.
+    /// The context to paint the shape in, or nullopt if there is nothing to paint.
     std::optional<EditContext> editable(const ToolContext &ctx) const
     {
         if (!is_valid(m_start_pixel) || !is_valid(m_end_pixel) || m_start_pixel == m_end_pixel ||
@@ -421,7 +421,7 @@ private:
     }
 
     bool m_auto_apply  = false;
-    bool m_moves_start = false; ///< Whether the drag under way moves the start, the ruler's ends turned around
+    bool m_moves_start = false; ///< Whether the drag in progress moves the start, with the ruler's ends swapped
 };
 
 class LineTool final : public LaidTool
@@ -503,7 +503,7 @@ protected:
     void lay(const EditContext &edit, const ToolContext &ctx) override
     {
         const LineEdit l = line(ctx);
-        // every slot, as the gradient does: modify_group() keeps those the group has
+        // we compute every slot, as the gradient does; modify_group() stores only the group's channels
         modify_group(edit, m_info.name,
                      [&l](const float4 &c, int2 p)
                      {
@@ -521,8 +521,8 @@ protected:
         Box2i box;
         box.enclose(m_start_pixel);
         box.enclose(m_end_pixel);
-        // A square end's corners lie half the width to the side and as far past the end as the stroke and the half
-        // pixel line_coverage() adds, so on a diagonal they reach the square root of two times that from the end.
+        // Along and across the line, each corner of a square end lies within d = width/2 + stroke + 0.5 of the
+        // endpoint, where 0.5 is the half pixel line_coverage() adds. In x and y, the corner lies within sqrt(2) d.
         const int margin = int(std::ceil(1.4143f * (0.5f * m_width + m_stroke + 0.5f))) + 1;
         box.min -= margin;
         box.max += margin + 1;
@@ -566,7 +566,7 @@ public:
         return true;
     }
 
-    /// The line the gradient runs along, under the handles.
+    /// Draw the gradient's line under the end handles.
     void draw(const ToolContext &ctx) const override
     {
         if (!is_valid(m_end_pixel))

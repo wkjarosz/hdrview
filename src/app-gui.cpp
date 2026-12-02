@@ -676,7 +676,7 @@ void HDRViewApp::draw_top_toolbar()
 
     auto img = current_image();
 
-    // the selected tool's settings, for a tool that has any, in place of the view's
+    // the selected tool's settings, if it has any, replace the view's controls
     if (ToolContext ctx = tool_context(); m_toolbox.current().draw_options(ctx))
         return;
 

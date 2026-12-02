@@ -29,18 +29,18 @@ bool is_valid(const int2 &p) { return p.x != k_invalid; }
 
 } // namespace
 
-/// A square of the stroke's channels: what it held before the stroke, and how much the brush has covered it.
+/// A square region of the stroke's channels, with its pixels before the stroke and the brush's coverage.
 struct PaintStroke::Tile
 {
     Box2i            box;           ///< In channel-local coordinates, clipped to the channels
     vector<Array2Df> original;      ///< One per channel of the stroke, as it was when the stroke began
-    vector<Array2Df> painted;       ///< The same with the paint laid over, as flush() uploads it
+    vector<Array2Df> painted;       ///< The same with the paint applied, as flush() uploads it
     Array2Df         coverage;      ///< between 0 and 1
     bool             fresh = true;  ///< Whether original still has to be read from the image
     bool             dirty = false; ///< Whether a stamp has reached it since the last flush()
 };
 
-// composite() hands a stroke's mode to brush_sample(), which the image shader's brush preview calls too
+// composite() passes the stroke's mode to brush_sample(), which the image shader's brush preview also calls
 static_assert(shader::BRUSH_PAINT == PaintMode_Paint && shader::BRUSH_ERASE == PaintMode_Erase &&
               shader::BRUSH_ERASE_ALPHA == PaintMode_EraseAlpha && shader::BRUSH_CLONE == PaintMode_Clone);
 
@@ -75,7 +75,7 @@ PaintStroke::PaintStroke(const EditContext &ctx, const Brush &brush, const Strok
 
     m_valid = true;
 
-    // a statistics task reads these pixels from a worker thread, so none may run until the stroke is over
+    // a statistics task reads these pixels on a worker thread, so we pause statistics until the stroke ends
     img->cancel_stats();
     img->stats_paused = true;
 
@@ -91,7 +91,7 @@ PaintStroke::~PaintStroke()
 
 void PaintStroke::stamp(int x, int y)
 {
-    // how far the brush has come since it last stamped; the first stamp stands for one step of the spacing
+    // the distance since the last stamp; the first stamp counts as one step of the spacing
     float travel = std::max(1.f, m_brush.stamp_distance());
     if (!m_first_stamp)
     {
@@ -102,17 +102,17 @@ void PaintStroke::stamp(int x, int y)
     m_first_stamp = false;
     m_last        = int2{x, y};
 
-    // The flow is what one pass of the brush lays down at the center of the stroke. A pixel there is stamped by
-    // each part of the brush along the way, a soft brush's faint parts included, so each stamp lays the share of
-    // the flow that its travel is of the brush's width by opacity, compounded: the stamps of one pass then build
-    // up to the flow, however closely they are spaced and however soft the brush.
+    // The flow is the coverage that one pass of the brush adds at the center of the stroke. Every part of the
+    // brush passes over a pixel there, including the faint edge of a soft brush. We therefore give each stamp the
+    // share s = travel / pass_width() of the flow, compounded as 1 - (1 - flow)^s. The stamps of one pass then add
+    // up to the flow for any spacing and any hardness.
     const float share = std::min(1.f, travel / m_brush.pass_width());
     m_pending.push_back({m_last, 1.f - std::pow(1.f - m_brush.flow(), share)});
 }
 
 void PaintStroke::draw_line(float2 from, float2 to)
 {
-    // a step of a pixel at most, which stamp() thins to the brush's spacing
+    // steps of at most a pixel; stamp() skips those closer than the brush's spacing
     const int n = std::max(1, int(std::ceil(length(to - from))));
     for (int k = 1; k <= n; ++k)
     {
@@ -150,18 +150,17 @@ void PaintStroke::add_point(int2 pixel)
     if (pixel == m_p3)
         return;
 
-    // mouse positions a few pixels apart make for curves too tight to be smooth
+    // mouse positions only a few pixels apart would put kinks in the smooth curve
     if (m_settings.smoothing && length2(pixel - m_p3) < sqr(4))
         return;
 
-    // shift mouse location history
     m_p0 = m_p1;
     m_p1 = m_p2;
     m_p2 = m_p3;
     m_p3 = pixel;
 
-    // A smooth stroke trails the mouse by a position: the curve between two of them is steered by the one
-    // after, and by the one before, which the stroke's first span has none of.
+    // A smooth stroke lags the mouse by one position. The curve from m_p1 to m_p2 depends on m_p0 and m_p3.
+    // The first span has no m_p0, so we use m_p1 in its place.
     if (!m_settings.smoothing)
         draw_line(float2(m_p2), float2(m_p3));
     else if (is_valid(m_p1))
@@ -173,7 +172,7 @@ bool PaintStroke::end()
     if (!m_valid || m_finished)
         return false;
 
-    // the span up to the last mouse position, which a smooth stroke was still waiting to steer
+    // a smooth stroke has not yet drawn the span to the last mouse position
     if (m_settings.smoothing && is_valid(m_p2))
         draw_curve(is_valid(m_p1) ? m_p1 : m_p2, m_p2, m_p3, m_p3);
 
@@ -181,7 +180,7 @@ bool PaintStroke::end()
     m_finished                = true;
     m_ctx.image->stats_paused = false;
 
-    // the tiles as they were, which is all the entry needs: the image already holds the stroke
+    // the undo entry needs only the original tiles, since the image already holds the stroke
     vector<ChannelRectsUndo::Rect> saved;
     for (auto &t : m_tiles)
         if (t)
@@ -233,7 +232,7 @@ void PaintStroke::composite(Tile &tile, const vector<Stamp> &stamps) const
     Box2i paintable = tile.box;
     paintable.intersect(m_bounds);
 
-    // build the coverage up by each stamp in turn
+    // accumulate the coverage of each stamp in turn
     for (const Stamp &s : stamps)
     {
         Box2i      reach{s.center - half, s.center - half + mask.size()};
@@ -261,7 +260,7 @@ void PaintStroke::composite(Tile &tile, const vector<Stamp> &stamps) const
             float4 dst{0.f, 0.f, 0.f, 1.f};
             for (int k = 0; k < n; ++k) dst[k] = tile.original[size_t(k)](x, y);
 
-            // a clone reads other pixels; the rest is the brush preview's own arithmetic
+            // a clone reads other pixels; the other modes call brush_sample(), as the brush preview does
             float4 out = dst;
             if (mode == PaintMode_Clone)
             {
@@ -286,7 +285,7 @@ void PaintStroke::flush()
     const Array2Df &mask = m_brush.mask();
     const int2      half = (mask.size() - 1) / 2;
 
-    // the tiles these stamps reach, made here so the tasks below only ever touch their own
+    // we create the tiles these stamps reach here, so that each task below touches only its own tile
     vector<Tile *> dirty;
     for (const Stamp &s : m_pending)
     {
@@ -313,7 +312,7 @@ void PaintStroke::flush()
             }
     }
 
-    // Save the new tiles before any is painted: a clone reads the saved pixels of tiles other than its own.
+    // We save the new tiles before painting any, because a clone reads the saved pixels of other tiles.
     stp::parallel_for(stp::blocked_range<int>(0, int(dirty.size()), 1),
                       [&](int begin, int end, int, int)
                       {
@@ -344,7 +343,7 @@ void PaintStroke::flush()
                           for (int i = begin; i < end; ++i) composite(*dirty[size_t(i)], m_pending);
                       });
 
-    // upload_tile() writes the pixels and pushes just this rectangle to the GPU
+    // upload_tile() writes the pixels and uploads only this rectangle to the GPU
     for (Tile *tile : dirty)
     {
         for (size_t k = 0; k < m_channels.size(); ++k)

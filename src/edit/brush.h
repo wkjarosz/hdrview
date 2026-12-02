@@ -9,11 +9,11 @@
 #include "array2d.h"
 #include "fwd.h"
 
-/// The shape a brush tool stamps along a stroke: how opaque it is at each pixel around its center.
+/// The mask a brush tool stamps along a stroke, with an opacity for each pixel around its center.
 class Brush
 {
 public:
-    /// The largest brush, whose mask is this many pixels to each side of its center.
+    /// The largest brush radius, in pixels.
     static constexpr int k_max_radius = 300;
 
     Brush(int radius = 15, float hardness = 0.0f, float flow = 1.0f);
@@ -32,16 +32,16 @@ public:
     void set_angle(float angle);
     void set_roundness(float roundness);
 
-    /// The angle in radians, as brush_opacity() in src/shared/edits.h takes it.
+    /// The angle in radians, for brush_opacity() in src/shared/edits.h.
     float radians() const { return 2.f * 3.14159265358979f * m_angle / 360.f; }
 
-    /// The brush's opacity at each pixel, before flow, cropped to the pixels it reaches.
+    /// The brush's opacity at each pixel, before flow, cropped to its nonzero pixels.
     const Array2Df &mask() const { return m_brush; }
 
-    /// How far apart, in pixels, consecutive stamps of a stroke have to be.
+    /// The minimum distance, in pixels, between consecutive stamps of a stroke.
     float stamp_distance() const { return m_spacing * (2 * m_size + 1) * m_roundness; }
 
-    /// How many pixels wide the brush is to a pixel that a stroke's center crosses, counting each by its opacity.
+    /// The brush's width in pixels through its center, with each pixel weighted by its opacity.
     float pass_width() const { return m_pass_width; }
 
 private:

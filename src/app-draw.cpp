@@ -86,8 +86,8 @@ void HDRViewApp::draw_pixel_grid() const
 
 void HDRViewApp::draw_pixel_info() const
 {
-    // not while an edit is previewed, when the stored values would contradict the colors shown; a tool's cursor
-    // covers little and moves on
+    // We hide this while an edit is previewed, since the stored values would contradict the colors shown. A tool's
+    // cursor preview covers little and moves with the mouse, so we keep the readout for it.
     auto               img     = current_image();
     const EditPreview *preview = edit_preview();
     if (!img || !m_draw_pixel_info || (preview && !preview->cursor))
@@ -329,7 +329,7 @@ void HDRViewApp::draw_tool_decorations() const
             ImGui::DrawCrosshairs(draw_list, app_pos_at_pixel(m_watched_pixels[i].pixel + 0.5f),
                                   fmt::format(" {}", i + 1));
         ImGui::PopFont();
-        // in the font the ruler draws the one it is dragging in
+        // in the same font as the measurement the ruler is dragging
         for (int i = 0; i < (int)m_toolbox.measurements.size(); ++i)
         {
             const Measurement &m = m_toolbox.measurements[i];
@@ -338,15 +338,15 @@ void HDRViewApp::draw_tool_decorations() const
         }
     }
 
-    // the context's callbacks could change the application, which draw() takes const so that it cannot
+    // tool_context() is not const, because the context's callbacks can change the application
     const ToolContext ctx = const_cast<HDRViewApp *>(this)->tool_context();
 
-    // whichever tool is selected, since the Annotations panel is where the text is typed
+    // for any selected tool, since the user types annotation text in the Annotations panel
     annotate_tool(m_toolbox).draw_text_editing(ctx);
 
-    // The selected tool's icon beside the mouse, as its palette button has it, so the annotate tool's is the
-    // shape it draws. Not for panning, which is what the mouse does anyway, nor for the inspector, whose own
-    // crosshair is drawn there.
+    // We draw the selected tool's icon beside the mouse, as on its palette button, where the annotate tool's icon is
+    // the shape it draws. We skip pan and zoom, which is the default, and the inspector, which draws its own crosshair
+    // there.
     if (const MouseMode mode = m_toolbox.mode;
         mode != MouseMode_PanZoom && mode != MouseMode_ColorInspector && mouse_over_viewport() && !space_pans())
     {

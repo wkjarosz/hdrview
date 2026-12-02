@@ -23,8 +23,8 @@
 
 /// The foreground and background colors the tools paint with.
 /**
-    Linear values in the primaries of whichever image they land on, each with an exposure in stops so a color can
-    reach past 1 while its well still shows a hue.
+    Each color is linear, in the primaries of the image it is painted on. Each also has an exposure in stops, so a
+    color can exceed 1 while its color well still shows a hue.
 */
 struct PaintColors
 {
@@ -39,7 +39,7 @@ struct PaintColors
         return float4{c.x * s, c.y * s, c.z * s, c.w};
     }
 
-    /// Exchange the foreground and the background, exposures and all.
+    /// Swap the foreground and background colors, with their exposures.
     void swap()
     {
         std::swap(foreground, background);
@@ -47,14 +47,14 @@ struct PaintColors
     }
 };
 
-/// A distance measured between two pixels, which the ruler takes and the pixel inspector lists.
+/// A distance between two pixels, measured with the ruler and listed in the pixel inspector.
 struct Measurement
 {
     int2 start, end;
 
-    /// In pixels, between the two pixels' centers.
+    /// The distance in pixels between the two pixels' centers.
     float length() const { return la::length(float2(end - start)); }
-    /// In degrees, counterclockwise on screen from pointing right, within [0, 360).
+    /// The angle in degrees, counterclockwise on screen from the +x axis, in [0, 360).
     float angle() const
     {
         const float2 to(end - start);
@@ -63,33 +63,33 @@ struct Measurement
     }
 };
 
-/// What a tool sees of the application for one frame: the image under the mouse, and the view it is shown through.
+/// The application state a tool can access for one frame: the current image, and the view that shows it.
 /**
-    Filled in by HDRViewApp::tool_context(). A tool reads the mouse and the keyboard from Dear ImGui itself, as any
+    HDRViewApp::tool_context() fills it in. A tool reads the mouse and the keyboard from Dear ImGui directly, as any
     widget does.
 */
 struct ToolContext
 {
     EditContext  edit;             ///< The current image and the selection; see EditContext.
     PaintColors *colors = nullptr; ///< The foreground and background colors, shared by every tool.
-    /// The measurements kept, which the pixel inspector lists beside its watched pixels.
+    /// The ruler's measurements, which the pixel inspector lists beside its watched pixels.
     std::vector<Measurement> *measurements = nullptr;
     bool       *show_probes      = nullptr; ///< Whether the viewport draws the watched pixels and the measurements
     bool       *show_annotations = nullptr; ///< Whether the viewport draws the annotations
-    VgTransform view; ///< Where the image is on screen, and the fonts its vector overlay is set in
-    /// Whether the mouse is the viewport's this frame: over it, and over no window or dialog.
+    VgTransform view; ///< The image's placement on screen, and the fonts for its vector overlay
+    /// Whether the mouse is over the viewport this frame, not over a window or dialog, and not panning with Space.
     bool  hovered = false;
     float zoom    = 1.f; ///< How many screen pixels one image pixel covers.
 
-    std::function<float2(float2)> pixel_at_app_pos; ///< Where in the image a position in the window falls.
-    std::function<float2(float2)> app_pos_at_pixel; ///< Where in the window a position in the image is drawn.
+    std::function<float2(float2)> pixel_at_app_pos; ///< The image position at a window position.
+    std::function<float2(float2)> app_pos_at_pixel; ///< The window position where an image position is drawn.
     std::function<float4(float4)> tonemap;          ///< An image value as the viewport would show it.
-    /// Have the viewport show an edit over the image this frame, before it is made; see EditPreview.
+    /// Preview an edit in the viewport this frame, before the edit is applied; see EditPreview.
     std::function<void(const EditPreview &)> preview;
-    /// Draw an icon in the options bar, on a line with the widget that follows: the tool's own, or a setting's.
+    /// Draw an icon (the tool's or a setting's) in the options bar, on the same line as the next widget.
     std::function<void(const char *)> icon;
 
-    /// \p color as the Dear ImGui color the viewport would show it in, opaque.
+    /// The opaque Dear ImGui color in which the viewport would show \p color.
     ImU32 shown_color(const float4 &color) const
     {
         const float4 c = tonemap(float4{color.x, color.y, color.z, 1.f});
@@ -97,7 +97,7 @@ struct ToolContext
             ImVec4(std::clamp(c.x, 0.f, 1.f), std::clamp(c.y, 0.f, 1.f), std::clamp(c.z, 0.f, 1.f), 1.f));
     }
 
-    /// Whether the mouse is near enough to \p pixel's center on screen for a drag begun there to take hold of it.
+    /// Whether the mouse is close enough to \p pixel's center on screen for a drag begun there to grab it.
     bool mouse_near(int2 pixel) const
     {
         const float2 at = app_pos_at_pixel(float2(pixel) + 0.5f) - float2{ImGui::GetIO().MousePos};
@@ -112,39 +112,39 @@ struct ToolContext
     }
 };
 
-/// Whether \p chord was pressed for the selected tool, by Dear ImGui's shortcut routing.
+/// Whether \p chord was pressed for the selected tool, according to Dear ImGui's shortcut routing.
 /**
-    A global route, the lowest: a focused window's use of the chord outranks it, as does an item taking text or
-    every key. A route is granted the frame after it is first asked for, so a tool asks every frame it wants the
-    chord, not only once it expects it. The winner owns the key, which keeps keyboard navigation from acting on it
-    too; so none is asked for while a popup is open, whose Escape then closes the popup and nothing else.
+    The route is global, the lowest priority: a focused window that uses the chord takes precedence, as does an item
+    that takes text input or every key. Dear ImGui grants a route the frame after the first request, so a tool must
+    call this every frame in which it may use the chord. The route's owner also takes the key from keyboard
+    navigation. We therefore request no route while a popup is open, so that Escape closes only the popup.
 */
 bool tool_shortcut(ImGuiKeyChord chord, ImGuiInputFlags flags = 0);
 
-/// One of the things the mouse can do over the viewport: what it is called, what it draws, and what it does.
+/// A mode of the mouse over the viewport: its name, what it draws, and what it does.
 /**
-    Add one by writing a subclass and handing it out from a make_*_tool() (edit/tools.h). Settings live as members,
-    so they persist while the application runs, and through save() and load() between runs. update(), draw() and
-    draw_options() are called once a frame, for the selected tool only: there are no widgets to build or keep in
-    step.
+    To add a tool, write a subclass and return it from a make_*_tool() function (edit/tools.h). Settings are
+    members, so they persist while the application runs, and save() and load() persist them between runs. The
+    application calls update(), draw() and draw_options() once per frame, for the selected tool only, so there are no
+    widgets to build or keep in sync.
 */
 class Tool
 {
 public:
-    /// Everything the action registry, the Tools menu and the tool palette need to address this tool.
+    /// The tool's name, icon, shortcut and tooltip, for the action registry, the Tools menu and the tool palette.
     struct Info
     {
-        std::string   name; ///< Shown in the menu; also the key the action registry and the tests address it by.
+        std::string   name; ///< Shown in the menu; also the tool's key in the action registry and the tests.
         std::string   icon;
         ImGuiKeyChord chord = ImGuiKey_None;
         std::string   tooltip;
     };
 
-    /// Something the tool can do apart from the mouse, which the application offers as an action of that name.
+    /// An operation of the tool that does not use the mouse, registered by the application as an action.
     struct Command
     {
         std::string name, icon;
-        /// Whether it can be done to this image now; the command palette lists it only while it can.
+        /// Whether the command applies to this image now; the command palette lists it only while it does.
         std::function<bool(const ConstImagePtr &)> applies;
         std::function<void(ToolContext &)>         run;
     };
@@ -154,32 +154,33 @@ public:
 
     const Info &info() const { return m_info; }
 
-    /// Whether a drag over the viewport pans the view, as it does for the tools that take no drags themselves.
+    /// Whether a drag over the viewport pans the view, as for tools that do not handle drags.
     virtual bool pans() const { return false; }
 
-    /// Draw the tool's settings into the options bar, or return false to leave the bar to the view's controls.
+    /// Draw the tool's settings into the options bar, or return false to show the view's controls there instead.
     virtual bool draw_options(ToolContext &) { return false; }
 
-    /// Respond to the mouse and the keyboard; called every frame there is an image, whether or not ctx.hovered.
+    /// Respond to the mouse and the keyboard; called every frame while there is an image, even if !ctx.hovered.
     virtual void update(ToolContext &) {}
 
     /// Draw the tool's decorations over the viewport, such as the outline of a brush.
     virtual void draw(const ToolContext &) const {}
 
-    /// The tool's commands, which stay where they are for as long as the tool does.
+    /// The tool's commands, at addresses that stay valid for the tool's lifetime.
     virtual const std::vector<Command> &commands() const
     {
         static const std::vector<Command> none;
         return none;
     }
 
-    /// Draw what the tool keeps behind its palette button, the item just drawn; true once a choice there is made.
+    /// Draw the flyout behind the tool's palette button, the last item drawn; return true if the user picks an item.
     /**
-        \p vertical says whether the palette's tools run down it. The palette selects the tool on a choice.
+        \p vertical is whether the palette lists its tools top to bottom. The palette selects the tool when this
+        returns true.
     */
     virtual bool draw_flyout(bool /*vertical*/) { return false; }
 
-    /// Called when the tool is chosen while it is already the selected one.
+    /// Called when the user selects the tool while it is already selected.
     virtual void reselect() {}
 
     /// Finish whatever spans frames, such as a stroke, before something else changes the image or the tool.
@@ -195,7 +196,7 @@ protected:
 
 using ToolPtr = std::unique_ptr<Tool>;
 
-/// A tool given as functions, for the ones whose state the application already keeps.
+/// A tool defined by functions, for tools whose state is in HDRViewApp.
 class LambdaTool final : public Tool
 {
 public:

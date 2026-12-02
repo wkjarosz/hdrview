@@ -362,7 +362,7 @@ public:
     float2 app_pos_at_pixel(float2 pixel) const { return app_pos_at_vp_pos(vp_pos_at_pixel(pixel)); }
     /// Calculates the image pixel coordinates at the given app position.
     float2 pixel_at_app_pos(float2 app_pos) const { return pixel_at_vp_pos(vp_pos_at_app_pos(app_pos)); }
-    /// The pixel an app position falls in: floored, so a pixel left of or above the origin is its own, not pixel 0.
+    /// The pixel containing an app position, floored so that positions left of or above the origin are not pixel 0.
     int2 pixel_index_at_app_pos(float2 app_pos) const { return int2{la::floor(pixel_at_app_pos(app_pos))}; }
     /// Convert from vp_pos to app_pos (just a translation); inverse of vp_pos_at_app_pos()
     float2 app_pos_at_vp_pos(float2 vp_pos) const { return vp_pos + m_viewport_min; }
@@ -407,14 +407,14 @@ public:
     /// The most recently hovered image pixel while the mouse was over the viewport.
     /**
         Held once the mouse moves elsewhere so hover-driven widgets stay interactable while it travels to
-        them. nullopt if the viewport has never been hovered this session, and while an edit dialog previews its
-        edit, when the stored values under the cursor are not what is shown.
+        them. It is nullopt if the viewport has never been hovered this session, and while an edit dialog shows a
+        preview, since the stored values under the cursor then differ from what is shown.
     */
     optional<int2> last_hovered_pixel()
     {
         if (mouse_over_viewport())
             m_last_hovered_pixel = pixel_index_at_app_pos(ImGui::GetIO().MousePos);
-        // a tool's preview has no command behind it, and comes and goes too often to take the readout with it
+        // only a dialog's preview has a command; a tool's preview comes and goes with the mouse, so we keep the readout
         const EditPreview *preview = edit_preview();
         return preview && preview->command ? std::nullopt : m_last_hovered_pixel;
     }
@@ -993,11 +993,11 @@ private:
 
     Toolbox m_toolbox;
 
-    /// Make every tool: those wrapping state kept here, and those from edit/tools.h.
+    /// Create every tool: LambdaTools over state held here, and the tools from edit/tools.h.
     void create_tools();
-    /// Have the viewport show \p preview this frame and the next, building the shader that draws it if need be.
+    /// Show \p preview in the viewport this frame and the next, building the preview shader if needed.
     void post_edit_preview(const EditPreview &preview);
-    /// What the selected tool sees of the application this frame.
+    /// The application state the selected tool can access this frame.
     ToolContext tool_context();
 
     HelloImGui::DockableWindow *m_log_window = nullptr; ///< Pointer to log window, captured when constructed

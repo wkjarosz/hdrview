@@ -16,8 +16,8 @@
 
 void catmull_rom_bezier(float2 p0, float2 p1, float2 p2, float2 p3, float2 b[4])
 {
-    // The knots a square root of the distance apart. With the points evenly spaced this is the uniform spline,
-    // whose handles are a sixth of the vector between a point's neighbors.
+    // We space the knots by the square root of the distance between points. With evenly spaced points this is
+    // the uniform spline, whose handles are a sixth of the vector between a point's neighbors.
     const float d1 = std::sqrt(length(p1 - p0)), d2 = std::sqrt(length(p2 - p1)), d3 = std::sqrt(length(p3 - p2));
     b[0] = b[1] = p1;
     b[2] = b[3] = p2;
@@ -32,14 +32,14 @@ void catmull_rom_bezier(float2 p0, float2 p1, float2 p2, float2 p3, float2 b[4])
 namespace
 {
 
-// Stable identifiers for Shape as stored in .hsess session files. Independent of the display names
-// annotation_shape_name() returns, so relabeling one in the GUI cannot change what an old session means.
+// Stable identifiers for Shape in .hsess session files. They are independent of annotation_shape_name(), so
+// relabeling a shape in the GUI cannot change what an old session means.
 const char *const g_shape_ids[int(Annotation::Shape::COUNT)] = {"rect",     "ellipse", "line", "arrow",
                                                                  "text",     "freehand", "path"};
 
 /// An arrowhead's length and half-width, in multiples of the stroke width.
 constexpr float k_head_length = 4.f, k_head_half_width = 2.f;
-/// Most of the shaft an arrowhead may occupy, so a very short arrow stays an arrow.
+/// Largest fraction of an arrow's length that its head may take, so a very short arrow keeps a visible shaft.
 constexpr float k_max_head_fraction = 0.6f;
 
 VgCommand cmd(VgCommand::Type type, std::vector<float> data = {}, std::string text = {})
@@ -56,12 +56,12 @@ std::vector<float> color_floats(const float4 &c) { return {c.x, c.y, c.z, c.w}; 
 /// Whether \p c would paint anything at all.
 bool is_visible_color(const float4 &c) { return c.w > 0.f; }
 
-/// How finely a curved span is sampled when it has to stand in as a polyline.
+/// Samples per span when a smooth scribble is converted to a polyline.
 constexpr int k_curve_samples = 8;
 
 /// The cubic Bezier for the span from \p pts[i] to \p pts[i + 1], as its four control points.
 /**
-    An end repeats its own point for the neighbor it lacks, so the curve starts and finishes along the path.
+    At an end we repeat the end point for the missing neighbor, so the curve starts and finishes along the path.
 */
 void catmull_rom_span(const std::vector<float2> &pts, size_t i, float2 b[4])
 {
@@ -75,7 +75,8 @@ void append_arrow(std::vector<VgCommand> &out, const Annotation &a, float scale)
     const float2 along  = a.p1() - a.p0();
     const float  length = std::sqrt(along.x * along.x + along.y * along.y);
 
-    // No direction to point in, so no head; the shaft alone keeps a click without a drag visible.
+    // A zero-length arrow has no direction for a head. We still stroke the shaft so that a click without a drag
+    // leaves a visible mark.
     if (length <= 0.f)
     {
         out.push_back(cmd(VgCommand::Type::BeginPath));
@@ -88,9 +89,8 @@ void append_arrow(std::vector<VgCommand> &out, const Annotation &a, float scale)
     const float2 dir  = along / length;
     const float2 perp = float2{-dir.y, dir.x};
 
-    // The head is proportioned in multiples of the stroke and goes out in image coordinates with the rest
-    // of the geometry, so the stroke is brought into them first: a screen-pixel one by way of the zoom, an
-    // image-pixel one being there already.
+    // The head is sized in multiples of the stroke width, in image coordinates like the rest of the geometry.
+    // We convert a screen-pixel stroke width to image pixels by dividing by the zoom.
     const float  stroke    = a.stroke_width * stroke_width_scale(a, scale) / std::max(scale, 1e-6f);
     const float  head_len  = std::min(k_head_length * stroke, k_max_head_fraction * length);
     const float  head_half = head_len * (k_head_half_width / k_head_length);
@@ -102,8 +102,8 @@ void append_arrow(std::vector<VgCommand> &out, const Annotation &a, float scale)
     out.push_back(cmd(VgCommand::Type::LineTo, {base.x, base.y}));
     out.push_back(cmd(VgCommand::Type::Stroke));
 
-    // The interpreter has no arrowhead command, so the head is a closed subpath that is filled. Its color
-    // is the stroke's: an arrowhead is the end of the line, not the interior of a shape.
+    // The interpreter has no arrowhead command, so we fill the head as a closed subpath. It takes the stroke
+    // color, since an arrowhead belongs to the line, not to a shape's interior.
     const float2 left = base + perp * head_half, right = base - perp * head_half;
     out.push_back(cmd(VgCommand::Type::FillColor, color_floats(a.stroke_color)));
     out.push_back(cmd(VgCommand::Type::BeginPath));
@@ -118,8 +118,8 @@ void append_arrow(std::vector<VgCommand> &out, const Annotation &a, float scale)
 
 bool operator==(const Annotation &a, const Annotation &b)
 {
-    // Numbers by their bits, so that one that is not a number is the same as itself: compared as numbers it
-    // would differ from itself, and the history would take an annotation holding one for edited every frame.
+    // We compare floats by their bits so that NaN equals itself. Otherwise we would record an annotation
+    // holding a NaN as edited every frame.
     const auto same = [](const auto &x, const auto &y) { return std::memcmp(&x, &y, sizeof(x)) == 0; };
     const auto same_points = [](const std::vector<float2> &x, const std::vector<float2> &y)
     { return x.size() == y.size() && std::memcmp(x.data(), y.data(), x.size() * sizeof(float2)) == 0; };
@@ -148,7 +148,7 @@ void to_json(json &j, const Annotation &a)
     j["visible"]        = a.visible;
     j["locked"]         = a.locked;
 
-    // Omitted when empty, which is the common case: a shape with no text and no label of its own.
+    // We omit text and label when empty, as they are for most shapes.
     if (!a.text.empty())
         j["text"] = a.text;
     if (!a.label.empty())
@@ -164,9 +164,8 @@ void from_json(const json &j, Annotation &a)
         if (id == g_shape_ids[i])
             a.shape = Annotation::Shape(i);
 
-    // Anything the file leaves out keeps the default it was constructed with, so an older session reads.
-    // A shape with no points at all could not be drawn or picked up, so an empty array is refused rather
-    // than stored: p0() and p1() are allowed to assume there is always a point.
+    // A field the file omits keeps its default, so older sessions still load. We ignore an empty points array,
+    // since p0() and p1() assume at least one point.
     if (j.contains("points"))
         if (auto pts = j.at("points").get<std::vector<float2>>(); !pts.empty())
             a.points = std::move(pts);
@@ -214,7 +213,7 @@ const char *annotation_shape_name(Annotation::Shape shape)
 Box2f Annotation::bounds() const
 {
     Box2f box;
-    // A path's curves lie within their control points, the two unused handles of an open one aside.
+    // Each span lies within the hull of its control points; this skips an open path's two unused handles.
     if (shape == Shape::Path)
     {
         for (int s = 0; s < path_span_count(*this); ++s)
@@ -229,7 +228,7 @@ Box2f Annotation::bounds() const
     }
 
     box.enclose(p0());
-    // Text has no second point, and its extent depends on a font this cannot reach, so report the anchor.
+    // Text has one point, and its extent depends on a font that is unavailable here, so we report the anchor.
     if (shape != Shape::Text)
         for (const auto &p : points) box.enclose(p);
     return box;
@@ -252,7 +251,7 @@ void append_vg_commands(std::vector<VgCommand> &out, const Annotation &a, float 
 {
     if (a.shape == Annotation::Shape::Text)
     {
-        // The interpreter draws text in the *fill* color, so the one color the user picked goes there.
+        // The interpreter draws text in the *fill* color, so we pass the stroke color there.
         out.push_back(cmd(VgCommand::Type::FontFace, {}, a.font_face));
         out.push_back(
             cmd(VgCommand::Type::FontSize, {a.font_size, float(a.font_size_relative ? VgCommand::ScaleKind_Relative
@@ -283,8 +282,8 @@ void append_vg_commands(std::vector<VgCommand> &out, const Annotation &a, float 
     {
     case Annotation::Shape::Rect:
     {
-        // Rect takes a corner and an extent, so the corners are ordered first: a drag that ran right to
-        // left would give it a negative width.
+        // VgCommand::Rect takes a corner and an extent, so we order the corners first. A right-to-left drag
+        // would otherwise give a negative width.
         const float2 lo{std::min(a.p0().x, a.p1().x), std::min(a.p0().y, a.p1().y)};
         const float2 hi{std::max(a.p0().x, a.p1().x), std::max(a.p0().y, a.p1().y)};
         out.push_back(cmd(VgCommand::Type::Rect, {lo.x, lo.y, hi.x - lo.x, hi.y - lo.y}));
@@ -300,9 +299,9 @@ void append_vg_commands(std::vector<VgCommand> &out, const Annotation &a, float 
     break;
 
     case Annotation::Shape::Freehand:
-        // The path as it was drawn, point to point or as the curve through them: the interpreter
-        // tessellates a cubic itself, so a smooth stroke costs one command per span. Closed only when it
-        // is to be filled, so the fill has an interior to cover.
+        // We emit the path as drawn, either point to point or as the curve through the points. The
+        // interpreter tessellates a cubic itself, so a smooth stroke costs one command per span. We close
+        // the path only when it is filled, so that the fill has an interior.
         out.push_back(cmd(VgCommand::Type::MoveTo, {a.points.front().x, a.points.front().y}));
         if (a.smooth)
             for (size_t i = 0; i + 1 < a.points.size(); ++i)
@@ -319,8 +318,8 @@ void append_vg_commands(std::vector<VgCommand> &out, const Annotation &a, float 
         break;
 
     case Annotation::Shape::Path:
-        // One curve per span, and the closing one too when it is closed; a fill closes it with a straight edge
-        // otherwise, as it does a scribble.
+        // One cubic per span, including the closing span of a closed path. A filled open path is closed with a
+        // straight edge, as a scribble is.
         if (path_anchor_count(a) > 0)
             out.push_back(cmd(VgCommand::Type::MoveTo, {a.points[1].x, a.points[1].y}));
         for (int s = 0; s < path_span_count(a); ++s)
@@ -340,7 +339,7 @@ void append_vg_commands(std::vector<VgCommand> &out, const Annotation &a, float 
         break;
     }
 
-    // Filled before stroked, so the outline sits over the interior.
+    // We fill before stroking, so the outline is drawn over the interior.
     if (filled)
         out.push_back(cmd(VgCommand::Type::Fill));
     out.push_back(cmd(VgCommand::Type::Stroke));
@@ -373,7 +372,7 @@ float distance_to_segment(float2 p, float2 a, float2 b)
 
 /// How far a string's anchor sits from the low corner of the box it occupies, under \p align.
 /**
-    The inverse of what aligned_text_pos() subtracts, so an anchor can be recovered from a box.
+    aligned_text_pos() subtracts this offset; we add it to recover an anchor from a box.
 */
 float2 text_anchor_offset(VgCommand::TextAlign align, float2 extent)
 {
@@ -434,14 +433,14 @@ bool text_extent(const Annotation &a, const VgTransform &xform, float2 &lo, floa
     if (a.shape != Annotation::Shape::Text || !xform.measure_text)
         return false;
 
-    // Measured at the size that is stored, which keeps the glyphs baked at one size however far the view is
-    // zoomed, then taken to the screen and back down into image coordinates.
+    // We measure at the stored size, so the glyphs are baked at one size at any zoom. We then convert the
+    // measurement to screen pixels and back to image coordinates.
     const float2 measured = xform.measure_text(a.font_face, a.font_size, a.text);
     extent                = measured * font_size_scale(a, xform.scale) / std::max(xform.scale, 1e-6f);
     lo                    = a.p0() - text_anchor_offset(a.text_align, extent);
 
-    // Zero wide until something is typed, but a line tall from the start, so a text annotation shows where
-    // it is the moment it is placed.
+    // An empty string has zero width but one line of height, so a new text annotation is visible as soon as
+    // it is placed.
     return extent.y > 0.f;
 }
 
@@ -459,14 +458,14 @@ bool text_screen_box(const Annotation &a, const VgTransform &xform, float2 &lo, 
 
 int annotation_handles(const Annotation &a, float2 out[Annotation::MaxHandles], const VgTransform *xform)
 {
-    // Text is boxed by what it measures, which needs a font; without one it has no handles to show.
+    // Text's box comes from measuring it with a font; without one, text has no handles.
     if (a.shape == Annotation::Shape::Text)
     {
         float2 lo, extent;
         if (!xform || !text_extent(a, *xform, lo, extent))
             return 0;
 
-        // The corners only: glyphs cannot be stretched, so an edge is not something to drag.
+        // only the corners: glyphs cannot be stretched, so there are no edge handles
         out[0] = lo;
         out[1] = float2{lo.x + extent.x, lo.y};
         out[2] = lo + extent;
@@ -506,8 +505,8 @@ int handle_at(const Annotation &a, float2 screen_pos, const VgTransform &xform, 
     const int count = annotation_handles(a, handles, &xform);
     for (int i = 0; i < count; ++i)
     {
-        // A handle is drawn as a square of this half-size, so the square is what answers: measured as a
-        // radius, its own corners fall outside it, and those are what a corner handle is grabbed by.
+        // A handle is drawn as a square of half-size radius, so we test the square. A circular test would miss
+        // the square's corners, which is where users grab a corner handle.
         const float2 d = abs(xform.to_screen(handles[i]) - screen_pos);
         if (std::max(d.x, d.y) <= radius)
             return i;
@@ -523,8 +522,8 @@ int annotation_at(const std::vector<Annotation> &annotations, float2 screen_pos,
         if (!a.visible || a.locked)
             continue;
 
-        // The stroke straddles the outline, so half of it widens the target along with the slop; a
-        // relative width is in image pixels and has to be brought up to the screen to be added to them.
+        // The stroke straddles the outline, so half its width widens the target, along with the slop. We
+        // scale a relative width from image to screen pixels first.
         const float stroke = a.stroke_width * stroke_width_scale(a, xform.scale);
         const float tol    = slop + stroke * 0.5f;
         const bool  filled = a.fill_color.w > 0.f;
@@ -553,7 +552,7 @@ int annotation_at(const std::vector<Annotation> &annotations, float2 screen_pos,
             const float2 center = (lo + hi) * 0.5f;
             const float2 radii  = (hi - lo) * 0.5f;
 
-            // A degenerate axis has no interior to speak of, so it is treated as the segment it looks like.
+            // With a degenerate axis the ellipse is drawn as a segment, so we test it as one.
             if (radii.x <= 0.f || radii.y <= 0.f)
             {
                 if (distance_to_segment(screen_pos, lo, hi) <= tol)
@@ -561,8 +560,9 @@ int annotation_at(const std::vector<Annotation> &annotations, float2 screen_pos,
                 break;
             }
 
-            // Normalized radius, turned back into a screen distance by the smaller semi-axis: exact on a
-            // circle, and close enough on an ellipse that the outline stays as easy to hit as a rectangle's.
+            // We scale the normalized radial distance by the smaller semi-axis to get a screen distance. This
+            // is exact on a circle, and close enough on an ellipse that its outline is as easy to hit as a
+            // rectangle's.
             const float2 d      = (screen_pos - center) / radii;
             const float  radial = length(d);
             if (filled && radial <= 1.f)
@@ -583,9 +583,9 @@ int annotation_at(const std::vector<Annotation> &annotations, float2 screen_pos,
         {
             const auto path = annotation_path(a);
 
-            // The box first: a scribble is mostly empty space, and walking hundreds of segments to answer
-            // "nowhere near it" is the common case. Measured over the drawn path, since a curve through
-            // the points bows outside the box they describe.
+            // We test the box first, since a scribble is mostly empty space and most clicks are far from its
+            // hundreds of segments. We take the box of the drawn path, since a curve through the points bows
+            // outside their box.
             float2 lo, hi;
             screen_extent(path, xform, lo, hi);
             if (distance_to_box(screen_pos, lo, hi) > tol)
@@ -600,8 +600,8 @@ int annotation_at(const std::vector<Annotation> &annotations, float2 screen_pos,
         {
             const float2 anchor = xform.to_screen(a.p0());
 
-            // The box the glyphs occupy. With nothing to measure with there is only the anchor, which is
-            // where the string starts, so a click has to land near it.
+            // We test the box the glyphs occupy. Without measure_text we have only the anchor, where the
+            // string starts, so a click must land near it.
             float2 box_lo, box_hi;
             if (text_screen_box(a, xform, box_lo, box_hi))
             {
@@ -621,8 +621,8 @@ int annotation_at(const std::vector<Annotation> &annotations, float2 screen_pos,
 
 void flatten_cubic(std::vector<float2> &out, float2 b0, float2 b1, float2 b2, float2 b3, float tolerance)
 {
-    // Evenly in the parameter, as many spans as keep the chords within the tolerance: a cubic strays from its
-    // chord by at most 3/4 of its largest second difference over the square of the span count.
+    // We sample evenly in the parameter, with enough segments that each chord is within the tolerance. A cubic
+    // deviates from its chord by at most 3/4 of its largest second difference over the square of the count.
     const float bend = std::max(length(b0 - 2.f * b1 + b2), length(b1 - 2.f * b2 + b3));
     const int   n    = std::clamp(int(std::ceil(std::sqrt(0.75f * bend / tolerance))), 1, 512);
     for (int k = 1; k <= n; ++k)
@@ -691,7 +691,7 @@ int insert_path_anchor(Annotation &a, int span, float t)
     float2 b[4];
     path_span(a, span, b);
 
-    // de Casteljau: the two halves' control points are the curve's own, taken a fraction t of the way along
+    // de Casteljau subdivision at t gives the control points of the two halves
     const float2 l1 = lerp(b[0], b[1], t), mid = lerp(b[1], b[2], t), r2 = lerp(b[2], b[3], t);
     const float2 l2 = lerp(l1, mid, t), r1 = lerp(mid, r2, t), at = lerp(l2, r1, t);
 
@@ -730,7 +730,7 @@ double2 cubic_at(const double2 b[4], double t)
     return u * u * u * b[0] + 3. * u * u * t * b[1] + 3. * u * t * t * b[2] + t * t * t * b[3];
 }
 
-/// The first of \p candidates that is not zero, as the direction a cubic sets out in when its handle is on its end.
+/// The first nonzero vector of \p candidates, for a cubic's end tangent when a handle lies on its end.
 double2 first_nonzero(std::initializer_list<double2> candidates)
 {
     for (const auto &c : candidates)
@@ -739,15 +739,16 @@ double2 first_nonzero(std::initializer_list<double2> candidates)
     return double2{0.};
 }
 
-/// The one cubic \p q that best stands in for the two, \p c and then \p d, that meet where \p c ends.
+/// Fit one cubic \p q to the two cubics \p c and \p d, where \p d starts at the end of \p c.
 /**
-    The two-to-one removal of Wang et al., "Bezier Spline Simplification Using Locally Integrated Error Metrics"
-    (SIGGRAPH Asia 2023). The cubic keeps the two outer ends and the directions the curve leaves and reaches them
-    in, so what it joins stays as smooth as it was, and is free in the lengths of its two handles and in where
-    along it, at parameter s, the two curves met. Its error is the squared distance to the two integrated along
-    it, each run over its share of the parameter and weighted as the paper weights them; for a given s the best
-    lengths solve a two by two system, and s is then searched for. Two curves that were one, split, come back as
-    that one exactly: s is then what their third derivatives' ratio gives.
+    This is the two-to-one removal of Wang et al., "Bezier Spline Simplification Using Locally Integrated Error
+    Metrics" (SIGGRAPH Asia 2023). \p q keeps the two outer end points and their tangent directions, so the
+    joins to the neighboring spans stay as smooth as they were. The free parameters are the lengths of its two
+    handles and the parameter s on \p q where \p c and \p d meet. The error is the squared distance between
+    \p q and the two curves, integrated with \p q's range [0, s] matched to \p c and [s, 1] to \p d, and
+    weighted as in the paper. For a given s, the best handle lengths solve a 2x2 linear system, and we search
+    over s. If \p c and \p d come from splitting one cubic, we recover that cubic exactly, with s given by the
+    ratio of their third derivatives.
 */
 void merge_cubics(const double2 c[4], const double2 d[4], double2 q[4])
 {
@@ -760,14 +761,14 @@ void merge_cubics(const double2 c[4], const double2 d[4], double2 q[4])
     static constexpr double k_weight[4] = {0.1739274225687269, 0.3260725774312731, 0.3260725774312731,
                                            0.1739274225687269};
 
-    // the error at s with the best handle lengths there, which it leaves in alpha and beta
+    // the error at s with the best handle lengths there, which it also stores in alpha and beta
     double     alpha = 0., beta = 0.;
     const auto error_at = [&](double s)
     {
         struct Sample
         {
             double  weight, b1, b2;
-            double2 rest; ///< What the lengths have to make up: the curve to match, less the part they do not move
+            double2 rest; ///< The target point minus the part of q that the handle lengths do not affect
         };
         Sample samples[8];
         for (int half = 0; half < 2; ++half)
@@ -792,7 +793,7 @@ void merge_cubics(const double2 c[4], const double2 d[4], double2 q[4])
             r1 += k.weight * k.b1 * dot(u, k.rest);
             r2 += k.weight * k.b2 * dot(v, k.rest);
         }
-        // a handle may not turn around, which would put a cusp where the curve was smooth
+        // we clamp negative handle lengths, since a reversed handle puts a cusp where the curve was smooth
         const double det = m11 * m22 - m12 * m12;
         alpha            = det > 0. ? (r1 * m22 - r2 * m12) / det : m11 > 0. ? r1 / m11 : 0.;
         beta             = det > 0. ? (r2 * m11 - r1 * m12) / det : m22 > 0. ? r2 / m22 : 0.;
@@ -806,8 +807,8 @@ void merge_cubics(const double2 c[4], const double2 d[4], double2 q[4])
         return error;
     };
 
-    // Where to begin: where the two would have been split from one curve, by the ratio of their third
-    // derivatives, and where their lengths put the join. Then a golden-section search about the better.
+    // We start from the better of two guesses for s: the split point implied by the ratio of the third
+    // derivatives, and the join's position by control-polygon length. A golden-section search then refines it.
     const double2 c3 = c[3] - 3. * c[2] + 3. * c[1] - c[0], d3 = d[3] - 3. * d[2] + 3. * d[1] - d[0];
     const double  lc = length(c[1] - c[0]) + length(c[2] - c[1]) + length(c[3] - c[2]);
     const double  ld = length(d[1] - d[0]) + length(d[2] - d[1]) + length(d[3] - d[2]);
@@ -845,13 +846,13 @@ int simplify_path(Annotation &a, int spans)
     if (n <= 2)
         return 0;
 
-    // The anchors as a ring or a row, each with the stretch of the curve as it was at the start that the span
-    // leaving it now stands for, which is what a removal is held to.
+    // The anchors form a linked ring for a closed path, or a list for an open one. Each anchor records the
+    // stretch of the original curve that its outgoing span replaces; we measure a removal's error against it.
     struct Node
     {
         float2              in, at, out;
         int                 before, after;
-        int                 version = 0; ///< Raised whenever a removal changes what removing this one would do
+        int                 version = 0; ///< Incremented when a removal makes this anchor's queued Removal stale
         bool                alive = true;
         std::vector<float2> stretch;
     };
@@ -873,8 +874,8 @@ int simplify_path(Annotation &a, int spans)
         }
     }
 
-    // What removing an anchor would do: the handles its neighbors would take, and how far from the curve as it
-    // was the one span between them would run, either way. An end of an open path has none, nor does a corner.
+    // A candidate removal: the neighbors' new handles, and how far the merged span strays from the original
+    // curve, measured both ways. We do not remove an end of an open path or a corner.
     struct Removal
     {
         float  error;
@@ -912,7 +913,7 @@ int simplify_path(Annotation &a, int spans)
         return Removal{error, index, k.version, float2(q[1]), float2(q[2])};
     };
 
-    // the least missed anchor first, until the path is down to the spans asked for
+    // we remove the lowest-error anchor first, until the path has the requested number of spans
     std::priority_queue<Removal, std::vector<Removal>, std::greater<Removal>> queue;
     for (int k = 0; k < n; ++k)
         if (const auto r = removal(k))
@@ -936,7 +937,7 @@ int simplify_path(Annotation &a, int spans)
         k.alive     = false;
         ++removed;
 
-        // every removal that reads one of the two changed anchors is out of date: theirs, and their far neighbors'
+        // the queued removals of the two changed anchors and of their outer neighbors are now stale
         for (int changed : {k.before, k.after, p.before, next.after})
             if (changed >= 0)
             {
@@ -956,7 +957,7 @@ int simplify_path(Annotation &a, int spans)
 bool path_span_at(const Annotation &a, float2 screen_pos, const VgTransform &xform, float tolerance, int &span,
                   float &t)
 {
-    // each span as a run of chords, fine enough to say which stretch of it is nearest
+    // we approximate each span by chords, fine enough to locate the nearest parameter
     constexpr int k_chords = 32;
     float         best     = tolerance;
     bool          found    = false;
@@ -1031,7 +1032,7 @@ Annotation to_path(const Annotation &a)
         for (float2 corner : {lo, float2{hi.x, lo.y}, hi, float2{lo.x, hi.y}}) append_path_anchor(path, corner);
     else if (a.shape == Annotation::Shape::Ellipse)
     {
-        // An anchor at the end of each half axis, its handles this fraction of the other axis along the tangent.
+        // One anchor at each end of each axis, with handles along the tangent at this fraction of the other radius.
         constexpr float k_quarter = 0.5522847f;
         const float2    center = 0.5f * (lo + hi), radii = 0.5f * (hi - lo);
         const float2    out[4] = {{1.f, 0.f}, {0.f, 1.f}, {-1.f, 0.f}, {0.f, -1.f}};
@@ -1041,7 +1042,7 @@ Annotation to_path(const Annotation &a)
     }
     else
     {
-        // a line's two ends, or a scribble's points with the handles its smoothing gave them
+        // a line's two ends, or a scribble's points with the handles of its smoothed curve
         const std::vector<float2> through =
             a.shape == Annotation::Shape::Line ? std::vector<float2>{a.p0(), a.p1()} : a.points;
         for (const auto &p : through) append_path_anchor(path, p);
@@ -1098,9 +1099,9 @@ std::vector<float2> simplify_polyline(const std::vector<float2> &path, float tol
     if (path.size() < 3 || tolerance <= 0.f)
         return path;
 
-    // Iterative Ramer-Douglas-Peucker: keep the endpoints, keep whichever point between them strays
-    // furthest if it strays far enough, and consider the two halves it makes in turn. Iterative rather
-    // than recursive because a captured scribble can be thousands of points long.
+    // Iterative Ramer-Douglas-Peucker: we keep the endpoints, then keep the point between them that deviates
+    // most if it exceeds the tolerance, and process the two halves it creates. We iterate rather than recurse
+    // because a captured scribble can have thousands of points.
     std::vector<bool>                      keep(path.size(), false);
     std::vector<std::pair<size_t, size_t>> spans{{0, path.size() - 1}};
     keep.front() = keep.back() = true;
@@ -1137,7 +1138,7 @@ std::vector<float2> simplify_polyline(const std::vector<float2> &path, float tol
     return out;
 }
 
-/// Corner \p index of a box once it flips: across x, left exchanges with right, and across y, top with bottom.
+/// The new index of corner \p index after the box flips: a flip in x swaps left and right, in y top and bottom.
 static int flipped_corner(int index, bool flip_x, bool flip_y)
 {
     static constexpr int mirrored_x[4] = {1, 0, 3, 2}, mirrored_y[4] = {3, 2, 1, 0};
@@ -1156,19 +1157,18 @@ int move_annotation_handle(Annotation &a, int index, float2 to, const VgTransfor
         if (!xform || index < 0 || index > 3 || !text_extent(a, *xform, lo, extent))
             return index;
 
-        // The corner opposite the one being dragged stays where it is.
+        // the corner opposite the dragged one stays fixed
         const bool   left = index == 0 || index == 3, top = index == 0 || index == 1;
         const float2 fixed{left ? lo.x + extent.x : lo.x, top ? lo.y + extent.y : lo.y};
 
-        // Glyphs cannot be stretched, so the box's new height is what the font size follows. A drag that
-        // would turn it inside out is ignored.
+        // Glyphs cannot be stretched, so we set the font size from the box's new height. We ignore a drag to
+        // zero height.
         const float height = std::abs(to.y - fixed.y);
         if (height <= 0.f || extent.y <= 0.f || a.font_size <= 0.f)
             return index;
 
-        // The size the drag asks for, and the size it can have. The box has to follow the second: sized
-        // from what was asked for, it would keep growing after the size stopped, and the corner meant to
-        // stay put would slide away in whichever direction that corner is measured from.
+        // We size the box from the clamped font size, not the requested one. Otherwise the box would keep
+        // growing after the font size reached its limit, and the fixed corner would drift.
         const float size =
             std::clamp(a.font_size * (height / extent.y), Annotation::MinFontSize, Annotation::MaxFontSize);
         const float ratio = size / a.font_size;
@@ -1180,7 +1180,7 @@ int move_annotation_handle(Annotation &a, int index, float2 to, const VgTransfor
         a.font_size = size;
         a.p0()      = new_lo + text_anchor_offset(a.text_align, new_extent);
 
-        // a box that lands across the fixed corner has the cursor holding another of its corners
+        // a box flipped across the fixed corner puts a different corner index under the cursor
         return flipped_corner(index, left ? to.x > fixed.x : to.x < fixed.x, top ? to.y > fixed.y : to.y < fixed.y);
     }
 
@@ -1199,8 +1199,8 @@ int move_annotation_handle(Annotation &a, int index, float2 to, const VgTransfor
     const Box2f before = a.bounds();
     float2      lo = before.min, hi = before.max;
 
-    // Corners move both of their edges; the midpoints that follow them move only the edge they sit on, in
-    // the order annotation_handles() lays them out.
+    // A corner moves both of its edges, and an edge midpoint only its own edge. The indices follow
+    // annotation_handles().
     switch (index)
     {
     case 0: lo = to; break;
@@ -1214,15 +1214,15 @@ int move_annotation_handle(Annotation &a, int index, float2 to, const VgTransfor
     default: return index;
     }
 
-    // A drag past the far side leaves lo above hi; ordering them here keeps the first point the low corner,
-    // which is what every reader of a Rect or Ellipse assumes.
+    // A drag past the far side leaves lo above hi, so we reorder them to keep p0 of a Rect or Ellipse the low
+    // corner.
     const bool   flip_x = lo.x > hi.x, flip_y = lo.y > hi.y;
     const float2 to_lo{std::min(lo.x, hi.x), std::min(lo.y, hi.y)};
     const float2 to_hi{std::max(lo.x, hi.x), std::max(lo.y, hi.y)};
 
-    // Every point moves with the box: for a Rect or Ellipse, whose two points are its corners, that is the
-    // corner drag itself, and for a scribble it scales the whole path. An axis the box has no extent along
-    // cannot be scaled, so those points go to the new edge.
+    // Every point moves with the box. For a Rect or Ellipse, whose two points are its corners, this is the
+    // corner drag itself; for a scribble it scales the whole path. Along an axis where the box has no extent we
+    // cannot scale, so those points move to the new edge.
     const float2 extent = before.max - before.min;
     for (auto &p : a.points)
     {
@@ -1231,7 +1231,7 @@ int move_annotation_handle(Annotation &a, int index, float2 to, const VgTransfor
         p = to_lo + t * (to_hi - to_lo);
     }
 
-    // Ordering lo and hi renumbers the corner the cursor is holding, and the edge midpoints follow their edges.
+    // Reordering lo and hi renumbers the dragged corner, and an edge midpoint moves with its edge.
     if (index < 4)
         index = flipped_corner(index, flip_x, flip_y);
     else

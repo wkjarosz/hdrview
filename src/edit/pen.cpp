@@ -27,7 +27,7 @@ PathPen::Target PathPen::target(const std::vector<Annotation> &list, int selecte
     const float  radius = annotation_handle_radius();
     Target       target;
 
-    // with no path selected, a click clear of every annotation begins one when that is the shape being drawn
+    // with no path selected, a click on empty space begins a path if the tool draws paths
     if (selected < 0 || selected >= int(list.size()) || list[size_t(selected)].shape != Annotation::Shape::Path)
     {
         if (draws_paths && annotation_at(list, mouse, xform, annotation_slop()) < 0)
@@ -90,14 +90,14 @@ PathPen::Result PathPen::update(Image &img, int selected, float2 pixel, const Vg
             return Result::DragEnded;
         if (pulling)
             pull_path_handles(a, point / 3, pixel);
-        else // Alt lets go of the handle across, which makes the anchor a corner
+        else // with Alt the opposite handle stays put, which makes the anchor a corner
             move_path_point(a, point, pixel, !io.KeyAlt);
         return Result::Handled;
     }
 
     if (drawing)
     {
-        // a path with one anchor draws nothing and could not be selected again
+        // a path with one anchor is invisible and cannot be selected again
         const auto end_or_discard = [&]
         {
             if (n >= 2)
@@ -141,7 +141,7 @@ PathPen::Result PathPen::update(Image &img, int selected, float2 pixel, const Vg
         return Result::Handled;
     }
 
-    // A double click on the curve puts an anchor there, clear of the ones it has.
+    // A double click on the curve, away from the existing anchors, inserts an anchor there.
     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
     {
         int   span;
@@ -178,7 +178,7 @@ PathPen::Result PathPen::update(Image &img, int selected, float2 pixel, const Vg
             anchor  = hit.point / 3;
             pulling = hit.click == Click::PullHandles;
             return Result::DragBegan;
-        // anything else is the path's as a whole, and deselects the anchor
+        // any other click deselects the anchor and is left to the caller, which handles the whole path
         default: anchor = -1; break;
         }
     }

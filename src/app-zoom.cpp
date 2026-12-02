@@ -290,8 +290,8 @@ void HDRViewApp::handle_mouse_interaction()
     // let the selected tool respond to this frame's input
     auto update_tool = [this]
     {
-        // A dialog may edit the image, so whatever the tool had under way ends first. A menu or a popup does not:
-        // the tool's own options open them, and an action chosen from one ends the tool itself if it edits.
+        // A dialog may edit the image, so we first finish what the tool has in progress. We do not for a menu or
+        // popup: the tool's own options open them, and an action chosen from one finishes the tool if it edits.
         if (ImGui::GetTopMostPopupModal())
             m_toolbox.finish();
         ToolContext ctx = tool_context();
@@ -341,8 +341,8 @@ void HDRViewApp::handle_mouse_interaction()
             zoom_at_vp_pos(scroll.y / 4.f, vp_mouse_pos);
     }
 
-    // under a dialog or with Space held the selected tool gets no mouse, and a drag pans as it does for the tools
-    // that take none
+    // under a dialog or while Space is held, ctx.hovered is false and a drag pans the view, as for a tool whose
+    // pans() is true
     update_tool();
     // the cursor for moving something: an open hand on macOS, four arrows elsewhere
     if (space_pans() && mouse_over_viewport())
@@ -358,7 +358,7 @@ void HDRViewApp::handle_mouse_interaction()
             if (m_steering_preview && !ImGui::IsKeyDown(ImGuiMod_Alt) && m_active_touches < 2)
                 if (const auto from = preview_uv(vp_mouse_pos - delta), to = preview_uv(vp_mouse_pos); from && to)
                 {
-                    // a tool's own preview, such as a gradient's, has no command behind it to steer
+                    // a tool's preview, such as a gradient's, has no command for a drag to modify
                     const EditPreview *p = edit_preview();
                     steered              = p && p->command &&
                               p->command->drag_preview(*from, *to, previewed_window(*p, current_image()).size());

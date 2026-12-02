@@ -7,7 +7,7 @@
 /** \file test_paint.cpp
     \author Wojciech Jarosz
 
-    The brush and the strokes the paint tools make with it, run with no window, GL context or frame loop.
+    Tests of the brush and of paint strokes, run without a window, GL context or frame loop.
 */
 
 #include <doctest/doctest.h>
@@ -32,7 +32,7 @@ using namespace hdrview_test;
 namespace
 {
 
-/// A 200 by 150 image whose every sample differs: channel \p c holds 1 + c + x / 1000 + y at (x, y).
+/// A 200 by 150 image of distinct samples: channel \p c holds 1 + c + x / 1000 + y at (x, y), and alpha holds 1.
 ImagePtr ramp_image(int num_channels)
 {
     return test_image(int2{200, 150}, num_channels, [num_channels](int c, int x, int y)
@@ -102,7 +102,7 @@ TEST_CASE("A stroke paints where the brush covers, only inside the selection, an
         CAPTURE(n);
         auto       img    = ramp_image(n);
         const auto before = samples(img);
-        // straddles four tiles, and the selection cuts the brush off partway into the ones on the right
+        // the brush straddles four tiles, and the selection clips it partway into the two on the right
         const int2   center{64, 64};
         const Box2i  roi{int2{40, 40}, int2{70, 120}};
         const float4 color{0.25f, 0.5f, 0.75f, 1.f};
@@ -111,13 +111,13 @@ TEST_CASE("A stroke paints where the brush covers, only inside the selection, an
         s.color = color;
         {
             PaintStroke stroke(context(img, roi), hard_brush(10), s, "Brush", center);
-            // no statistics start while the stroke is live, however long they are given
+            // statistics do not start while the stroke is in progress, even after a wait
             img->chromaticity_bins(Box2i{});
             std::this_thread::sleep_for(std::chrono::milliseconds(n == 3 ? 50 : 0));
             CHECK_FALSE(img->chromaticity_bins(Box2i{})->computed);
             CHECK(stroke.end());
         }
-        // and they do once it is over
+        // and they start once the stroke ends
         const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
         while (!img->chromaticity_bins(Box2i{})->computed && std::chrono::steady_clock::now() < deadline)
             std::this_thread::yield();
@@ -136,7 +136,7 @@ TEST_CASE("A stroke paints where the brush covers, only inside the selection, an
                         REQUIRE(is == was);
                     else if (d < 8.f)
                     {
-                        // alpha stays 1 under an opaque color; every other channel takes the color's component
+                        // an opaque color leaves alpha at 1 and sets every other channel to its component
                         REQUIRE(is == doctest::Approx(c == 3 ? 1.f : color[c]));
                         ++painted;
                     }
@@ -160,7 +160,7 @@ TEST_CASE("One pass of a brush lays down its flow whatever its size and spacing,
     StrokeSettings s;
     s.color     = color;
     s.smoothing = false;
-    // of the way from the image's 2 to the color's 10
+    // the fraction of the way from the image's 2 to the color's 10
     auto covered = [&](const ImagePtr &img) { return (img->channels[0](p) - 2.f) / (10.f - 2.f); };
 
     for (int radius : {5, 12})
@@ -175,8 +175,8 @@ TEST_CASE("One pass of a brush lays down its flow whatever its size and spacing,
                 b.set_flow(0.5f);
                 b.set_spacing(spacing);
 
-                // straight across the pixel, from well before it to well after: within a stamp's share either way,
-                // since spaced stamps do not land evenly about it
+                // a stroke straight across the pixel; spaced stamps do not land symmetrically about it, so we
+                // allow an error of one stamp's share
                 auto img = blank();
                 {
                     PaintStroke stroke(context(img), b, s, "Brush", p - int2{60, 0});
@@ -194,7 +194,7 @@ TEST_CASE("One pass of a brush lays down its flow whatever its size and spacing,
                 CHECK(covered(img) == doctest::Approx(0.75f).epsilon(spacing > 0.f ? 0.25 : 0.01));
             }
 
-    // however often a stroke goes over a pixel at full flow, it lands at the opacity
+    // however often a stroke at full flow crosses a pixel, its coverage stops at the opacity
     auto img  = blank();
     s.opacity = 0.8f;
     {
@@ -221,7 +221,7 @@ TEST_CASE("A measurement's length is between its pixels, and its angle countercl
 
 TEST_CASE("A line covers the pixels along it, out to half its width and no further, its ends square or rounded")
 {
-    // along x, 4 wide: whole on the line and a pixel to either side, half two away, nothing beyond
+    // along x, 4 wide: full coverage on the line and a pixel to either side, half at two pixels, zero beyond
     const float2 a{10.f, 20.f}, b{40.f, 20.f};
     for (float x : {10.f, 25.f, 40.f})
     {
@@ -237,30 +237,30 @@ TEST_CASE("A line covers the pixels along it, out to half its width and no furth
         CHECK(shader::line_coverage(b, a, 4.f, 0.f, 0.f, float2{42.f, y}) == 0.f);
     }
 
-    // On a diagonal the end is square to the line, not to the pixel grid: of two pixels equally far from the end,
-    // the one ahead of the line is outside it and the one beside the line is inside.
+    // On a diagonal, the end is perpendicular to the line, not aligned with the pixel grid. Of two pixels equally
+    // far from the end, the one ahead of the line is outside it and the one beside the line is inside.
     const float2 c{10.f, 10.f}, d{40.f, 40.f};
     CHECK(shader::line_coverage(c, d, 9.f, 0.f, 0.f, float2{42.f, 42.f}) == 0.f);
     CHECK(shader::line_coverage(c, d, 9.f, 0.f, 0.f, float2{42.f, 38.f}) == 1.f);
-    // and turning the line a quarter turn about a point turns what it covers with it
+    // rotating the line a quarter turn about the origin rotates its coverage too
     for (float2 q : {float2{3.f, 1.f}, float2{-2.f, 4.f}, float2{12.f, -3.f}, float2{31.f, 2.4f}})
         CHECK(shader::line_coverage(float2{0.f}, float2{30.f, 0.f}, 4.f, 0.f, 0.f, q) ==
               doctest::Approx(
                   shader::line_coverage(float2{0.f}, float2{0.f, 30.f}, 4.f, 0.f, 0.f, float2{-q.y, q.x})));
 
-    // Grown, as a stroke around it is, it reaches that much further to the side and past its ends alike.
+    // A line grown by 3, as for a stroke around it, reaches 3 pixels further both to the side and past its ends.
     CHECK(shader::line_coverage(a, b, 4.f, 3.f, 0.f, float2{25.f, 24.f}) == 1.f);
     CHECK(shader::line_coverage(a, b, 4.f, 3.f, 0.f, float2{25.f, 26.f}) == 0.f);
     CHECK(shader::line_coverage(a, b, 4.f, 3.f, 0.f, float2{43.f, 20.f}) == 1.f);
     CHECK(shader::line_coverage(a, b, 4.f, 3.f, 0.f, float2{45.f, 20.f}) == 0.f);
-    // A round cap reaches half the width past the end along the line, and falls short of the corner a square one
-    // 10 wide and grown to match would fill.
+    // A round cap extends half the width past the end, but does not cover the corner that a square end grown by
+    // the same 5 covers.
     CHECK(shader::line_coverage(a, b, 10.f, 0.f, 1.f, float2{44.f, 20.f}) == 1.f);
     CHECK(shader::line_coverage(a, b, 10.f, 0.f, 1.f, float2{46.f, 20.f}) == 0.f);
     CHECK(shader::line_coverage(a, b, 10.f, 0.f, 1.f, float2{44.f, 24.f}) == 0.f);
     CHECK(shader::line_coverage(a, b, 0.f, 5.f, 0.f, float2{44.f, 24.f}) == 1.f);
 
-    // half way between the two, the end reaches where a square one does not and stops short of where a round one does
+    // an end halfway between square and round extends further than a square end and less far than a round one
     CHECK(shader::line_coverage(a, b, 10.f, 0.f, 0.5f, float2{42.f, 20.f}) == 1.f);
     CHECK(shader::line_coverage(a, b, 10.f, 0.f, 0.f, float2{42.f, 20.f}) == 0.f);
     CHECK(shader::line_coverage(a, b, 10.f, 0.f, 0.5f, float2{44.f, 20.f}) == 0.f);
@@ -291,7 +291,7 @@ TEST_CASE("The eraser clears premultiplied pixels, or their alpha alone, and a c
                   (mode == PaintMode_Erase ? 0.f : before[size_t(c) * 200 * 150 + 30 * 200 + 30]));
         CHECK(img->channels[3](p) == 0.f);
 
-        // a half-transparent color over the pixel now clear leaves it premultiplied, at half the alpha
+        // a half-transparent color over the cleared pixel gives a premultiplied pixel with alpha 0.5
         if (mode == PaintMode_Erase)
         {
             s.mode  = PaintMode_Paint;
@@ -323,8 +323,8 @@ TEST_CASE("The clone stamp paints the pixels the image held when the stroke bega
     const auto before = samples(img);
     auto       was    = [&](int c, int2 q) { return before[size_t(c) * 200 * 150 + size_t(q.y) * 200 + q.x]; };
 
-    // The stroke runs right, reading from 30 pixels to its left: past the first 30 pixels it reads where it has
-    // already painted, which must still give the image as it was.
+    // The stroke runs right and reads from 30 pixels to its left. After the first 30 pixels, it reads pixels it has
+    // already painted, which must still give their values from before the stroke.
     StrokeSettings s;
     s.mode         = PaintMode_Clone;
     s.clone_offset = int2{-30, 5};
@@ -374,9 +374,9 @@ TEST_CASE("A smoothed stroke reaches every mouse position it was given, along a 
         for (int i = 0; i < count; ++i) CHECK(fresh->channels[0](points[i]) == 1.f);
     }
 
-    // Through positions an eighth of a turn apart on a circle of radius 60 it follows the circle between them,
-    // where the chord a stroke not smoothed takes runs four and a half pixels inside it. Between the positions
-    // that have one to either side, that is: the first and last spans have a neighbor less to steer them.
+    // Through positions an eighth of a turn apart on a circle of radius 60, a smoothed stroke follows the circle.
+    // An unsmoothed stroke follows the chords, which run four and a half pixels inside the circle. We check only
+    // spans between interior positions, since the first and last spans lack a neighbor on one side.
     for (bool smoothing : {true, false})
     {
         CAPTURE(smoothing);
@@ -416,7 +416,7 @@ TEST_CASE("A gradient runs from 0 at its start to 1 at its end, along, around or
         // twice as far as the end is twice along, unless clamped
         CHECK(gradient_factor(type, false, false, start, end, past) == doctest::Approx(1.5f));
         CHECK(gradient_factor(type, true, false, start, end, past) == 1.f);
-        // easing leaves the ends and the middle where they were, and holds back the quarter
+        // easing does not change the ends or the middle, and lowers the value at a quarter
         CHECK(gradient_factor(type, false, true, start, end, mid) == doctest::Approx(0.5f));
         CHECK(gradient_factor(type, false, true, start, end, past) == 1.f);
         CHECK(gradient_factor(type, false, true, start, end, float2{20.f, 20.f}) < 0.25f);
@@ -425,26 +425,26 @@ TEST_CASE("A gradient runs from 0 at its start to 1 at its end, along, around or
     // a linear gradient ignores how far a position is to the side, and goes negative behind the start
     CHECK(gradient_factor(GRADIENT_LINEAR, false, false, start, end, float2{30.f, 99.f}) == doctest::Approx(0.5f));
     CHECK(gradient_factor(GRADIENT_LINEAR, false, false, start, end, before) == doctest::Approx(-0.25f));
-    // a radial one sees only the distance from the start
+    // a radial one depends only on the distance from the start
     CHECK(gradient_factor(GRADIENT_RADIAL, false, false, start, end, float2{10.f, 0.f}) == doctest::Approx(0.5f));
     CHECK(gradient_factor(GRADIENT_RADIAL, false, false, start, end, before) == doctest::Approx(0.25f));
 
-    // an angle gradient turns once around the start, counterclockwise as the image is shown, with y down: opposite
-    // the end is half way, straight up a quarter, and straight down three
+    // an angle gradient goes once around the start, counterclockwise on screen (y down): 0.5 opposite the end,
+    // 0.25 straight up, and 0.75 straight down
     CHECK(gradient_factor(GRADIENT_ANGLE, false, false, start, end, before) == doctest::Approx(0.5f));
     const float up   = gradient_factor(GRADIENT_ANGLE, false, false, start, end, float2{10.f, 0.f});
     const float down = gradient_factor(GRADIENT_ANGLE, false, false, start, end, float2{10.f, 40.f});
     CHECK(up == doctest::Approx(0.25f));
     CHECK(down == doctest::Approx(0.75f));
-    // On the ray toward the end, where a turn completes, it is half way from 1 back to 0, and a pixel to either
-    // side it is nearly there: nothing above the ray, with y down, and a whole turn below.
+    // On the ray through the end, where the turn completes, the value is 0.5, halfway between 1 and 0. One pixel
+    // above the ray (y down) it is near 0, and one pixel below it is near 1.
     CHECK(gradient_factor(GRADIENT_ANGLE, false, false, start, end, past) == doctest::Approx(0.5f));
     CHECK(gradient_factor(GRADIENT_ANGLE, false, false, start, end, past - float2{0.f, 1.f}) < 0.01f);
     CHECK(gradient_factor(GRADIENT_ANGLE, false, false, start, end, past + float2{0.f, 1.f}) > 0.99f);
-    // how far from the start makes no difference to it
+    // the distance from the start does not affect it
     CHECK(gradient_factor(GRADIENT_ANGLE, false, false, start, end, float2{10.f, -500.f}) == doctest::Approx(up));
 
-    // the color at a factor is the mix of the two, laid over the sample by the opacity
+    // the color at a factor mixes the two colors and is composited over the sample by the opacity
     const float4 from{1.f, 2.f, 3.f, 1.f}, to{5.f, 6.f, 7.f, 1.f};
     for (int slot = 0; slot < 3; ++slot)
     {
@@ -464,7 +464,7 @@ namespace
 
 const Box2i k_canvas{int2{0}, int2{200, 150}};
 
-/// The coats \p a lays on a 200 by 150 canvas, at \p scale screen pixels to the image pixel.
+/// The coats of \p a on a 200 by 150 canvas, at \p scale screen pixels per image pixel.
 std::vector<PaintCoat> coats_of(const Annotation &a, float scale = 1.f, const FontLookup &fonts = {})
 {
     return rasterize_vg(to_vg_commands({a}, scale), scale, k_canvas, fonts);
@@ -503,7 +503,7 @@ TEST_CASE("A rasterized shape covers its area when filled, its length times its 
     REQUIRE(coats.size() == 1);
     CHECK(total(coats[0]) == doctest::Approx(pi * 40. * 30.).epsilon(0.005));
 
-    // a circle of radius 30 under a stroke 4 wide, whose width given in screen pixels at twice the zoom is the same
+    // a circle of radius 30 stroked 4 wide; a width of 8 screen pixels at twice the zoom gives the same stroke
     Annotation circle = shape_between(Annotation::Shape::Ellipse, float2{40.f, 30.f}, float2{100.f, 90.f}, 4.f);
     coats             = coats_of(circle);
     REQUIRE(coats.size() == 1);
@@ -512,8 +512,8 @@ TEST_CASE("A rasterized shape covers its area when filled, its length times its 
     circle.stroke_width_relative = false;
     CHECK(total(coats_of(circle, 2.f)[0]) == doctest::Approx(total(coats[0])));
 
-    // A rectangle from (10, 10) to (50, 40): the fill stops at its edge, and a stroke 2 wide runs a pixel to
-    // either side of it, out to a corner that stays sharp.
+    // For a rectangle from (10, 10) to (50, 40), the fill stops at its edge. A stroke 2 wide covers a pixel to
+    // either side of the edge, with sharp corners.
     Annotation rect = shape_between(Annotation::Shape::Rect, float2{10.f, 10.f}, float2{50.f, 40.f}, 2.f);
     rect.fill_color = float4{1.f};
     coats           = coats_of(rect);
@@ -527,7 +527,7 @@ TEST_CASE("A rasterized shape covers its area when filled, its length times its 
     CHECK(covered(coats[1], int2{11, 25}) == 0.f);
     CHECK(covered(coats[1], int2{9, 9}) == 1.f);
 
-    // a line through pixel centers, 4 wide: it stops square at its ends, and fades over the pixel at its side
+    // a line 4 wide through pixel centers, with square ends and a one-pixel antialiased edge along its sides
     coats = coats_of(shape_between(Annotation::Shape::Line, float2{20.5f, 20.5f}, float2{60.5f, 20.5f}, 4.f));
     REQUIRE(coats.size() == 1);
     CHECK(covered(coats[0], int2{20, 20}) == 1.f);
@@ -536,7 +536,7 @@ TEST_CASE("A rasterized shape covers its area when filled, its length times its 
     CHECK(covered(coats[0], int2{40, 22}) == doctest::Approx(0.5f));
     CHECK(covered(coats[0], int2{40, 23}) == 0.f);
 
-    // a shape mirrored about the diagonal covers the mirrored pixels, whichever it is
+    // mirroring a shape about the diagonal mirrors its coverage
     Annotation arrow = shape_between(Annotation::Shape::Arrow, float2{10.f, 20.f}, float2{50.f, 70.f}, 3.f);
     Annotation mirrored = arrow;
     for (auto &p : mirrored.points) p = float2{p.y, p.x};
@@ -548,14 +548,14 @@ TEST_CASE("A rasterized shape covers its area when filled, its length times its 
             for (int x = 0; x < 80; ++x)
                 REQUIRE(covered(one[c], int2{x, y}) == doctest::Approx(covered(other[c], int2{y, x})).epsilon(1e-4));
 
-    // a scribble's curve passes through each of its points, and one that is filled is closed to be
+    // a smooth scribble passes through each of its points, and a filled one is closed
     Annotation scribble = shape_between(Annotation::Shape::Freehand, float2{20.5f, 20.5f}, float2{20.5f, 100.5f}, 3.f);
     scribble.points     = {float2{20.5f, 20.5f}, float2{90.5f, 40.5f}, float2{40.5f, 70.5f}, float2{120.5f, 100.5f}};
     scribble.smooth     = true;
     coats               = coats_of(scribble);
     REQUIRE(coats.size() == 1);
     for (const auto &p : scribble.points) CHECK(covered(coats[0], int2{p}) == 1.f);
-    // between two of them the curve bows off the chord a polyline would follow
+    // between points the curve bows away from the polyline's chords, so it is longer
     scribble.smooth = false;
     CHECK(total(coats_of(scribble)[0]) < total(coats[0]));
 
@@ -584,8 +584,8 @@ TEST_CASE("A rasterized shape covers its area when filled, its length times its 
     REQUIRE(coats.size() == 1);
     CHECK(total(coats[0]) == doctest::Approx(pi * 40. * 40.).epsilon(0.005));
 
-    // A closed path's stroke turns the corner at the anchor it begins and ends on as it does the others: a
-    // square of corners is covered alike at its first corner and at the one across.
+    // A closed path's stroke joins at its first anchor as at the others: a square path has the same coverage at
+    // its first corner and at the opposite corner.
     Annotation square = shape_between(Annotation::Shape::Path, float2{0.f}, float2{0.f}, 8.f);
     square.closed     = true;
     square.points.clear();
@@ -597,13 +597,13 @@ TEST_CASE("A rasterized shape covers its area when filled, its length times its 
         CHECK(covered(coats[0], int2{40 - d, 40 - d}) == doctest::Approx(covered(coats[0], int2{80 + d, 80 + d})));
     CHECK(covered(coats[0], int2{38, 38}) == 1.f);
 
-    // A rectangle, an ellipse or a line made a path covers what it did; text and an arrow stay what they are.
+    // A rectangle, ellipse or line converted to a path covers the same pixels. Other shapes stay unchanged.
     for (auto shape : {Annotation::Shape::Rect, Annotation::Shape::Ellipse, Annotation::Shape::Line})
     {
         CAPTURE(int(shape));
         Annotation was = shape_between(shape, float2{130.3f, 20.6f}, float2{30.4f, 90.2f}, 3.f);
         was.fill_color = shape == Annotation::Shape::Line ? float4{0.f} : float4{1.f, 0.f, 0.f, 1.f};
-        // a rectangle's stroke keeps its corners sharp, where a path's rounds them, so this compares the fills
+        // a rectangle's stroke has sharp corners and a path's has round ones, so we compare only the fills
         if (shape == Annotation::Shape::Rect)
             was.stroke_width = 0.f;
         const Annotation now = to_path(was);
@@ -611,8 +611,8 @@ TEST_CASE("A rasterized shape covers its area when filled, its length times its 
         CHECK(now.closed == (shape != Annotation::Shape::Line));
         const auto before = coats_of(was), after = coats_of(now);
         REQUIRE(before.size() == after.size());
-        // A tenth of a pixel's coverage: the path's curves are flattened to within a twentieth of a pixel, an
-        // ellipse is itself drawn as chords, and a rectangle's corner pixels are shared out by another rule.
+        // We allow a tenth of a pixel's coverage. The path's curves are flattened to within a twentieth of a
+        // pixel, an ellipse is drawn as chords, and a rectangle's corner pixels are computed by another rule.
         const float tolerance = 0.1f;
         for (size_t c = 0; c < before.size(); ++c)
         {
@@ -626,7 +626,7 @@ TEST_CASE("A rasterized shape covers its area when filled, its length times its 
     for (auto shape : {Annotation::Shape::Text, Annotation::Shape::Arrow, Annotation::Shape::Path})
         CHECK(to_path(shape_between(shape, float2{1.f}, float2{2.f}, 1.f)).shape == shape);
 
-    // a cubic's flattening ends where the curve does and stays on it: here on the unit circle's quarter arc
+    // a flattened cubic ends where the curve does and stays on it; here the cubic approximates a quarter circle
     std::vector<float2> arc;
     const float         k = 0.5522847f * 100.f;
     flatten_cubic(arc, float2{100.f, 0.f}, float2{100.f, k}, float2{k, 100.f}, float2{0.f, 100.f});
@@ -634,7 +634,7 @@ TEST_CASE("A rasterized shape covers its area when filled, its length times its 
     CHECK(arc.back() == float2{0.f, 100.f});
     for (size_t i = 0; i < arc.size(); ++i)
     {
-        // the cubic itself strays from the circle by 0.03 here; a chord's middle no further from the cubic
+        // the cubic deviates from the circle by 0.03, and the chord midpoints deviate a little more
         CHECK(length(arc[i]) == doctest::Approx(100.f).epsilon(0.0005));
         if (i > 0)
             CHECK(length(0.5f * (arc[i] + arc[i - 1])) == doctest::Approx(100.f).epsilon(0.001));
@@ -654,7 +654,7 @@ TEST_CASE("Rasterizing an annotation paints it within the selection and removes 
     img->annotations  = {hidden, a};
     const auto before = samples(img);
 
-    // nothing of a hidden one is laid, and it stays
+    // a hidden annotation is not painted and stays in the list
     CHECK(rasterize_annotations(context(img), {0}, 1.f, {}) == 0);
     CHECK(samples(img) == before);
     CHECK(img->annotations.size() == 2);
@@ -678,7 +678,7 @@ TEST_CASE("Rasterizing an annotation paints it within the selection and removes 
     CHECK(samples(img) == after);
     CHECK(img->annotations.size() == 1);
 
-    // a color half clear goes halfway, and a gray group takes a color's luminance: 0.2126 of red's
+    // a color with alpha 0.5 goes halfway, and a gray group gets the color's luminance: 0.2126 for red
     auto gray    = blank(1);
     a.fill_color = float4{1.f, 0.f, 0.f, 0.5f};
     gray->annotations = {a};
@@ -716,7 +716,7 @@ TEST_CASE("Rasterized text sits in the box its size and alignment give it, and s
         return box;
     };
 
-    // within the line it is set on, starting at its anchor, and not nothing
+    // the text is not empty, lies within its line, and starts at its anchor
     const PaintCoat once = ink(a);
     const Box2i     box  = extent(once);
     CHECK(total(once) > 300.);
@@ -732,7 +732,7 @@ TEST_CASE("Rasterized text sits in the box its size and alignment give it, and s
     big.font_size_relative = false;
     CHECK(total(ink(big, 2.f)) == doctest::Approx(total(once)).epsilon(1e-4));
 
-    // anchored by its bottom a line lower, or by its right edge its own width further along, it is the same ink
+    // aligned by its bottom one line lower, the text covers the same pixels; aligned right, it ends at the anchor
     Annotation low = a;
     low.text_align = VgCommand::TextAlign_Left | VgCommand::TextAlign_Bottom;
     low.p0().y += 40.f;

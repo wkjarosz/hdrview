@@ -1,9 +1,9 @@
 /** \file test_gui_tools.cpp
     \author Wojciech Jarosz
 
-    The tools, chosen from the Tools menu and the floating tool palette, one selected at a time, and what each does
-    over a drag. The palette stays a compact box inside the image viewport, snaps to the corner it is dropped
-    nearest, and can be widened to two buttons across and hidden.
+    These tests select the tools one at a time from the Tools menu and the floating tool palette, and check what
+    each does over a drag. They also check that the palette stays a compact box inside the image viewport, snaps
+    to the nearest corner when dropped, and can be widened to two buttons and hidden.
 */
 
 #include "app.h"
@@ -50,7 +50,7 @@ static bool palette_shown(ImGuiTestContext *ctx)
     return ctx->ItemExists(palette_tool_ref("Rectangular select").c_str());
 }
 
-/// Shows the palette, whose visibility comes from the user's settings.
+/// Shows the palette, which the user's settings may have hidden.
 static void show_palette(ImGuiTestContext *ctx)
 {
     ctx->SetRef("##MainMenuBar");
@@ -72,10 +72,10 @@ static float2 palette_grab_point(ImGuiTestContext *ctx)
     return float2{w->Pos} + float2{0.5f * (button_right + w->Size.x), 0.5f * w->TitleBarHeight};
 }
 
-/// Drag the palette by its title bar to \p target, where the snapping logic then takes over.
+/// Drag the palette by its title bar to \p target, after which the palette snaps to a corner.
 /**
-    Not ImGuiTestContext::WindowMove(), which force-expands the window and skips the drag entirely when the
-    target is where the window already sits.
+    We avoid ImGuiTestContext::WindowMove(), which force-expands the window and skips the drag when the window is
+    already at the target.
 */
 static void drag_palette_to(ImGuiTestContext *ctx, float2 target)
 {
@@ -88,8 +88,7 @@ static void drag_palette_to(ImGuiTestContext *ctx, float2 target)
 
 void RegisterTests_Tools(ImGuiTestEngine *engine)
 {
-    // one mouse mode at a time, whether chosen from the palette or the Tools menu, which are two views of the same
-    // actions
+    // one mouse mode at a time, whether chosen from the palette or the Tools menu, which show the same actions
     ImGuiTest *t = IM_REGISTER_TEST(engine, "tools", "the palette and the menu select one mouse mode at a time");
     t->TestFunc  = [](ImGuiTestContext *ctx)
     {
@@ -104,8 +103,8 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
 
         for (int i = 0; i < MouseMode_COUNT; ++i)
         {
-            // a name with a literal '/' ("Pixel/color inspector") would read to MenuClick as a submenu separator:
-            // escaped, as Dear ImGui's demo does for "Tools/Metrics\\/Debugger"
+            // MenuClick() reads a literal '/' in a name ("Pixel/color inspector") as a submenu separator, so we
+            // escape it, as Dear ImGui's demo does for "Tools/Metrics\\/Debugger"
             string path = string("Tools/") + mouse_mode_action_name(i);
             for (size_t s = path.find('/', 6); s != string::npos; s = path.find('/', s + 2)) path.insert(s, 1, '\\');
             ctx->SetRef("##MainMenuBar");
@@ -131,8 +130,8 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         ImGuiWindow *w = ctx->WindowInfo(palette_window_ref).Window;
         IM_CHECK(w != nullptr);
 
-        // the buttons sit centered in the window's padding; ImGui truncates the layout cursor to whole
-        // pixels, so fractional padding or spacing shows up as a bottom edge tighter than the top one
+        // the buttons are centered in the window's padding; ImGui truncates the layout cursor to whole
+        // pixels, so fractional padding or spacing would make the bottom margin smaller than the top one
         {
             ImGuiTestItemInfo first = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(0)).c_str());
             // the color wells come after the last tool, and are as tall as a button
@@ -142,8 +141,8 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             IM_CHECK_EQ(first.RectFull.Min.x - w->Pos.x, (w->Pos.x + w->Size.x) - first.RectFull.Max.x);
         }
 
-        // the title bar's button widens the palette to two buttons across, the wells growing to match, and narrows
-        // it again, without ever folding it away
+        // the title bar's button widens the palette to two buttons, with wells twice as large, and narrows it again
+        // without collapsing it
         {
             const ImVec2 narrow = w->Size;
             const float  well   = ctx->ItemInfo(PALETTE "/background/##swatch").RectFull.GetWidth();
@@ -161,7 +160,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                         (w->Pos.y + w->Size.y) - wells.RectFull.Max.y);
             IM_CHECK_EQ(first.RectFull.Min.x - w->Pos.x, (w->Pos.x + w->Size.x) - second.RectFull.Max.x);
 
-            // and wide, the wells leave a corner for a button that swaps the two colors
+            // in the wide palette, a button in the corner the wells leave free swaps the two colors
             auto &colors      = hdrview()->toolbox().colors;
             const auto before = colors;
             colors.foreground_exposure = 2.f;
@@ -177,7 +176,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             IM_CHECK_EQ(w->Size.y, narrow.y);
         }
 
-        // the palette hugs its buttons; it is not an edge toolbar spanning the image view
+        // the palette fits its buttons; it is not an edge toolbar spanning the image view
         IM_CHECK_LT(w->Size.x, 0.25f * vp_size.x);
         IM_CHECK_LT(w->Size.y, 0.5f * vp_size.y);
         // a vertical palette is one button wide plus padding, and the title bar must not widen it
@@ -208,7 +207,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
     {
         show_palette(ctx);
 
-        // there is no close button: the Windows menu hides the palette and brings it back
+        // the palette has no close button; the Windows menu hides and shows it
         ctx->SetRef("##MainMenuBar");
         ctx->MenuClick("Windows/Show tool palette");
         ctx->SetRef("");
@@ -223,8 +222,8 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK(palette_shown(ctx));
     };
 
-    // The tools that edit: whatever one does over a drag is one entry in the history under the tool's name, which
-    // undo takes back to the last sample, and its settings take the options bar over from the view's.
+    // Each editing tool makes one undo entry per drag, named after the tool, and undo restores every sample. The
+    // tool's settings replace the view's controls in the options bar.
     t           = IM_REGISTER_TEST(engine, "tools", "each editing tool makes one undoable edit and shows its options");
     t->TestFunc = [](ImGuiTestContext *ctx)
     {
@@ -245,7 +244,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             return out;
         };
 
-        // the settings a user may have left the brushes with would otherwise decide what a stroke does
+        // fixed brush settings, so that the user's saved settings do not change what a stroke does
         const json brush = {{"size", 6},    {"hardness", 1.f},  {"flow", 1.f},    {"opacity", 1.f},
                             {"angle", 0.f}, {"roundness", 1.f}, {"spacing", 0.f}, {"smoothing", true}};
         // a color no pixel of the fixture holds, so painting it anywhere changes the image
@@ -266,7 +265,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         {
             IM_CHECK(load_fixture(ctx));
             auto img = app->current_image();
-            // the line lays itself as the mouse is released; the gradient waits to be applied
+            // the line is applied when the mouse is released; the gradient stays pending until Apply
             json settings          = brush;
             settings["auto apply"] = c.mode == MouseMode_Line;
             app->toolbox()[c.mode].load(settings);
@@ -283,7 +282,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             const float2 size{img->size()};
             const float2 from = app->app_pos_at_pixel(0.3f * size), to = app->app_pos_at_pixel(0.7f * size);
 
-            // the clone stamp reads from where Alt+click put its source, a corner here
+            // the clone stamp copies from the source that Alt+click sets, near a corner here
             if (c.mode == MouseMode_CloneStamp)
             {
                 ctx->KeyDown(ImGuiMod_Alt);
@@ -305,8 +304,8 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             };
             const auto before = samples(img);
             drag(ctx, from, to - from);
-            // A gradient waits to be applied, its ends still movable: with its end brought halfway back, the
-            // background color it ends on reaches from there on.
+            // A pending gradient's ends stay movable. After we drag its end back to the middle, the background
+            // color it ends on covers everything past the middle.
             if (c.mode == MouseMode_Gradient)
             {
                 IM_CHECK(!img->history.has_undo());
@@ -316,7 +315,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                 ctx->ItemClick("//##Top_2123243/Apply");
                 IM_CHECK(holds(float2{0.6f}, colors.exposed(true)));
 
-                // turning Auto-apply on lays down what is waiting, as Apply does
+                // turning Auto-apply on applies the pending gradient, as Apply does
                 on_main_thread(ctx, [app] { app->undo(); });
                 drag(ctx, from, to - from);
                 IM_CHECK(!img->history.has_undo());
@@ -330,8 +329,8 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
 
             const float4 fg = colors.exposed(false), bg = colors.exposed(true);
 
-            // The brush lays the foreground color and a gradient starts from it, ending on the background one; the
-            // eraser clears to nothing, or to the background color in a group with no alpha to clear.
+            // The brush paints the foreground color, and a gradient runs from it to the background color. The
+            // eraser clears to zero, or paints the background color in a group without alpha.
             if (c.mode == MouseMode_Brush || c.mode == MouseMode_Gradient)
                 IM_CHECK(holds(float2{0.3f}, fg));
             if (c.mode == MouseMode_Gradient)
@@ -342,7 +341,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             on_main_thread(ctx, [app] { app->undo(); });
             IM_CHECK(samples(img) == before);
 
-            // Escape during a drag leaves no trace of it
+            // Escape during a drag cancels it without an edit
             ctx->MouseMoveToPos(ImVec2(from));
             ctx->MouseDown(ImGuiMouseButton_Left);
             ctx->MouseMoveToPos(ImVec2(to));
@@ -352,8 +351,8 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             IM_CHECK(!img->history.has_undo());
             IM_CHECK(samples(img) == before);
 
-            // with Alt the brush lays the background color, and a Shift+click then draws a straight line from where
-            // that stroke ended, in the foreground color again
+            // with Alt the brush paints the background color; a Shift+click then draws a straight line from where
+            // that stroke ended, in the foreground color
             if (c.mode == MouseMode_Brush)
             {
                 drag(ctx, from, to - from, ImGuiMod_Alt);
@@ -374,7 +373,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                 IM_CHECK(samples(img) == before);
             }
 
-            // a drag another tool was chosen in the middle of is dropped, not finished on coming back to this one
+            // a drag interrupted by selecting another tool is discarded, not applied when this tool is selected again
             if (c.mode == MouseMode_Line || c.mode == MouseMode_Gradient)
             {
                 ctx->MouseMoveToPos(ImVec2(from));
@@ -389,15 +388,15 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                 IM_CHECK(!img->history.has_undo());
             }
 
-            // and a selection that shares no pixel with the image leaves a tool nothing to edit
+            // and with a selection outside the image, a drag makes no edit
             app->roi() = Box2i{img->data_window.max + 10, img->data_window.max + 20};
             drag(ctx, from, to - from);
             IM_CHECK(!img->history.has_undo());
             IM_CHECK(samples(img) == before);
         }
 
-        // the two that only look: the eyedropper takes the pixel under it as the foreground color, exposure and
-        // all, and the ruler measures between the ends of a drag
+        // the two tools that only read: the eyedropper sets the foreground color, exposure included, to the pixel
+        // under the mouse, and the ruler measures between the ends of a drag
         IM_CHECK(load_fixture(ctx));
         auto         img = app->current_image();
         const float2 size{img->size()};
@@ -422,7 +421,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK_EQ(app->toolbox().measurements.size(), size_t(1));
         IM_CHECK(app->toolbox().measurements[0].start == a);
         IM_CHECK(app->toolbox().measurements[0].end == b);
-        // and a drag begun on one of its ends moves that end, unless Escape puts it back
+        // and a drag begun on one of its ends moves that end, unless Escape restores it
         const int2 c{float2{0.7f, 0.3f} * size};
         auto       pos = [app](int2 p) { return app->app_pos_at_pixel(float2(p) + 0.5f); };
         ctx->MouseMoveToPos(ImVec2(pos(a)));
@@ -439,8 +438,8 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK(app->toolbox().measurements[0].end == b);
         app->toolbox().measurements.clear();
 
-        // A text annotation, drawn with the annotate tool or not, is painted into the pixels in the application's
-        // own font, and leaves the list; undo brings back both.
+        // Rasterizing a text annotation, even one not made with the annotate tool, paints it into the pixels in
+        // the application's font and removes it from the list; undo restores both.
         Annotation text;
         text.shape        = Annotation::Shape::Text;
         text.text         = "HDR";
@@ -458,14 +457,15 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK_EQ(img->annotations.size(), size_t(1));
         img->annotations.clear();
 
-        // and with a tool that has no settings of its own, the options bar is the view's again
+        // and for a tool without settings, the options bar shows the view's controls again
         ctx->ItemClick(palette_tool_ref("Pan and zoom").c_str());
         ctx->Yield(2);
         IM_CHECK(ctx->ItemExists("//##Top_2123243/##ExposureSlider"));
     };
 
-    // The pen: a click to an anchor, a drag from it pulling its handles out, until Enter ends the path or a click
-    // on its first anchor closes it; then its anchors are moved, added by a double click on the curve, and removed.
+    // The pen adds an anchor per click, and a drag from an anchor pulls out its handles. Enter ends the path, and a
+    // click on its first anchor closes it. We then move anchors, insert them by double-clicking the curve, and
+    // delete them.
     t           = IM_REGISTER_TEST(engine, "tools", "the pen draws a path an anchor at a time and edits it");
     t->TestFunc = [](ImGuiTestContext *ctx)
     {
@@ -479,15 +479,15 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                              }};
         img->annotations.clear();
 
-        // the annotate tool's own action steps through its shapes once it is the selected tool
+        // once the annotate tool is selected, its action cycles through its shapes
         const char *annotate = mouse_mode_action_name(MouseMode_Annotate);
         app->set_mouse_mode(MouseMode_Annotate);
         for (int i = 0; i < int(Annotation::Shape::COUNT) && app->action(annotate).icon != ICON_MY_SHAPE_PATH; ++i)
             app->action(annotate).callback();
         IM_CHECK_STR_EQ(app->action(annotate).icon.c_str(), ICON_MY_SHAPE_PATH);
 
-        // Held down, the tool's palette button opens the shapes it draws, one button to each, where a click only
-        // chooses the tool: the rectangle chosen there, and then the path again.
+        // Holding the tool's palette button down opens a flyout with one button per shape; a click only selects the
+        // tool. We choose the rectangle there, and then the path again.
         show_palette(ctx);
         ctx->SetRef("");
         for (const char *icon : {ICON_MY_SHAPE_RECT, ICON_MY_SHAPE_PATH})
@@ -523,7 +523,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         drag(ctx, pos(b), pos(b_out) - pos(b));
         click(c);
         IM_CHECK_EQ(img->annotations.size(), size_t(1));
-        // read afresh each time: an undo, a redo or another annotation may put the list elsewhere
+        // we read it each time, since an undo, a redo or a new annotation may reallocate the list
         const auto path = [&img]() -> const Annotation & { return img->annotations[0]; };
         IM_CHECK(path().shape == Annotation::Shape::Path);
         IM_CHECK_EQ(path_anchor_count(path()), 3);
@@ -532,8 +532,8 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK(near(path().points[3], 2.f * b - b_out));
         IM_CHECK(path().points[2] == path().points[1]);
 
-        // each anchor is a step in the image's history, which leaves the image unmodified; undone and redone,
-        // the path is still being drawn
+        // each anchor is an undo entry that leaves the image unmodified; after an undo and a redo, the path is
+        // still being drawn
         IM_CHECK_STR_EQ(img->history.undo_name().c_str(), "Edit path");
         IM_CHECK(!img->history.is_modified());
         on_main_thread(ctx, [app] { app->undo(); });
@@ -541,7 +541,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         on_main_thread(ctx, [app] { app->redo(); });
         IM_CHECK_EQ(path_anchor_count(img->annotations[0]), 3);
 
-        // Escape takes the last anchor back, and a click on the first one closes the path and ends it
+        // Escape removes the last anchor, and a click on the first one closes and ends the path
         ctx->KeyPress(ImGuiKey_Escape);
         ctx->Yield(2);
         IM_CHECK_EQ(path_anchor_count(path()), 2);
@@ -551,9 +551,9 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK_EQ(path_anchor_count(path()), 3);
         IM_CHECK_EQ(img->annotations.size(), size_t(1));
 
-        // What can be done to it is there as actions, each only while it applies, which is when the command
-        // palette lists it: a closed path can be opened and not closed, and what an action does goes into the
-        // history under its name.
+        // The path's operations are actions, enabled only while they apply, which is when the command palette
+        // lists them. A closed path can be opened but not closed, and each action adds an undo entry under its
+        // name.
         IM_CHECK(app->action("Open path").enabled());
         IM_CHECK(!app->action("Close path").enabled());
         IM_CHECK(app->action("Simplify path").enabled());
@@ -566,9 +566,9 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         on_main_thread(ctx, [app] { app->action("Close path").callback(); });
         IM_CHECK(path().closed);
 
-        // A duplicate lands on top and is the one selected; sent to the back it is the first in the list, and
-        // deleted it is gone and nothing is selected. Undone, the deleted one is back and selected again, which
-        // is what lets its actions apply.
+        // A duplicate goes on top and becomes selected. Sending it to the back makes it first in the list, and
+        // deleting it leaves no annotation selected. Undo restores it and selects it again, which enables its
+        // actions.
         on_main_thread(ctx, [app] { app->action("Duplicate annotation").callback(); });
         IM_CHECK_EQ(img->annotations.size(), size_t(2));
         IM_CHECK(!app->action("Bring annotation to front").enabled());
@@ -589,15 +589,15 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         ctx->Yield(2);
         IM_CHECK(app->action("Simplify path").enabled());
 
-        // ended, an anchor is dragged where it is wanted, its handles with it
+        // on an ended path, a drag moves an anchor along with its handles
         const float2 moved{0.5f, 0.75f};
         drag(ctx, pos(b), pos(moved) - pos(b));
         IM_CHECK(near(path().points[4], moved));
         IM_CHECK(near(path().points[5], moved + b_out - b));
 
-        // With Alt a drag from a corner pulls its handles out of it, as far either way; a drag of one of them
-        // with Alt leaves the other where it is, and without turns it to stay in line. Made a corner again, its
-        // handles are back on it.
+        // With Alt, a drag from a corner anchor pulls out both handles symmetrically. Dragging one handle with Alt
+        // leaves the other in place, and dragging it without Alt rotates the other to stay in line. "Make anchor a
+        // corner" then moves both handles back onto the anchor.
         const float2 c_out{0.9f, 0.4f}, c_up{0.9f, 0.2f};
         drag(ctx, pos(c), pos(c_out) - pos(c), ImGuiMod_Alt);
         IM_CHECK(near(path().points[8], c_out));
@@ -614,8 +614,8 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK(path().points[8] == path().points[7]);
         IM_CHECK(!app->action("Make anchor a corner").enabled());
 
-        // a double click on the straight span from the last anchor back to the first puts an anchor there, which
-        // Delete then removes, the path staying
+        // a double click on the straight span from the last anchor back to the first inserts an anchor there;
+        // Delete then removes it and keeps the path
         ctx->MouseMoveToPos(ImVec2(pos(0.5f * (a + c))));
         ctx->MouseDoubleClick(ImGuiMouseButton_Left);
         ctx->Yield(2);
@@ -626,8 +626,8 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK_EQ(img->annotations.size(), size_t(1));
         IM_CHECK_EQ(path_anchor_count(path()), 3);
 
-        // its menu, from a right click on the same span, offers the anchor too, and Backspace removes it as
-        // Delete does
+        // the context menu from a right click on the same span also inserts an anchor, and Backspace removes it
+        // as Delete does
         ctx->MouseMoveToPos(ImVec2(pos(0.5f * (a + c))));
         ctx->MouseClick(ImGuiMouseButton_Right);
         ctx->Yield(2);
@@ -640,7 +640,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK_EQ(img->annotations.size(), size_t(1));
         IM_CHECK_EQ(path_anchor_count(path()), 3);
 
-        // with Ctrl a click on the curve puts an anchor there, and a click on an anchor takes it out
+        // with Ctrl, a click on the curve inserts an anchor, and a click on an anchor deletes it
         ctx->KeyDown(ImGuiMod_Ctrl);
         click(0.5f * (a + c));
         IM_CHECK_EQ(path_anchor_count(path()), 4);
@@ -650,7 +650,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK_EQ(path_anchor_count(path()), 3);
         IM_CHECK_STR_EQ(img->history.undo_name().c_str(), "Delete anchor");
 
-        // a path ended by Enter is left open, and one of a single anchor is not kept
+        // Enter leaves a path open, and discards a path with a single anchor
         click(float2{0.1f, 0.9f});
         ctx->KeyPress(ImGuiKey_Enter);
         ctx->Yield(2);
@@ -663,7 +663,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK(!img->annotations[1].closed);
         IM_CHECK_EQ(path_anchor_count(img->annotations[1]), 2);
 
-        // with no annotation left there is none selected, and none of this applies
+        // with no annotations, none is selected and all these actions are disabled
         img->annotations.clear();
         ctx->Yield(2);
         for (const char *name : {"Simplify path", "Close path", "Open path", "Delete annotation", "Delete anchor",

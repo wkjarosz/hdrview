@@ -16,7 +16,7 @@
 
 namespace
 {
-/// Fill in what \p p covers of the group the viewport shows: the slots, or the group, and the rectangle.
+/// Set the slots or the color flag of \p p, and its rectangle, to cover the subject within the shown group.
 void cover_subject(EditPreview &p, const EditContext &ctx)
 {
     // What applying would cover of the group the viewport shows: for a per-sample op or a shift (whose op is
@@ -77,7 +77,7 @@ std::optional<EditPreview> make_edit_preview(EditCommand &cmd, const EditContext
 
 namespace
 {
-/// \p p covering what a tool edits: the group \p ctx's image shows, within its selection.
+/// \p p set to cover what a tool edits: the shown group of \p ctx's image, within its selection.
 EditPreview over_shown_group(EditPreview p, const EditContext &ctx)
 {
     p.image                      = ctx.image;
@@ -89,7 +89,7 @@ EditPreview over_shown_group(EditPreview p, const EditContext &ctx)
 }
 } // namespace
 
-// the shader measures a gradient, a line or a brush in the pixels of the textures it reads, hence the corner
+// the shader measures gradients, lines and brushes in texture pixels, so we subtract the data window's corner
 
 EditPreview make_gradient_preview(const EditContext &ctx, const GradientEdit &gradient)
 {

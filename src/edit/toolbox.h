@@ -13,45 +13,45 @@
 #include <functional>
 #include <vector>
 
-/// The tools and what they share: which one is selected, the paint colors, and the measurements kept.
+/// The tools and their shared state: the selected tool, the paint colors, and the measurements.
 /**
-    The application owns one, fills in its tools, and hands the selected one a ToolContext each frame; nothing here
-    knows the application.
+    HDRViewApp owns one Toolbox, creates its tools, and passes the selected tool a ToolContext each frame. Toolbox
+    itself does not depend on the application.
 */
 struct Toolbox
 {
     std::vector<ToolPtr> tools;                    ///< Indexed by MouseMode_
-    MouseMode            mode = MouseMode_PanZoom; ///< The selected tool, which only select() changes
-    /// Whether each tool is the selected one, for the radio group of actions that choose them.
+    MouseMode            mode = MouseMode_PanZoom; ///< The selected tool; change it only through select()
+    /// Whether each tool is selected, for the radio group of actions that select them.
     bool                     selected[MouseMode_COUNT] = {true};
     PaintColors              colors;       ///< The foreground and background colors the tools paint with
-    std::vector<Measurement> measurements; ///< What the ruler measured, listed after the watched pixels
-    bool                     wide = false; ///< Whether the palette is two buttons across, and its wells twice the size
+    std::vector<Measurement> measurements; ///< The ruler's measurements, listed after the watched pixels
+    bool                     wide = false; ///< Whether the palette is two buttons wide, with wells twice the size
 
     Tool &current() const { return *tools[size_t(mode)]; }
     Tool &operator[](MouseMode m) const { return *tools[size_t(m)]; }
 
-    /// Select the tool \p m, finishing what the one selected before had under way.
+    /// Select the tool \p m, after finishing what the previously selected tool had in progress.
     void select(MouseMode m);
-    /// Have the selected tool finish what spans frames, before something else changes the image.
+    /// Call the selected tool's finish(), before something else changes the image.
     void finish();
 
-    /// The colors, the palette's width and each tool's own settings, under the tool's name, as user settings.
+    /// Save the colors, the palette's width, and each tool's settings under its name, as user settings.
     void save(json &j) const;
     void load(const json &j);
 };
 
-/// Whether Space is held, which lends the mouse to panning whatever tool is selected.
+/// Whether Space is held for panning, which overrides the selected tool.
 /**
-    Not when Space went down after the mouse button did: a stroke or a drag under way keeps the mouse.
+    It is false if Space was pressed after the mouse button, so that a stroke or drag in progress continues.
 */
 bool space_pans();
 
-/// Draw the tool palette's contents into the window just begun: its title bar's widen button, the tools, the wells.
+/// Draw the tool palette into the current window: the widen button in its title bar, the tools, and the color wells.
 /**
-    \param vertical Whether the tools run down the palette, not across it
-    \param open     Whether the window shows its contents, as ImGui::Begin() reported
-    \param button   Draws the button that chooses a tool
+    \param vertical Whether the palette lists its tools top to bottom
+    \param open     Whether the window's contents are visible, as returned by ImGui::Begin()
+    \param button   Draws the button that selects a tool
     \param tonemap  An image value as the viewport would show it, for the color wells
 */
 void draw_tool_palette_contents(Toolbox &box, bool vertical, bool open,

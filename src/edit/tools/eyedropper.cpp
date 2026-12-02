@@ -18,7 +18,7 @@
 namespace
 {
 
-/// Sample colors from the image.
+/// A tool that samples colors from the image into the paint colors.
 class Eyedropper final : public Tool
 {
 public:
@@ -44,7 +44,7 @@ public:
         return true;
     }
 
-    /// The average of the visible group's pixels around \p center, as a straight color; false off the image.
+    /// Average the visible group's pixels around \p center into \p color, unpremultiplied; false off the image.
     bool sample(const Image &img, int2 center, float4 &color) const
     {
         const int g = img.active_group_index(Target_Primary);
@@ -71,13 +71,13 @@ public:
             return false;
 
         color = c_sum / float(w_sum);
-        // a color well holds a straight color, and the samples are premultiplied where alpha means transparency
+        // the color wells hold straight colors, but samples are premultiplied where alpha means transparency
         if (alpha_slot >= 0)
         {
             const float a = color[alpha_slot];
             for (int k = 0; k < alpha_slot; ++k) color[k] = a > 0.f ? color[k] / a : 0.f;
         }
-        // a lone channel, or Y beside its alpha, is a gray
+        // a single channel, or Y with alpha, is a gray
         if (group_is_gray(group.type))
             color.y = color.z = color.x;
         color.w = 1.f;
@@ -93,7 +93,7 @@ public:
         if (!sample(*ctx.edit.image, ctx.mouse_pixel(), color))
             return;
 
-        // keep the well's color within [0, 1], and what is beyond that in its exposure
+        // we keep the well's color within [0, 1] and move the excess into its exposure
         const float most     = std::max({color.x, color.y, color.z});
         const float exposure = most > 1.f ? std::log2(most) : 0.f;
         const float scale    = std::pow(2.f, -exposure);
@@ -117,7 +117,7 @@ public:
         if (!ctx.hovered || !ctx.edit.image || !sample(*ctx.edit.image, ctx.mouse_pixel(), color))
             return;
 
-        // a swatch of the color under the mouse, beside it
+        // a swatch of the sampled color beside the mouse
         auto         draw_list = ImGui::GetBackgroundDrawList();
         const float  r         = 1.3f * HelloImGui::EmSize();
         const float2 center    = float2{ImGui::GetIO().MousePos} + float2{r, -r} * 1.2f;
@@ -130,7 +130,7 @@ public:
     void load(const json &j) override { m_size = std::clamp(j.value("size", 0), 0, 3); }
 
 private:
-    int m_size = 0; ///< How many pixels to each side of the one under the mouse are averaged
+    int m_size = 0; ///< The radius, in pixels, of the square averaged around the mouse
 };
 
 } // namespace

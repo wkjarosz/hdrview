@@ -75,12 +75,11 @@ void Brush::make_brush()
         }
     }
 
-    // resize the brush array to fit the brush
     m_brush = Array2Df(max_x - min_x + 1, max_y - min_y + 1);
     for (int y = min_y; y <= max_y; y++)
         for (int x = min_x; x <= max_x; x++) m_brush(x - min_x, y - min_y) = new_brush(x, y);
 
-    // along the row and the column through the center, averaged, since a stroke may cross either way
+    // the average over the row and the column through the center, since a stroke may cross the brush either way
     float sum = 0.f;
     for (int x = 0; x < n; x++) sum += new_brush(x, m_size) + new_brush(m_size, x);
     m_pass_width = 0.5f * sum;

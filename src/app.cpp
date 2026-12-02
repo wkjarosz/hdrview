@@ -1514,7 +1514,7 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                                m_toolbox[i].reselect();
                                action(m_toolbox[i].info().name).icon = m_toolbox[i].info().icon;
                            }
-                           // also for the selected tool: a button toggles the selected flag it is given
+                           // also for the selected tool, whose button has just toggled its selected flag off
                            set_mouse_mode(i);
                        },
                        always_enabled,
@@ -1526,7 +1526,7 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
         add(Action{{"Swap foreground and background colors"}, ICON_MY_SWAP, ImGuiKey_X, 0,
                    [this]() { m_toolbox.colors.swap(); }});
 
-        // what each tool can do apart from the mouse, listed by the command palette only while it applies
+        // each tool's commands, which the command palette lists only while they apply
         for (const auto &tool : m_toolbox.tools)
             for (const Tool::Command &c : tool->commands())
                 add(Action{{c.name},
@@ -1841,7 +1841,7 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    [this]()
                    {
                        auto img = current_image();
-                       // an entry of the annotations alone is stepped over on an image that takes no other edit
+                       // an entry that changes only annotations can be undone even on an image can_edit() rejects
                        return img && img->history.has_undo() &&
                               (can_edit(img) || !img->history.undo_changes_pixels());
                    }});

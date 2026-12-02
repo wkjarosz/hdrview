@@ -4,9 +4,9 @@
 // be found in the LICENSE.txt file.
 //
 
-// The annotate tool and the Annotations panel: creating, picking up and editing a user's markup, and the
-// marks drawn over a text annotation while it is being typed. What an annotation is, and how it flattens
-// into drawing commands, is annotations.{h,cpp}.
+// This file implements the annotate tool and the Annotations panel, which create, select and edit annotations.
+// It also draws the caret and selection over a text annotation during typing. annotations.{h,cpp} define
+// annotations and convert them into drawing commands.
 
 #include "edit/tools/annotate.h"
 
@@ -44,8 +44,9 @@ static const char *annotation_shape_icon(Annotation::Shape shape)
 AnnotateTool::AnnotateTool() :
     Tool(Info{"Annotate", ICON_MY_SHAPE_RECT, ImGuiKey_A, "Draw shapes and text over the image."})
 {
-    // What can be done to the active annotation, each only while it applies. \p edit is handed the list and the
-    // active annotation's place in it, and what it does is one entry in the history, under the command's name.
+    // Each command acts on the active annotation and is available only while \p applies returns true. \p edit
+    // receives the list and the active annotation's index, and its changes form one undo entry named after the
+    // command.
     using Applies  = std::function<bool(const std::vector<Annotation> &, int)>;
     using Edit     = std::function<void(std::vector<Annotation> &, int, ToolContext &)>;
     const auto add = [this](const char *name, const char *icon, Applies applies, Edit edit)
@@ -74,15 +75,15 @@ AnnotateTool::AnnotateTool() :
     const auto can_spare_anchor = [anchor](const std::vector<Annotation> &list, int i)
     { return anchor(list, i) >= 0 && path_anchor_count(list[size_t(i)]) > 2; };
 
-    // Neither this nor "Delete annotation" has a key of its own: Delete and Backspace are the tool's while it is
-    // the selected one, which gives them to this one first.
+    // Neither this nor "Delete annotation" has its own shortcut. While this tool is selected, update() sends
+    // Delete and Backspace to this command first.
     add("Delete anchor", ICON_MY_TRASH_CAN, can_spare_anchor,
         [this, anchor](auto &list, int i, ToolContext &)
         {
             remove_path_anchor(list[size_t(i)], anchor(list, i) / 3);
             m_pen.anchor = -1;
         });
-    // only once no anchor is selected that the path can spare, which goes first
+    // applies only when "Delete anchor" does not
     add(
         "Delete annotation", ICON_MY_DELETE,
         [can_spare_anchor](const auto &list, int i) { return !can_spare_anchor(list, i); },
@@ -105,7 +106,7 @@ AnnotateTool::AnnotateTool() :
             const size_t at = size_t(anchor(list, i));
             p[at - 1] = p[at + 1] = p[at];
         });
-    // down to three quarters of its spans, the ones it misses least going, and one at least; again for more
+    // remove a quarter of the spans, at least one, choosing the anchors whose removal adds the least error
     add(
         "Simplify path", ICON_MY_SHAPE_PATH,
         [](const auto &list, int i) { return path_anchor_count(list[size_t(i)]) > 2; },
@@ -115,7 +116,7 @@ AnnotateTool::AnnotateTool() :
             simplify_path(list[size_t(i)], std::min(spans - 1, int(std::lround(0.75f * spans))));
         });
 
-    // each of a pair is there only while its state is the other one's
+    // each command of a pair applies only while the flag has the other value
     struct Toggle
     {
         const char                             *on, *on_icon, *off, *off_icon;
@@ -140,7 +141,7 @@ AnnotateTool::AnnotateTool() :
                 [this, t, to](auto &list, int i, ToolContext &)
                 {
                     list[size_t(i)].*t.flag = to;
-                    // the next scribble is drawn the way this one was left
+                    // the next scribble uses the smoothing this one was left with
                     if (t.flag == &Annotation::smooth)
                         m_style.smooth = to;
                 });
@@ -153,7 +154,7 @@ AnnotateTool::AnnotateTool() :
         "Duplicate annotation", ICON_MY_DUPLICATE, [](const auto &, int) { return true; },
         [this](auto &list, int i, ToolContext &ctx)
         {
-            // a little down and to the right in the view, so that it shows
+            // offset 10 screen pixels down and right, so that the copy is visible
             Annotation copy = list[size_t(i)];
             for (auto &p : copy.points) p += float2{10.f} / std::max(ctx.view.scale, 1e-6f);
             list.insert(list.begin() + i + 1, copy);
@@ -175,7 +176,7 @@ AnnotateTool::AnnotateTool() :
             set_active(0, ctx.edit.image);
         });
 
-    // these record themselves: typing is an edit of its own once it ends, and rasterizing one that carries pixels
+    // these record their own history: typing becomes an entry when it ends, and rasterizing records a pixel edit
     m_commands.push_back({"Edit annotation text", ICON_MY_FONT,
                           [this](const ConstImagePtr &img)
                           {
@@ -198,11 +199,11 @@ AnnotateTool::AnnotateTool() :
 
 bool AnnotateTool::draw_options(ToolContext &ctx)
 {
-    // the Annotations panel's own row of controls, for the active annotation or the next one drawn
+    // the Annotations panel's row of controls, for the active annotation or the next one drawn
     ctx.icon(ICON_MY_ANNOTATE);
     const int active = this->active(ctx.edit.image);
-    // The controls sit in a table, whose cells pad their rows above and below: here that would push the row down
-    // and off the bar, which is a frame tall.
+    // The controls are in a table. Its vertical cell padding would push the row off the bar, which is one frame
+    // tall.
     ImGui::PushStyleVarY(ImGuiStyleVar_CellPadding, 0.f);
     draw_controls(ctx, active >= 0 ? ctx.edit.image->annotations[size_t(active)] : m_style, EmSize(18.f));
     ImGui::PopStyleVar();
@@ -213,9 +214,9 @@ bool AnnotateTool::draw_options(ToolContext &ctx)
 
 void AnnotateTool::update(ToolContext &ctx)
 {
-    // Delete, or Backspace, which is what a laptop's keyboard has without Fn, removes the selected anchor while
-    // the path can spare one, and otherwise the active annotation. Both keys are asked for every frame, which is
-    // what keeps them routed here.
+    // Delete, or Backspace on laptops without a Delete key, removes the selected anchor if the path can spare one,
+    // and otherwise the active annotation. We call tool_shortcut() for both keys every frame to keep them routed
+    // to this tool.
     const bool del = tool_shortcut(ImGuiKey_Delete), backspace = tool_shortcut(ImGuiKey_Backspace);
     if (del || backspace)
         for (const char *name : {"Delete anchor", "Delete annotation"})
@@ -234,16 +235,15 @@ void AnnotateTool::draw(const ToolContext &ctx) const
     const auto        &img       = ctx.edit.image;
     const VgTransform &xform     = ctx.view;
 
-    // The handles of the active annotation, drawn over everything so they can be picked up even where the shape
-    // runs under another. White on black reads over any image. Not while one is being drawn: the shape under the
-    // cursor already says what is happening, and a box around a scribble is a shape the scribble is not.
+    // We draw the active annotation's handles over everything, so the user can grab them even where another
+    // annotation covers the shape. White on black is visible over any image. We skip them while a shape is being
+    // created: the shape under the cursor already shows the drag, and a bounding box looks wrong on a scribble.
     if (const int active = this->active(img); active >= 0 && *ctx.show_annotations && m_drag != Drag::Creating)
     {
         const float radius = annotation_handle_radius();
         const auto &a      = img->annotations[size_t(active)];
 
-        // The one a press would take hold of, lit so the handle says so before it is pressed; during a
-        // resize it is whichever the drag is already holding.
+        // We highlight the handle a click would grab, or during a resize the handle being dragged.
         const int hot = m_drag == Drag::Resizing ? m_drag_handle : handle_at(a, ImGui::GetIO().MousePos, xform, radius);
 
         float2    handles[Annotation::MaxHandles];
@@ -257,15 +257,15 @@ void AnnotateTool::draw(const ToolContext &ctx) const
             draw_list->AddRect(at - r, at + r, IM_COL32_BLACK);
         }
 
-        // A path shows its anchors, the selected one lit, with its handles on stalks; and while it is being
-        // drawn, where the next click would take it.
+        // For a path, we draw its anchors, highlight the selected one, and draw its handles with their lines.
+        // While the path is being drawn, we also preview the span the next click would add.
         const int n = path_anchor_count(a);
         if (const int k = m_pen.anchor; k >= 0 && k < n)
             for (int index : {k * 3, k * 3 + 2})
             {
-                // An open path's two outer handles shape nothing and are left out, but not while it is drawn:
-                // the one the last anchor leaves by shapes the span the next click adds, and both follow the
-                // drag that pulls them out of a new anchor, the first among them.
+                // We skip an open path's two outer handles, which do not affect its shape, except while the
+                // path is being drawn. Then the last anchor's out-handle shapes the span the next click adds,
+                // and both handles of a new anchor, the first included, follow the drag that pulls them out.
                 if (!m_pen.drawing && !path_handle_used(a, index))
                     continue;
                 if (a.points[size_t(index)] == a.points[size_t(k) * 3 + 1])
@@ -283,8 +283,9 @@ void AnnotateTool::draw(const ToolContext &ctx) const
                                      k == m_pen.anchor ? ImGui::GetColorU32(ImGuiCol_ButtonActive) : IM_COL32_WHITE);
             draw_list->AddRect(at - radius, at + radius, IM_COL32_BLACK);
         }
-        // The span the next click would add, drawn as the path is: from the last anchor by the handle it leaves
-        // by, to the mouse, or over the first anchor to it by the handle it is reached by, which closes the path.
+        // We preview the span the next click would add, in the path's stroke. It runs from the last anchor along
+        // its out-handle to the mouse. If the click would close the path, it ends at the first anchor instead,
+        // along that anchor's in-handle.
         if (m_pen.drawing && n > 0 && m_drag == Drag::None && ctx.hovered)
         {
             const float2 mouse{ImGui::GetIO().MousePos};
@@ -298,8 +299,8 @@ void AnnotateTool::draw(const ToolContext &ctx) const
         }
     }
 
-    // Beside the tool's icon, which the viewport draws by the mouse, what a click with the pen would do; a drag
-    // that moves what is under the mouse says so with the mouse's own cursor.
+    // The viewport draws the tool's icon by the mouse. Beside it, we draw a mark for what a click with the pen
+    // would do. For a click that moves what is under the mouse, we set the move cursor instead.
     if (!img || !ctx.hovered || m_drag != Drag::None)
         return;
     const auto click = m_pen.target(img->annotations, active(img), m_shape == Annotation::Shape::Path, xform).click;
@@ -319,8 +320,8 @@ void AnnotateTool::frame(ToolContext &ctx)
 {
     draw_menu(ctx);
 
-    // An edit of the annotations joins the history once it has settled: with no drag under way, no widget held
-    // and nothing being typed, so that each of those is one entry.
+    // We record annotation edits only when no drag, widget interaction or rename is in progress, so that each of
+    // these becomes one undo entry.
     if (ctx.edit.image && m_drag == Drag::None && m_renaming < 0 && !ImGui::IsAnyMouseDown() &&
         !ImGui::IsAnyItemActive())
         record_annotation_edit(*ctx.edit.image);
@@ -334,14 +335,14 @@ void AnnotateTool::settle()
 
 void AnnotateTool::history_stepped(const ImagePtr &img, const std::vector<Annotation> &before)
 {
-    // The annotation the step brought back or put back as it was is the active one afterwards, so that an
-    // annotation rasterized or deleted is selected again once that is undone.
+    // We select the annotation that the undo or redo changed, so that undoing a rasterize or delete selects the
+    // restored annotation.
     if (img)
         if (const int changed = changed_annotation(before, img->annotations); changed >= 0)
             set_active(changed, img);
 
-    // A path still being drawn goes on being drawn, an anchor shorter or longer; anything else lets go of the
-    // anchor the pen had, which may no longer be there.
+    // If the active path was being drawn, drawing continues with one anchor more or fewer. Otherwise we reset
+    // the pen, since `m_pen.anchor` may be out of range after the undo or redo.
     const int  i    = active(img);
     const bool path = i >= 0 && img->annotations[size_t(i)].shape == Annotation::Shape::Path;
     m_pen           = {path && m_pen.drawing};
@@ -351,7 +352,7 @@ void AnnotateTool::set_shape(Annotation::Shape shape)
 {
     m_shape = shape;
 
-    // The tool's button says which shape it will draw, so the palette shows the choice without being asked.
+    // so the tool's palette button shows the chosen shape
     m_info.icon = annotation_shape_icon(shape);
 }
 
@@ -364,7 +365,7 @@ int AnnotateTool::active(const ConstImagePtr &img) const
 
 void AnnotateTool::set_active(int index, const ImagePtr &img)
 {
-    // another annotation selected is not the path the pen had hold of
+    // a different annotation is not the path the pen was editing
     if (index != m_active)
         m_pen = {};
     m_active    = index;
@@ -373,7 +374,7 @@ void AnnotateTool::set_active(int index, const ImagePtr &img)
 
 void AnnotateTool::cancel_drag()
 {
-    // Against the image the drag began on, which is not necessarily the one that is current now.
+    // We act on the image where the drag began, which may no longer be the current image.
     const auto held  = m_active_on;
     const int  index = m_active;
     if (held && index >= 0 && index < int(held->annotations.size()))
@@ -398,7 +399,7 @@ void AnnotateTool::rasterize(ToolContext &ctx, const std::vector<int> &which)
     cancel_drag();
     m_renaming = -1;
 
-    // the files behind the fonts the overlay draws each face in, which Dear ImGui keeps for as long as the font
+    // the font files for each face the overlay uses; Dear ImGui keeps their data alive as long as the font
     const VgTransform &xform = ctx.view;
     const FontLookup   fonts = [&xform](const std::string &face)
     {
@@ -409,7 +410,7 @@ void AnnotateTool::rasterize(ToolContext &ctx, const std::vector<int> &which)
         return files;
     };
 
-    // sized as the screen shows them at this zoom, for the sizes that are in screen pixels
+    // sizes in screen pixels are converted at the current zoom
     if (rasterize_annotations(ctx.edit, which, xform.scale, fonts) > 0)
         set_active(-1);
 }
@@ -442,8 +443,8 @@ void AnnotateTool::draw_menu(ToolContext &ctx)
     ImGui::TextDisabled("%s %s", annotation_shape_icon(a.shape), a.display_label().c_str());
     ImGui::Separator();
 
-    // Each item is a command, which the command palette lists too while it applies. A choice may change the
-    // list, so nothing below reads the annotation again once an item has been drawn.
+    // Each item runs a command, which the command palette also lists while it applies. Running one may change
+    // the list, so we copy the annotation's state before drawing any item.
     const Annotation::Shape shape  = a.shape;
     const bool              smooth = a.smooth, closed = a.closed, locked = a.locked, visible = a.visible;
     const auto              item = [this, &ctx](const char *name, const char *label, bool checked = false)
@@ -461,8 +462,8 @@ void AnnotateTool::draw_menu(ToolContext &ctx)
     }
     else if (shape == Annotation::Shape::Path)
     {
-        // on an anchor, what can be done to it; on the curve, an anchor where it was clicked, which only a
-        // click can say
+        // on an anchor, its commands; on the curve, an insert at the click, which is not a command because it
+        // needs the click position
         if (menu.point >= 0)
         {
             item("Make anchor a corner", "Make anchor a corner");
@@ -491,7 +492,7 @@ void AnnotateTool::draw_menu(ToolContext &ctx)
     item("Send annotation to back", "Send to back");
     item(locked ? "Unlock annotation" : "Lock annotation", "Locked", locked);
     item(visible ? "Hide annotation" : "Show annotation", "Visible", visible);
-    // the annotation itself, whether or not an anchor of it is selected, which the Delete key would take first
+    // deletes the annotation even when an anchor is selected, unlike the Delete key
     if (ImGui::MenuItemEx("Delete", ICON_MY_TRASH_CAN))
     {
         list.erase(list.begin() + i);
@@ -501,9 +502,8 @@ void AnnotateTool::draw_menu(ToolContext &ctx)
     ImGui::EndPopup();
 }
 
-// How far the cursor must travel before a scribble keeps another point, and how far a point may stray from
-// its neighbors before being dropped again. Both screen pixels: a stroke should record the same shape
-// however far the image is zoomed.
+// The distance the cursor must move before a scribble adds a point, and the tolerance for simplifying the
+// scribble on release. Both are in screen pixels, so a stroke records the same shape at any zoom.
 static constexpr float k_scribble_step = 2.f, k_scribble_tolerance = 1.f;
 
 void AnnotateTool::handle_mouse(ToolContext &ctx)
@@ -511,8 +511,8 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
     auto  img = ctx.edit.image;
     auto &io  = ImGui::GetIO();
 
-    // A drag whose image is no longer current is abandoned, half-drawn shape and all: playback or a close
-    // has put something else in its place.
+    // We cancel a drag whose image is no longer current, including a half-drawn shape. Playback or closing an
+    // image can change the current image during a drag.
     if (m_drag != Drag::None && m_active_on != img)
     {
         cancel_drag();
@@ -525,19 +525,18 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
         return;
     }
 
-    // Slop and handle radius are screen quantities, like everything else about how an annotation looks.
+    // in screen pixels, like everything else about how an annotation looks
     const float slop = annotation_slop(), radius = annotation_handle_radius();
 
-    // Screen pixels per image pixel, which turns the two scribble constants into the image distances the
-    // points are actually kept in.
+    // screen pixels per image pixel, to convert the scribble constants into image pixels
     const VgTransform xform_for_handles = ctx.view;
     const float       xform_scale       = xform_for_handles.scale;
 
     auto        &list  = img->annotations;
     const float2 pixel = ctx.pixel_at_app_pos(io.MousePos);
 
-    // A right click on an annotation selects it and opens its menu, which for a path also offers what can
-    // be done to the anchor or the span under the click.
+    // A right click on an annotation selects it and opens its menu. For a path, the menu also offers commands
+    // for the anchor or span under the click.
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) && m_drag == Drag::None)
     {
         const auto xform = ctx.view;
@@ -554,8 +553,9 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
         }
     }
 
-    // The selected path is the pen's, unless a drag of another kind is under way; see PathPen. A drag of one of
-    // its points is canceled like any other, from the path as the pen handed it over when the drag began.
+    // The pen handles input for the selected path unless another kind of drag is in progress; see PathPen.
+    // cancel_drag() cancels a drag of a path point like any other, restoring the copy the pen stored in
+    // m_drag_start.
     if (m_drag == Drag::None || m_drag == Drag::PathPoint)
         switch (m_pen.update(*img, active(ctx.edit.image), pixel, xform_for_handles, m_drag == Drag::PathPoint,
                              m_drag_start))
@@ -567,7 +567,7 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
         case PathPen::Result::Handled: return;
         }
 
-    // Double-clicking a text annotation on the image edits what it says, which is where it is read.
+    // Double-clicking a text annotation in the viewport edits its text.
     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
         if (const int i = annotation_at(list, io.MousePos, ctx.view, slop);
             i >= 0 && list[size_t(i)].shape == Annotation::Shape::Text)
@@ -575,7 +575,7 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
             set_active(i, ctx.edit.image);
             m_edit_text = true;
 
-            // The press that opened it had already taken hold of the annotation to move it.
+            // The first click of the double click had already begun a move.
             m_drag = Drag::None;
             return;
         }
@@ -585,8 +585,8 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
         const auto xform  = ctx.view;
         const int  active = this->active(ctx.edit.image);
 
-        // Handles of the annotation already selected come first: they are drawn over everything, and often
-        // lie over a neighbor that would otherwise take the click.
+        // We test the active annotation's handles first, because they are drawn over everything and often
+        // overlap a neighboring annotation.
         if (active >= 0)
             if (const int h = handle_at(list[size_t(active)], io.MousePos, xform, radius); h >= 0)
             {
@@ -605,14 +605,13 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
             return;
         }
 
-        // Empty space draws a new one, this being a drawing tool; the pan tool and a scroll still move the
-        // view. A click that never becomes a drag is undone on release, which is how clicking away clears
-        // the selection.
+        // A click on empty space begins a new annotation; the user pans with the pan tool or by scrolling. On
+        // release we remove a shape that was never dragged out, so clicking away clears the selection.
         Annotation a = m_style;
         a.shape      = m_shape;
         a.points     = {pixel, pixel};
         a.closed     = false;
-        // a path begins with one anchor, whose handles this drag pulls out, and takes the clicks that follow
+        // a path starts with one anchor, whose handles this drag pulls out; later clicks add anchors
         if (a.shape == Annotation::Shape::Path)
             a.points = {pixel, pixel, pixel};
         list.push_back(a);
@@ -640,8 +639,8 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
         case Drag::Creating:
             if (a.shape == Annotation::Shape::Freehand)
             {
-                // A point per frame would record how fast the cursor moved, so one is kept only once the
-                // last is a couple of screen pixels behind.
+                // A point per frame would make the point spacing depend on cursor speed, so we add one only
+                // after the cursor has moved k_scribble_step screen pixels.
                 const float step = k_scribble_step / std::max(xform_scale, 1e-6f);
                 if (length(pixel - a.points.back()) >= step)
                     a.points.push_back(pixel);
@@ -652,7 +651,7 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
 
         case Drag::Moving:
         {
-            // Against the annotation as it was at mouse-down, so a move never accumulates rounding.
+            // We offset the annotation as it was at mouse-down, so rounding errors do not accumulate.
             const float2 delta = pixel - m_grab;
             a.points           = m_drag_start.points;
             for (auto &p : a.points) p += delta;
@@ -660,8 +659,8 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
         break;
 
         case Drag::Resizing:
-            // Dragging a corner past its opposite renumbers the handles, so the drag follows the index
-            // back and keeps hold of the corner under the cursor.
+            // Dragging a corner past the opposite one renumbers the handles. move_annotation_handle()
+            // returns the new index, so the drag stays on the corner under the cursor.
             m_drag_handle = move_annotation_handle(a, m_drag_handle, pixel, &xform_for_handles);
             break;
 
@@ -672,14 +671,14 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
     {
         if (m_drag == Drag::Creating)
         {
-            // A captured scribble holds far more points than its shape needs. Simplified once, on
-            // release, so what is dropped is judged against the whole stroke.
+            // A captured scribble has far more points than its shape requires. We simplify it once, on
+            // release, so that the simplification sees the whole stroke.
             if (a.shape == Annotation::Shape::Freehand)
                 a.points = simplify_polyline(a.points, k_scribble_tolerance / std::max(xform_scale, 1e-6f));
 
-            // A click that never became a drag leaves nothing behind: a shape with no extent is invisible
-            // and cannot be taken hold of again. Text is the exception, a click being how one is placed,
-            // and the panel opens its name for typing straight afterwards.
+            // We remove a shape from a click without a drag, since a shape with no extent is invisible and
+            // cannot be selected. Text is the exception: a click places a text annotation, and the panel then
+            // opens it for typing.
             if (a.shape == Annotation::Shape::Text)
                 m_edit_text = true;
             else if (a.bounds().min == a.bounds().max)
@@ -706,25 +705,25 @@ void AnnotateTool::draw_text_editing(const ToolContext &ctx) const
 
     const auto xform = ctx.view;
 
-    // The same box the hit test uses, so what is boxed is what can be clicked.
+    // We use the hit test's box, so the outline shows what can be clicked.
     float2 lo, hi;
     if (!text_screen_box(a, xform, lo, hi))
         return;
 
     auto *draw_list = ImGui::GetBackgroundDrawList();
 
-    // Boxed, so a selected string reads as selected. On the box itself, not a couple of pixels outside it,
-    // since its corners are where the handles are and a click has to land on what it can see.
+    // We outline the box to show that the text is selected. The outline is on the box itself, not outside it,
+    // because the handles sit at its corners.
     draw_list->AddRect(lo, hi, ImGui::GetColorU32(ImGuiCol_Border));
 
-    // Dear ImGui draws the caret and the selection inside InputTextEx, which cannot be called from out
-    // here; the state behind it can be read, so the same marks are drawn from it.
+    // Dear ImGui draws the caret and selection inside InputTextEx, which we cannot call here. Instead we read
+    // the field's ImGuiInputTextState and draw the same marks from it.
     ImGuiInputTextState *state = ImGui::GetInputTextState(m_rename_id);
     if (!state || m_renaming != active)
         return;
 
-    // How far into the string a byte offset is, measured the way the box was. One line, as the overlay's
-    // Text command is.
+    // place() returns the x position of a byte offset into the string, measured as the box was. The text is
+    // one line, as in the overlay's Text command.
     const float line_h = hi.y - lo.y;
     auto        place  = [&](int offset)
     {
@@ -741,7 +740,7 @@ void AnnotateTool::draw_text_editing(const ToolContext &ctx) const
                                  ImGui::GetColorU32(ImGuiCol_TextSelectedBg));
     }
 
-    // Blinking as Dear ImGui's own does, so it reads as the same caret.
+    // blink with the same timing as Dear ImGui's caret
     if (std::fmod(state->CursorAnim, 1.20f) <= 0.80f)
     {
         const float x = place(state->GetCursorPos());
@@ -749,10 +748,9 @@ void AnnotateTool::draw_text_editing(const ToolContext &ctx) const
     }
 }
 
-/// What a row calls an annotation, cut with an ellipsis at \p width.
+/// The name a row shows for an annotation, truncated with an ellipsis to fit \p width.
 /**
-    A text annotation is named by what it says, which can be a paragraph, so the row shows as much of it as
-    it has room for.
+    An unlabeled text annotation shows its text, which can be long, so we truncate it to fit.
 */
 static std::string row_name(const Annotation &a, float width)
 {
@@ -767,11 +765,11 @@ static std::string row_name(const Annotation &a, float width)
     return name + "...";
 }
 
-/// A size, with the unit it is measured in chosen from a menu at the end of the field.
+/// A drag field for a size, with a menu at its end that sets the unit.
 /**
-    The protocol carries a scale kind on each of the two sizes it has, so both are offered: image pixels,
-    which zoom with what they mark, and screen pixels, which do not. Switching converts \p value at the
-    current \p scale, so what is on screen does not jump when the unit under it changes.
+    The protocol stores a scale kind with each of its two sizes, so we offer both units: image pixels, which
+    scale with the zoom, and screen pixels, which do not. Switching units converts \p value at the current
+    \p scale, so the size on screen stays the same.
 */
 static bool size_drag(const char *id, float &value, bool &relative, float speed, float lo_limit, float hi_limit,
                       float scale, float width)
@@ -782,12 +780,12 @@ static bool size_drag(const char *id, float &value, bool &relative, float speed,
 
     ImGui::PushID(id);
 
-    // DragFloat centers its value across the whole frame with no way to ask for anything else, which in a
-    // narrow field runs it under the menu. So the drag is given nothing to draw and the value is drawn
-    // here, centered in what the menu leaves. While it is being typed into, the input box draws its own.
+    // DragFloat always centers its value across the whole frame, which in a narrow field puts it under the
+    // menu. We give the drag an empty format and draw the value ourselves, centered in the space left of the
+    // menu. While the user types, the input box draws the value.
     const bool typing = ImGui::TempInputIsActive(ImGui::GetID("##value"));
 
-    // The drag takes the whole width and the menu is laid over its right-hand end, so the two read as one
+    // The drag spans the whole width and the menu button overlaps its right end, so the two look like one
     // frame.
     ImGui::SetNextItemAllowOverlap();
     ImGui::SetNextItemWidth(width);
@@ -798,8 +796,8 @@ static bool size_drag(const char *id, float &value, bool &relative, float speed,
     const ImVec2 field_lo = ImGui::GetItemRectMin(), field_hi = ImGui::GetItemRectMax();
     const ImVec2 resume = ImGui::GetCursorScreenPos();
 
-    // Drawn the way BeginCombo draws its own arrow: a button-colored box over the end of the frame, rounded
-    // on the right, with the arrow inset by the frame padding at full size.
+    // We draw the button as BeginCombo draws its arrow: a button-colored box over the end of the frame,
+    // rounded on the right, with a full-size arrow inset by the frame padding.
     const ImVec2 at{field_hi.x - arrow, field_lo.y};
     ImGui::SetCursorScreenPos(at);
     const bool clicked = ImGui::InvisibleButton("##units", ImVec2(arrow, field_hi.y - field_lo.y));
@@ -818,23 +816,23 @@ static bool size_drag(const char *id, float &value, bool &relative, float speed,
         char shown[64];
         snprintf(shown, sizeof(shown), format, value);
 
-        // Centered in what the menu leaves, and cut off there: a value too long for the room would run
-        // under the arrow, which is what a narrow panel produces.
+        // centered in the space left of the menu and clipped there, so a long value in a narrow panel does
+        // not run under the arrow
         ImGui::RenderTextClipped(ImVec2(field_lo.x + style.FramePadding.x, field_lo.y), ImVec2(at.x, field_hi.y), shown,
                                  nullptr, nullptr, ImVec2(0.5f, 0.5f));
     }
 
-    // The menu was placed by hand, so the layout goes on from where the field left it.
+    // We placed the menu button by hand, so we restore the cursor to where the field left it.
     ImGui::SetCursorScreenPos(resume);
 
     if (clicked)
         ImGui::OpenPopup("##units");
 
-    // Under the field's own bottom-left, where a combo puts its list, instead of wherever the cursor was.
+    // open the menu at the field's bottom-left corner, where a combo opens its list
     ImGui::SetNextWindowPos(ImVec2(field_lo.x, field_hi.y));
     if (ImGui::BeginPopup("##units"))
     {
-        // Converted at the zoom it is switched under, so the size on screen is what it was.
+        // convert at the current zoom, so the size on screen stays the same
         const float zoom = std::max(scale, 1e-6f);
         if (ImGui::Selectable("Relative px (zooms with the image)", relative) && !relative)
         {
@@ -866,8 +864,8 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
     auto     &list   = img->annotations;
     const int active = this->active(ctx.edit.image);
 
-    // Taken before anything below flattens them, for the popup that wants ordinary widgets: the rows put
-    // both to nothing so their buttons sit against each other and stay one line tall.
+    // We save these before the rows set them to zero, so that the font popup can restore them. The rows zero
+    // them so that their buttons touch and each row stays one line tall.
     const ImVec2 frame_padding  = ImGui::GetStyle().FramePadding;
     const float  item_spacing_x = ImGui::GetStyle().ItemSpacing.x;
 
@@ -875,13 +873,12 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
     ImGui::Checkbox("Show annotations in viewport", &*ctx.show_annotations);
     ImGui::PopStyleVar();
 
-    // One row of controls, editing whichever annotation is selected, or the look the next one will be drawn
-    // with when none is. The same widgets either way, so there is nothing to learn twice.
+    // one row of controls, for the selected annotation or, when none is selected, the style of the next one
     Annotation &edited = active >= 0 ? list[size_t(active)] : m_style;
     draw_controls(ctx, edited);
 
-    // The viewport asks for this when a text annotation is placed with a click, which leaves it saying
-    // nothing, and when one is double-clicked to be edited. Both open its row for typing.
+    // m_edit_text is set when the user places a text annotation, double-clicks one, or runs "Edit annotation
+    // text". We then open its row for typing.
     if (m_edit_text && active >= 0)
     {
         m_renaming   = active;
@@ -889,14 +886,14 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
         snprintf(m_rename, sizeof(m_rename), "%s", m_rename_was.c_str());
     }
 
-    // Applied after the list is drawn: removing a row mid-list renumbers the ones still to come.
+    // We apply these after drawing the list, since removing a row mid-list renumbers the rows after it.
     int erase = -1, rasterize = -1;
 
-    // Where the rows are, so a drag can say which one the cursor is over.
+    // the row positions, to find the row under the cursor during a drag
     float first_row_top = 0.f, row_height = 0.f;
 
-    // The same table the Images panel's list is: an outer border, striped rows, and rows reaching the
-    // full width. A child window would inset them by its padding.
+    // We use the same table style as the Images panel's list: an outer border, striped rows, and rows that span
+    // the full width. A child window would inset the rows by its padding.
     static constexpr ImGuiTableFlags table_flags = ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_SizingFixedFit |
                                                    ImGuiTableFlags_BordersOuter | ImGuiTableFlags_RowBg |
                                                    ImGuiTableFlags_ScrollY;
@@ -905,14 +902,14 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
     {
         ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
 
-        // A row is as tall as its text, like the Images panel's, and its buttons sit against each other:
-        // each already carries its own highlight, which is all the separation they need. No frame padding
-        // either, which would otherwise be subtracted from a square button and push its glyph off center.
+        // Rows are as tall as their text, as in the Images panel, and their buttons touch, since each has its
+        // own highlight. We also remove the frame padding, which ImGui would subtract from a square button,
+        // pushing its glyph off center.
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.f, 0.f));
         ImGui::PushStyleVarX(ImGuiStyleVar_ItemSpacing, 0.f);
 
-        // Square, and big enough for the widest glyph any of these buttons draws: an icon is wider than the
-        // font size it is drawn at, so a square of that would clip it.
+        // The buttons are square and as wide as the widest icon they show. An icon can be wider than its font
+        // size, so a square of the font size would clip it.
         float side = ImGui::GetTextLineHeight();
         for (const char *icon : {ICON_MY_VISIBILITY, ICON_MY_VISIBILITY_OFF, ICON_MY_LOCK, ICON_MY_LOCK_OPEN,
                                  ICON_MY_SMOOTH, ICON_MY_POLYLINE, ICON_MY_FONT, ICON_MY_TRASH_CAN, ICON_MY_BRUSH,
@@ -930,8 +927,8 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
             return clicked;
         };
 
-        // The renderer's own overlay, listed but never edited: it belongs to the process sending it, and
-        // this is the one place overlays are switched on and off.
+        // We list the renderer's overlay but do not edit it, since it belongs to the process sending it. This
+        // row is the only place to show or hide the overlay.
         if (!img->vector_overlay.empty())
         {
             ImGui::TableNextRow();
@@ -953,12 +950,12 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
 
             const float row_x = ImGui::GetCursorPosX();
             const float row_w = ImGui::GetContentRegionAvail().x;
-            // the buttons the row ends with: rasterize and delete, and before them one that makes it a path
+            // trailing buttons: convert to path if the shape allows it, rasterize, and delete
             const bool  convertible = becomes_path(a.shape);
             const float ending      = (convertible ? 3.f : 2.f) * icon_sz.x;
 
-            // The highlight goes down first and spans the row, with everything else drawn back over it,
-            // so selecting reads across the whole row.
+            // We draw the selectable first, spanning the row, and the other widgets over it, so the
+            // selection highlight covers the whole row.
             ImGui::SetNextItemAllowOverlap();
             if (ImGui::Selectable("##row", i == active,
                                   ImGuiSelectableFlags_AllowOverlap | ImGuiSelectableFlags_SpanAllColumns,
@@ -972,18 +969,18 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
                 m_menu = {true};
             }
 
-            // Which row a press took hold of. ImGui's active item cannot say: its id is this row's index,
-            // and reordering moves annotations between indices, so it would stay on the row number and the
-            // list would flicker between two orders.
+            // We record which row the mouse press grabbed. ImGui's active item ID comes from the row index,
+            // and reordering moves annotations between indices. The active item would stay on the row number,
+            // and the list would flicker between two orders.
             if (ImGui::IsItemActivated())
                 m_row_drag = i;
 
-            // Taken while the selectable is the item under the cursor, and acted on below, once the name
-            // it applies to has been drawn.
+            // We test for the double click while the selectable is the last item, and act on it below, after
+            // drawing the name.
             const bool renamed_here = ImGui::IsItemHovered() && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left);
 
-            // Where the rows sit, for the reorder below. The pitch is measured between the first two rather
-            // than assumed, since a table decides row heights for itself.
+            // We record the row positions for the reorder below. We measure the pitch between the first two
+            // rows because the table sets row heights itself.
             if (i == 0)
             {
                 first_row_top = ImGui::GetItemRectMin().y;
@@ -999,9 +996,8 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
             flat_toggle(ICON_MY_LOCK, ICON_MY_LOCK_OPEN, a.locked,
                         "A locked annotation cannot be picked up in the viewport.");
 
-            // One column, whatever the shape has to put in it: a scribble runs a curve through its points,
-            // a text annotation picks its face and size, and the rest hold the place so the shape icons
-            // beside them still line up.
+            // This column holds a button that depends on the shape: smoothing for a scribble, closing for a
+            // path, and the font for text. Other shapes get a spacer, so that the shape icons line up.
             if (a.shape == Annotation::Shape::Freehand)
             {
                 if (flat_toggle(ICON_MY_SMOOTH, ICON_MY_POLYLINE, a.smooth,
@@ -1026,14 +1022,14 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
 
             if (m_renaming == i)
             {
-                // Only the name becomes a field; the icons stay where they are, so a row does not
-                // rearrange itself the moment it is renamed.
+                // Only the name becomes a text field, and the icons stay in place, so the row layout does
+                // not change during a rename.
                 ImGui::TextUnformatted(annotation_shape_icon(a.shape));
                 ImGui::SameLine();
 
-                // Focused the frame it appears, so the name can be typed straight away; once it holds the
-                // focus it is the active item, so this stops asking for it. Enter or clicking away keeps
-                // the name, and Escape drops it, InputText restoring its own buffer.
+                // We focus the field when it appears, so the user can type at once. Once focused, it is the
+                // active item, and we stop requesting focus. Enter or clicking away keeps the name. Escape
+                // reverts it, and InputText restores its own buffer.
                 if (!ImGui::IsAnyItemActive())
                     ImGui::SetKeyboardFocusHere();
 
@@ -1043,11 +1039,11 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
                 const bool typed =
                     ImGui::InputTextWithHint("##rename", a.display_label().c_str(), m_rename, sizeof(m_rename));
 
-                // So the viewport can find this field's caret and selection and show them on the image.
+                // draw_text_editing() uses this ID to draw the field's caret and selection on the image.
                 m_rename_id = ImGui::GetItemID();
 
-                // Focusing a field from code selects all of it; an edit opened from the image continues
-                // what is already there, so the caret goes to the end instead.
+                // Focusing a field from code selects all its text. An edit opened from the image continues
+                // the existing text, so we move the caret to the end instead.
                 if (m_edit_text)
                     if (auto *state = ImGui::GetInputTextState(m_rename_id))
                     {
@@ -1055,22 +1051,22 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
                         m_edit_text = false;
                     }
 
-                // For a text annotation the row's name is what it says, so this is how the text is typed,
-                // and it is written as it is typed, so the image shows it before the field is left.
+                // For a text annotation, the row's name is its text, so this field edits the text. We apply
+                // each keystroke at once, so the image updates while the user types.
                 auto &named = a.shape == Annotation::Shape::Text ? a.text : a.label;
                 if (typed)
                     named = m_rename;
 
                 if (ImGui::IsItemDeactivated())
                 {
-                    // Escape asks for what was there before, and every keystroke has already been applied.
+                    // Every keystroke has already been applied, so on Escape we restore the saved name.
                     if (!ImGui::IsItemDeactivatedAfterEdit())
                         named = m_rename_was;
                     m_renaming  = -1;
                     m_edit_text = false;
 
-                    // A text annotation with nothing to say is not kept: placing one and thinking better
-                    // of it leaves nothing behind, as a click that never became a drag does.
+                    // We delete a text annotation left empty, as we delete a shape from a click without a
+                    // drag.
                     if (a.shape == Annotation::Shape::Text && a.text.empty())
                         erase = i;
                 }
@@ -1082,7 +1078,7 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
                 ImGui::TextUnformatted(
                     fmt::format("{} {}", annotation_shape_icon(a.shape), row_name(a, name_w)).c_str());
 
-                // Double-clicking the row renames it in place, which is where the name is read.
+                // Double-clicking the row renames it in place.
                 if (renamed_here)
                 {
                     m_renaming   = i;
@@ -1124,8 +1120,8 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
     if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
         m_row_drag = -1;
 
-    // The row the cursor is over now, which a fast drag can be several away from. The list is drawn in
-    // order, so moving a row is what puts one annotation in front of another.
+    // We move the dragged row to the row under the cursor, which after a fast drag can be several rows away.
+    // Annotations are drawn in list order, so reordering the rows changes which annotation is in front.
     if (erase < 0 && m_row_drag >= 0 && m_row_drag < int(list.size()) && row_height > 0.f)
     {
         const int to =
@@ -1138,7 +1134,7 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
             list.erase(list.begin() + m_row_drag);
             list.insert(list.begin() + to, moved);
 
-            // What is selected is the annotation, not the row it was in, so the selection follows it.
+            // the selection follows the annotation, not the row
             if (active == m_row_drag)
                 set_active(to, ctx.edit.image);
             else if (active > m_row_drag && active <= to)
@@ -1155,11 +1151,11 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
 
     if (erase >= 0)
     {
-        // The row being renamed is about to be a different annotation, or none.
+        // the row being renamed will hold a different annotation, or none
         m_renaming = -1;
 
         list.erase(list.begin() + erase);
-        // The rows after it have shifted down, so what was selected has to shift with them.
+        // the indices after the erased row decrease by one, and so must the selection
         if (active == erase)
             set_active(-1);
         else if (active > erase)
@@ -1167,7 +1163,7 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
     }
 }
 
-/// The "Add:" label and the picker that says which shape the tool draws next, as one table cell.
+/// Draw the "Add:" label and the picker for the shape the tool draws next, in one table cell.
 void AnnotateTool::draw_shape_picker(bool named, bool labeled)
 {
     ImGui::TableNextColumn();
@@ -1187,7 +1183,7 @@ void AnnotateTool::draw_shape_picker(bool named, bool labeled)
         for (int n = 0; n < int(Annotation::Shape::COUNT); ++n)
         {
             const auto shape = Annotation::Shape(n);
-            // The names are always spelled out in the list, whatever the closed control has room for.
+            // the list always shows names, even when the closed combo shows only the icon
             const bool is_selected = shape == m_shape;
             if (ImGui::Selectable(
                     fmt::format("{} {}", annotation_shape_icon(shape), annotation_shape_name(shape)).c_str(),
@@ -1203,15 +1199,15 @@ void AnnotateTool::draw_shape_picker(bool named, bool labeled)
 
 bool AnnotateTool::draw_flyout(bool vertical)
 {
-    // a mark in the button's corner, as a palette has on a tool that keeps others behind it
+    // a triangle in the button's corner, the usual mark for a palette button with a flyout
     const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
     const float  s = 0.13f * (hi.x - lo.x), inset = 0.06f * (hi.x - lo.x);
     const ImVec2 corner(hi.x - inset, hi.y - inset);
     ImGui::GetWindowDrawList()->AddTriangleFilled(ImVec2(corner.x - s, corner.y), corner,
                                                   ImVec2(corner.x, corner.y - s), ImGui::GetColorU32(ImGuiCol_Text));
 
-    // Held down this long the button opens its shapes, where a click would have chosen the tool. The popup then
-    // keeps the release from the button, so it is not also taken as that click.
+    // Holding the button for k_hold seconds, or right-clicking it, opens the shape popup instead of selecting
+    // the tool. The open popup then blocks the mouse release, so the button does not also register a click.
     constexpr float k_hold = 0.35f;
     if (!ImGui::IsPopupOpen("##AnnotationShapes") &&
         ((ImGui::IsItemActive() && ImGui::GetIO().MouseDownDuration[ImGuiMouseButton_Left] > k_hold) ||
@@ -1221,7 +1217,7 @@ bool AnnotateTool::draw_flyout(bool vertical)
     if (!ImGui::BeginPopup("##AnnotationShapes"))
         return false;
     bool chosen = false;
-    // across a palette that runs down, and down one that runs across
+    // shapes run across for a vertical palette, and down for a horizontal one
     for (int n = 0; n < int(Annotation::Shape::COUNT); ++n)
     {
         const auto shape    = Annotation::Shape(n);
@@ -1247,9 +1243,8 @@ void AnnotateTool::draw_font_popup(const ToolContext &ctx, Annotation &a, const 
     if (!ImGui::BeginPopup("##font"))
         return;
 
-    // The rows flatten their padding to stay one line tall; a popup off one of them is an ordinary window
-    // and wants ordinary widgets. Its own two rows sit closer than the default, which is spaced for a
-    // window.
+    // The rows zero their padding to stay one line tall. This popup is an ordinary window, so we restore the
+    // frame padding, and we space its two rows closer than the default.
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, frame_padding);
     ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(item_spacing_x, frame_padding.y));
 
@@ -1284,10 +1279,10 @@ void AnnotateTool::draw_font_popup(const ToolContext &ctx, Annotation &a, const 
         m_style.font_size_relative = a.font_size_relative;
     }
 
-    // Which corner or edge of the string lands on the point it was placed at, which is what NanoVG's
-    // align flags say. Each square carries a dot where its own anchor sits, drawn because FontAwesome has
-    // no diagonal arrows and four of the nine would be blank under it. Baseline is the tenth position and
-    // has no square; only a renderer sends it.
+    // A 3x3 grid sets which corner or edge of the text sits on its placement point, as NanoVG's align flags
+    // do. Each square has a dot at its anchor position. We draw dots because FontAwesome has no diagonal
+    // arrows, so four of the nine squares would be blank. Baseline alignment has no square; only a renderer
+    // sends it.
     constexpr int h_of[3] = {VgCommand::TextAlign_Left, VgCommand::TextAlign_Center, VgCommand::TextAlign_Right};
     constexpr int v_of[3] = {VgCommand::TextAlign_Top, VgCommand::TextAlign_Middle, VgCommand::TextAlign_Bottom};
 
@@ -1297,8 +1292,8 @@ void AnnotateTool::draw_font_popup(const ToolContext &ctx, Annotation &a, const 
     const float side = ImGui::GetFrameHeight() * 0.8f;
     const float grid = 3.f * side + 2.f;
 
-    // Set against the middle of the grid. The offset goes inside the label's own group; outside it, it
-    // would move the first square alone, the other two lining up with the line the label left behind.
+    // We center the label vertically against the grid. The offset goes inside the label's group; outside it,
+    // the offset would move only the first square, and the other two would align with the label's line.
     ImGui::BeginGroup();
     ImGui::SetCursorPosY(ImGui::GetCursorPosY() + 0.5f * (grid - ImGui::GetTextLineHeight()));
     ImGui::TextUnformatted("Anchor");
@@ -1325,7 +1320,7 @@ void AnnotateTool::draw_font_popup(const ToolContext &ctx, Annotation &a, const 
             ImGui::PopStyleColor();
             ImGui::SetItemTooltip("Anchor the text at its %s %s", rows[row], cols[col]);
 
-            // The dot sits where this square's own anchor would, so a square says what it does.
+            // the dot marks the anchor position this square selects
             const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
             const float  inset = 0.25f * side;
             ImGui::GetWindowDrawList()->AddCircleFilled(ImVec2(ImLerp(lo.x + inset, hi.x - inset, 0.5f * float(col)),
@@ -1345,9 +1340,9 @@ void AnnotateTool::draw_controls(const ToolContext &ctx, Annotation &a, float wi
 {
     const auto &style = ImGui::GetStyle();
 
-    // Icon alone, or icon and name once the row can spare the difference. It snaps between the two rather
-    // than growing with the panel, so the control does not change size as the panel is resized. Both widths
-    // leave room for the drop-down arrow, which is a frame wide at the right-hand end.
+    // The picker shows the icon alone, or the icon and name when the row is wide enough. It switches between
+    // these two widths instead of growing with the panel. Both widths include the drop-down arrow, which is
+    // one frame wide.
     const float arrow_w   = ImGui::GetFrameHeight();
     const float combo_pad = 2.f * style.FramePadding.x + arrow_w;
 
@@ -1358,19 +1353,18 @@ void AnnotateTool::draw_controls(const ToolContext &ctx, Annotation &a, float wi
     const float combo_narrow = ImGui::IconSize().x + combo_pad;
     const float combo_wide   = ImGui::IconSize().x + style.ItemInnerSpacing.x + names_w + combo_pad;
 
-    // "Add:" and the picker share a column, separated by their own spacing: in columns of their own the
-    // cell padding between them would set the label further from what it labels than from the drag beside.
+    // "Add:" and the picker share a column. In separate columns, the cell padding would put the label farther
+    // from the picker than from the drag beside it.
     const float add_text_w = ImGui::CalcTextSize("Add:").x + style.ItemInnerSpacing.x;
     const float colors_w   = ImGui::GetFrameHeight();
     const float width_min  = EmSize(3.5f);
 
-    // Spare width all goes to the width drag, until there is enough of it for the picker to spell its
-    // names out as well.
+    // Spare width goes to the width drag until the row is wide enough for the picker to show names.
     const float avail = width > 0.f ? width : ImGui::GetContentRegionAvail().x;
     const bool  named = avail >= colors_w + width_min + add_text_w + combo_wide + 3.f * style.CellPadding.x;
 
-    // Narrower still and the word goes too, before the columns start running over one another; the picker's
-    // own icon says what it is.
+    // In a narrower row we also drop the "Add:" label, before the columns overlap; the picker's icon is enough
+    // to identify it.
     const bool  labeled = avail >= colors_w + width_min + add_text_w + combo_narrow + 3.f * style.CellPadding.x;
     const float add_w   = (labeled ? add_text_w : 0.f) + (named ? combo_wide : combo_narrow);
 
@@ -1393,8 +1387,8 @@ void AnnotateTool::draw_controls(const ToolContext &ctx, Annotation &a, float wi
         restyled |= size_drag("width", a.stroke_width, a.stroke_width_relative, 0.05f, 0.01f, 512.f, ctx.view.scale,
                               ImGui::GetContentRegionAvail().x);
 
-        // Restyling the selected annotation also sets what the next one will look like, so a color or a
-        // width chosen once carries forward instead of being forgotten when the selection is dropped.
+        // Restyling the selected annotation also sets the style of the next one, so a chosen color or width
+        // persists after deselection.
         if (restyled && &a != &m_style)
         {
             m_style.stroke_color          = a.stroke_color;
