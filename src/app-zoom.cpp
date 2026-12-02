@@ -348,7 +348,7 @@ void HDRViewApp::handle_mouse_interaction()
     // zoom tool
     update_tool();
     // the cursor for moving something: an open hand on macOS, four arrows elsewhere
-    if (space_pans() && mouse_over_viewport())
+    if ((space_pans() || m_toolbox.mode == MouseMode_PanZoom) && mouse_over_viewport())
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
     if (navigate_only || space_pans() || m_toolbox.mode == MouseMode_PanZoom)
     {
