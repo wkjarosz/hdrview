@@ -650,6 +650,24 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK_EQ(path_anchor_count(path()), 3);
         IM_CHECK_STR_EQ(img->history.undo_name().c_str(), "Delete anchor");
 
+        // A locked path offers only the actions that leave it unchanged, and Delete leaves it in place. A drag
+        // from one of its anchors begins a new path instead of moving the anchor, and Enter discards that path.
+        on_main_thread(ctx, [app] { app->action("Lock annotation").callback(); });
+        for (const char *name : {"Simplify path", "Open path", "Delete annotation", "Rasterize annotation"})
+            IM_CHECK(!app->action(name).enabled());
+        for (const char *name : {"Unlock annotation", "Hide annotation", "Duplicate annotation"})
+            IM_CHECK(app->action(name).enabled());
+        const auto locked = path().points;
+        ctx->KeyPress(ImGuiKey_Delete);
+        ctx->Yield(2);
+        IM_CHECK_EQ(img->annotations.size(), size_t(1));
+        drag(ctx, pos(moved), pos(float2{0.4f, 0.9f}) - pos(moved));
+        IM_CHECK(path().points == locked);
+        ctx->KeyPress(ImGuiKey_Enter);
+        ctx->Yield(2);
+        IM_CHECK_EQ(img->annotations.size(), size_t(1));
+        img->annotations[0].locked = false;
+
         // Enter leaves a path open, and discards a path with a single anchor
         click(float2{0.1f, 0.9f});
         ctx->KeyPress(ImGuiKey_Enter);

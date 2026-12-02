@@ -64,6 +64,8 @@ private:
 
     /// Index of the active annotation in \p img, or -1 if the active annotation is not in \p img.
     int active(const ConstImagePtr &img) const;
+    /// Index of the active annotation in \p img, or -1 if there is none or it is locked.
+    int editable(const ConstImagePtr &img) const;
     /// Make annotation \p index of \p img the active one, or none if \p index is -1.
     void set_active(int index, const ImagePtr &img = nullptr);
     /// Set the shape the tool draws, and show that shape as the tool's icon.

@@ -91,7 +91,7 @@ struct Annotation
     bool closed = false;
 
     bool visible = true; ///< Drawn, and hit-tested; an invisible annotation is neither
-    bool locked  = false;
+    bool locked  = false; ///< Not hit-tested, and not editable until unlocked
 
     /// Axis-aligned bounds of the geometry, in image pixel coordinates.
     /** The stroke straddles the outline and extends past these bounds; callers add that padding. */
