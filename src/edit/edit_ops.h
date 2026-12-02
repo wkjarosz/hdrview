@@ -20,6 +20,15 @@
 /// Whether \p img accepts edits: false while a renderer is streaming into it, whose next tile would overwrite them.
 bool can_edit(const ConstImagePtr &img);
 
+/// Compute a rectangle of one or more channels in parallel, then upload it; for the op of a modify_image().
+/**
+    \p op fills the staging arrays for the rows [y0, y1) of the rectangle: one array per entry of
+    \p channels, each sized to the rectangle and indexed from its corner. Nothing reaches the image until
+    every row is staged, so an op may read the pixels it is replacing. \p bounds is in image coordinates.
+*/
+void write_rect(Image &image, const std::vector<int> &channels, const Box2i &bounds,
+                const std::function<void(int y0, int y1, std::vector<Array2Df> &staging)> &op);
+
 /// Which channel of \p img's visible group is an alpha that premultiplies the others, or -1.
 int premultiplying_alpha_slot(const Image &img);
 

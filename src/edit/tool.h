@@ -109,7 +109,7 @@ struct ToolContext
     }
 };
 
-/// Whether \p chord was pressed for the tool in hand, by Dear ImGui's shortcut routing.
+/// Whether \p chord was pressed for the selected tool, by Dear ImGui's shortcut routing.
 /**
     A global route, the lowest: a focused window's use of the chord outranks it, as does an item taking text or
     every key. A route is granted the frame after it is first asked for, so a tool asks every frame it wants the
@@ -122,7 +122,7 @@ bool tool_shortcut(ImGuiKeyChord chord, ImGuiInputFlags flags = 0);
 /**
     Add one by writing a subclass and handing it out from a make_*_tool() (edit/tools.h). Settings live as members,
     so they persist while the application runs, and through save() and load() between runs. Everything is called
-    once a frame, for the tool in hand only: there are no widgets to build or keep in step.
+    once a frame, for the selected tool only: there are no widgets to build or keep in step.
 */
 class Tool
 {
@@ -153,7 +153,7 @@ public:
     /// Draw the tool's decorations over the viewport, such as the outline of a brush.
     virtual void draw(const ToolContext &) const {}
 
-    /// Called when the tool is chosen while it is already the one in hand.
+    /// Called when the tool is chosen while it is already the selected one.
     virtual void reselect() {}
 
     /// Finish whatever spans frames, such as a stroke, before something else changes the image or the tool.

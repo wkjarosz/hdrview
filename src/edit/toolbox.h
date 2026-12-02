@@ -13,16 +13,16 @@
 #include <functional>
 #include <vector>
 
-/// The tools and what they share: which one is in hand, the paint colors, and the measurements kept.
+/// The tools and what they share: which one is selected, the paint colors, and the measurements kept.
 /**
-    The application owns one, fills in its tools, and hands the one in hand a ToolContext each frame; nothing here
+    The application owns one, fills in its tools, and hands the selected one a ToolContext each frame; nothing here
     knows the application.
 */
 struct Toolbox
 {
     std::vector<ToolPtr> tools;                    ///< Indexed by MouseMode_
-    MouseMode            mode = MouseMode_PanZoom; ///< The tool in hand, which only select() changes
-    /// Whether each tool is the one in hand, for the radio group of actions that choose them.
+    MouseMode            mode = MouseMode_PanZoom; ///< The selected tool, which only select() changes
+    /// Whether each tool is the selected one, for the radio group of actions that choose them.
     bool                     selected[MouseMode_COUNT] = {true};
     PaintColors              colors;       ///< The foreground and background colors the tools paint with
     std::vector<Measurement> measurements; ///< What the ruler measured, listed after the watched pixels
@@ -31,9 +31,9 @@ struct Toolbox
     Tool &current() const { return *tools[size_t(mode)]; }
     Tool &operator[](MouseMode m) const { return *tools[size_t(m)]; }
 
-    /// Take the tool \p m in hand, finishing what the one in hand had under way.
+    /// Select the tool \p m, finishing what the one selected before had under way.
     void select(MouseMode m);
-    /// Have the tool in hand finish what spans frames, before something else changes the image.
+    /// Have the selected tool finish what spans frames, before something else changes the image.
     void finish();
 
     /// The colors, the palette's width and each tool's own settings, under the tool's name, as user settings.
@@ -41,7 +41,7 @@ struct Toolbox
     void load(const json &j);
 };
 
-/// Whether Space is held, which lends the mouse to panning whatever the tool in hand.
+/// Whether Space is held, which lends the mouse to panning whatever tool is selected.
 /**
     Not when Space went down after the mouse button did: a stroke or a drag under way keeps the mouse.
 */

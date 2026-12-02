@@ -491,3 +491,97 @@ TEST_CASE("An edit of the color metadata undoes as one entry, however many frame
     frame([&] { edited.apply_to(*img); }, false);
     CHECK(img->history.size() == 1);
 }
+
+TEST_CASE("An edit of the annotations is one entry, which steps with the others and leaves the image unmodified")
+{
+    auto img = make_test_image();
+
+    // the first look only notes what the image has, and a look that finds nothing new records nothing
+    CHECK_FALSE(record_annotation_edit(*img));
+    CHECK_FALSE(record_annotation_edit(*img));
+    CHECK(img->history.size() == 0);
+
+    // each edit, the name it goes by, and the annotations it leaves
+    Annotation box;
+    box.points = {float2{1.f, 2.f}, float2{30.f, 40.f}};
+    Annotation line = box;
+    line.shape      = Annotation::Shape::Line;
+
+    struct Step
+    {
+        const char                               *name;
+        std::function<void(std::vector<Annotation> &)> edit;
+    };
+    const Step steps[] = {
+        {"Add annotation", [&](auto &list) { list.push_back(box); }},
+        {"Edit rectangle", [](auto &list) { list[0].points[1] = float2{50.f, 60.f}; }},
+        {"Edit rectangle", [](auto &list) { list[0].visible = false; }},
+        {"Convert annotation to path", [](auto &list) { list[0] = to_path(list[0]); }},
+        {"Add annotation", [&](auto &list) { list.push_back(line); }},
+        {"Reorder annotations", [](auto &list) { std::swap(list[0], list[1]); }},
+        {"Edit annotations", [](auto &list) { list[0].stroke_width = list[1].stroke_width = 9.f; }},
+        {"Delete annotation", [](auto &list) { list.erase(list.begin()); }},
+    };
+    std::vector<std::vector<Annotation>> states{img->annotations};
+    for (const Step &step : steps)
+    {
+        CAPTURE(step.name);
+        step.edit(img->annotations);
+        CHECK(record_annotation_edit(*img));
+        CHECK(img->history.undo_name() == step.name);
+        CHECK_FALSE(img->history.is_modified());
+        states.push_back(img->annotations);
+    }
+    CHECK(img->history.size() == int(std::size(steps)));
+
+    // back through every one and forward again, the list being each time what that edit left, and no step
+    // looking to the history like a new edit
+    for (int i = int(std::size(steps)) - 1; i >= 0; --i)
+    {
+        REQUIRE(img->history.undo(*img));
+        CHECK(img->annotations == states[size_t(i)]);
+        CHECK_FALSE(record_annotation_edit(*img));
+    }
+    for (size_t i = 1; i < states.size(); ++i)
+    {
+        REQUIRE(img->history.redo(*img));
+        CHECK(img->annotations == states[i]);
+        CHECK_FALSE(record_annotation_edit(*img));
+    }
+    CHECK(matches_original(img));
+
+    // an edit recorded under a name of its own goes by that name
+    img->annotations[0].stroke_width = 3.f;
+    REQUIRE(record_annotation_edit(*img, "Simplify path"));
+    CHECK(img->history.undo_name() == "Simplify path");
+    REQUIRE(img->history.undo(*img));
+
+    // What a step leaves selected is the one annotation it changed or brought back: one put back anywhere in the
+    // list, or one altered, but not when several changed or one went.
+    const std::vector<Annotation> two{box, line};
+    Annotation                    third = line;
+    third.stroke_width                 = 11.f;
+    CHECK(changed_annotation(two, {third, box, line}) == 0);
+    CHECK(changed_annotation(two, {box, third, line}) == 1);
+    CHECK(changed_annotation(two, {box, line, third}) == 2);
+    CHECK(changed_annotation(two, {box, third}) == 1);
+    CHECK(changed_annotation(two, two) == -1);
+    CHECK(changed_annotation(two, {third, third}) == -1);
+    CHECK(changed_annotation(two, {box}) == -1);
+    CHECK(changed_annotation(two, {third, line, box}) == -1);
+
+    // An edit of the pixels is what modifies the image, wherever among the others it sits: undone, the image
+    // is as its file has it again, annotated or not.
+    img->history.add(std::make_unique<LambdaUndo>(
+        "Pixels", [](Image &) {}, [](Image &) {}));
+    CHECK(img->history.is_modified());
+    img->annotations.clear();
+    REQUIRE(record_annotation_edit(*img));
+    CHECK(img->history.is_modified());
+    REQUIRE(img->history.undo(*img));
+    CHECK(img->history.is_modified());
+    REQUIRE(img->history.undo(*img));
+    CHECK_FALSE(img->history.is_modified());
+    CHECK(img->history.redo_changes_pixels());
+    CHECK_FALSE(img->history.undo_changes_pixels());
+}

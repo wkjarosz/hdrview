@@ -548,15 +548,22 @@ bool HDRViewApp::step_selected_histories(bool forward)
     // one image's own history, stepped one entry; false when it had nothing to step
     auto step = [this, forward](const ImagePtr &img)
     {
-        if (!can_edit(img) || (forward ? !img->history.has_redo() : !img->history.has_undo()))
+        if (forward ? !img->history.has_redo() : !img->history.has_undo())
             return false;
 
-        img->cancel_stats();
+        // an entry of the annotations alone leaves the pixels and what is computed from them as they are, and
+        // is stepped over on an image that takes no other edit
+        const bool pixels = forward ? img->history.redo_changes_pixels() : img->history.undo_changes_pixels();
+        if (pixels && !can_edit(img))
+            return false;
+        if (pixels)
+            img->cancel_stats();
 
         if (!(forward ? img->history.redo(*img) : img->history.undo(*img)))
             return false;
 
-        after_modify(img);
+        if (pixels)
+            after_modify(img);
         return true;
     };
 
@@ -572,16 +579,48 @@ bool HDRViewApp::step_selected_histories(bool forward)
     return stepped;
 }
 
+void HDRViewApp::settle_annotations_for_history()
+{
+    // what a drag had under way is put back, and what is already done is recorded, before the history moves
+    cancel_annotation_drag();
+    m_annotation_renaming = -1;
+    if (auto img = current_image())
+        record_annotation_edit(*img);
+}
+
+void HDRViewApp::after_history_step(const std::vector<Annotation> &before)
+{
+    // The annotation the step brought back or put back as it was is the selected one afterwards, so that an
+    // annotation rasterized or deleted is selected again once that is undone.
+    if (auto img = current_image())
+        if (const int changed = changed_annotation(before, img->annotations); changed >= 0)
+            set_active_annotation(changed);
+
+    // A path still being drawn goes on being drawn, an anchor shorter or longer; anything else lets go of the
+    // anchor the pen had, which may no longer be there.
+    const int  active = active_annotation();
+    const bool path   = active >= 0 && current_image()->annotations[size_t(active)].shape == Annotation::Shape::Path;
+    m_annotation_path = {path && m_annotation_path.drawing};
+}
+
 bool HDRViewApp::undo()
 {
     m_toolbox.finish();
-    return step_selected_histories(false);
+    settle_annotations_for_history();
+    const auto before  = current_image() ? current_image()->annotations : std::vector<Annotation>{};
+    const bool stepped = step_selected_histories(false);
+    after_history_step(before);
+    return stepped;
 }
 
 bool HDRViewApp::redo()
 {
     m_toolbox.finish();
-    return step_selected_histories(true);
+    settle_annotations_for_history();
+    const auto before  = current_image() ? current_image()->annotations : std::vector<Annotation>{};
+    const bool stepped = step_selected_histories(true);
+    after_history_step(before);
+    return stepped;
 }
 
 void HDRViewApp::close_image(int index)

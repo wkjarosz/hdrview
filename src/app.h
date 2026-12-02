@@ -362,6 +362,8 @@ public:
     float2 app_pos_at_pixel(float2 pixel) const { return app_pos_at_vp_pos(vp_pos_at_pixel(pixel)); }
     /// Calculates the image pixel coordinates at the given app position.
     float2 pixel_at_app_pos(float2 app_pos) const { return pixel_at_vp_pos(vp_pos_at_app_pos(app_pos)); }
+    /// The pixel an app position falls in: floored, so a pixel left of or above the origin is its own, not pixel 0.
+    int2 pixel_index_at_app_pos(float2 app_pos) const { return int2{la::floor(pixel_at_app_pos(app_pos))}; }
     /// Convert from vp_pos to app_pos (just a translation); inverse of vp_pos_at_app_pos()
     float2 app_pos_at_vp_pos(float2 vp_pos) const { return vp_pos + m_viewport_min; }
     /// Convert from vp_pos to app_pos (just a translation); inverse of app_pos_at_vp_pos()
@@ -411,7 +413,7 @@ public:
     optional<int2> last_hovered_pixel()
     {
         if (mouse_over_viewport())
-            m_last_hovered_pixel = int2{pixel_at_app_pos(ImGui::GetIO().MousePos)};
+            m_last_hovered_pixel = pixel_index_at_app_pos(ImGui::GetIO().MousePos);
         // a tool's preview has no command behind it, and comes and goes too often to take the readout with it
         const EditPreview *preview = edit_preview();
         return preview && preview->command ? std::nullopt : m_last_hovered_pixel;
@@ -489,7 +491,7 @@ public:
 
     ImGui::Action &action(const string &name) { return m_actions[name]; }
 
-    /// The tools, the one in hand, and the paint colors and measurements they share.
+    /// The tools, the selected one, and the paint colors and measurements they share.
     Toolbox &toolbox() { return m_toolbox; }
     /// The tool the mouse is currently in.
     MouseMode mouse_mode() const { return m_toolbox.mode; }
@@ -1002,6 +1004,16 @@ private:
     void set_active_annotation(int index);
     /// Everything a drag was doing is undone, and the annotation put back as it was.
     void cancel_annotation_drag();
+    /// Lay the annotations \p which into the current image's pixels, and remove them; see edit/rasterize.h.
+    void rasterize_annotations(const std::vector<int> &which);
+    /// What the annotate tool does with the mouse over the selected path; whether it took this frame's input.
+    bool handle_path_editing();
+    /// End whatever the annotate tool had under way and record the annotations, before an undo or a redo.
+    void settle_annotations_for_history();
+    /// Select the annotation an undo or a redo changed from \p before, and bring the pen in line with it.
+    void after_history_step(const std::vector<Annotation> &before);
+    /// The context menu of the selected annotation, which a right click on it or on its row opens.
+    void draw_annotation_menu();
     /// Create, move and resize annotations; what the annotate tool does with the mouse.
     void handle_annotate_tool();
     /// Where the image is on screen and how big, as both the overlay and hit testing need it.
@@ -1013,7 +1025,7 @@ private:
     void create_tools();
     /// Have the viewport show \p preview this frame and the next, building the shader that draws it if need be.
     void post_edit_preview(const EditPreview &preview);
-    /// What the tool in hand sees of the application this frame.
+    /// What the selected tool sees of the application this frame.
     ToolContext tool_context();
 
     /// Choose the shape the annotate tool draws; the tool's own icon follows it.
@@ -1038,8 +1050,25 @@ private:
         None,
         Creating,
         Moving,
-        Resizing
+        Resizing,
+        PathPoint ///< An anchor or a handle of a path; see m_annotation_path
     };
+    /// The pen's hold on the selected path.
+    struct PathEdit
+    {
+        bool drawing = false; ///< Whether a click adds an anchor to it, as it does until the path is ended
+        int  anchor  = -1;    ///< The anchor selected, whose handles show and which Delete removes, or -1
+        int  point   = -1;    ///< The point a drag has hold of
+        bool pulling = false; ///< Whether that drag pulls both of an anchor's handles out of it
+    } m_annotation_path;
+    /// What a right click asked the annotation's context menu for.
+    struct AnnotationMenu
+    {
+        bool  open  = false; ///< Whether to open it this frame
+        int   point = -1;    ///< The anchor of a path the click was on, as an index into its points, or -1
+        int   span  = -1;    ///< The span of a path the click was on, or -1
+        float t     = 0.f;   ///< And how far along it
+    } m_annotation_menu;
     /// Set when the viewport asks for a text annotation to be typed into, with the caret at the end of it.
     bool m_annotation_edit_text = false;
 

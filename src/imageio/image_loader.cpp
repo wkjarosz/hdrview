@@ -524,7 +524,7 @@ void BackgroundImageLoader::background_load(const string filename, std::optional
     std::error_code path_ec;
     if (buffer)
     {
-        // a buffer was supplied, so the bytes are in hand and `filename` is only a name
+        // a buffer was supplied, so the bytes are there and `filename` is only a name
         spdlog::info("Loading image '{}' from {:.0h} buffer.", filename, human_readible{buffer->size()});
 
         if (to_lower(get_extension(filename)) == ".zip")

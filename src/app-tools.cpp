@@ -84,8 +84,8 @@ void HDRViewApp::create_tools()
             else if (ImGui::IsMouseDragging(ImGuiMouseButton_Left))
             {
                 m_roi_live.make_empty();
-                m_roi_live.enclose(int2{pixel_at_app_pos(io.MouseClickedPos[0])});
-                m_roi_live.enclose(int2{pixel_at_app_pos(io.MousePos)});
+                m_roi_live.enclose(pixel_index_at_app_pos(io.MouseClickedPos[0]));
+                m_roi_live.enclose(pixel_index_at_app_pos(io.MousePos));
             }
             else if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
                 m_roi = m_roi_live;
@@ -104,7 +104,7 @@ void HDRViewApp::create_tools()
             auto &io = ImGui::GetIO();
             if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
                 // add watched pixel
-                m_watched_pixels.emplace_back(WatchedPixel{int2{pixel_at_app_pos(io.MousePos)}});
+                m_watched_pixels.emplace_back(WatchedPixel{pixel_index_at_app_pos(io.MousePos)});
             if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
             {
                 grabbed = m_watched_pixels.size() - 1;
@@ -113,7 +113,7 @@ void HDRViewApp::create_tools()
                         grabbed = i;
             }
             else if (ImGui::IsMouseDragging(ImGuiMouseButton_Left) && grabbed < m_watched_pixels.size())
-                m_watched_pixels[grabbed].pixel = int2{pixel_at_app_pos(io.MousePos)};
+                m_watched_pixels[grabbed].pixel = pixel_index_at_app_pos(io.MousePos);
         },
         [this](const ToolContext &)
         {
@@ -144,14 +144,25 @@ void HDRViewApp::create_tools()
         Tool::Info{"Annotate", ICON_MY_ANNOTATE, ImGuiKey_A, "Draw shapes and text over the image."}, false,
         [this](ToolContext &ctx)
         {
+            // Delete, or Backspace, which is what a laptop's keyboard has without Fn, removes the selected anchor
+            // while the path can spare one, and otherwise the selected annotation. Both keys are asked for every
+            // frame, which is what keeps them routed here.
+            const bool del = tool_shortcut(ImGuiKey_Delete), backspace = tool_shortcut(ImGuiKey_Backspace);
+            if (del || backspace)
+                for (const char *name : {"Delete anchor", "Delete annotation"})
+                    if (auto &del = action(name); del.enabled())
+                    {
+                        del.callback();
+                        break;
+                    }
             if (ctx.hovered)
                 handle_annotate_tool();
         },
         indicator(ICON_MY_ANNOTATE),
-        // The tool's own key cycles what it draws once it is the tool in hand.
+        // The tool's own key cycles what it draws once it is the selected tool.
         [this]
         { set_annotation_shape(Annotation::Shape((int(m_annotation_shape) + 1) % int(Annotation::Shape::COUNT))); },
-        // the Annotations panel's own row of controls, for the annotation in hand or the next one drawn
+        // the Annotations panel's own row of controls, for the selected annotation or the next one drawn
         [this](ToolContext &ctx)
         {
             ctx.icon(ICON_MY_ANNOTATE);

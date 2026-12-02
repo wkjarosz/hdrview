@@ -44,6 +44,13 @@ Annotation sample(Annotation::Shape shape)
     if (shape == Annotation::Shape::Freehand)
         a.points = {float2{10.f, 20.f}, float2{35.f, 70.f},  float2{60.f, 20.f},
                     float2{85.f, 70.f}, float2{110.f, 20.f}, float2{110.f, 70.f}};
+
+    // A path across the same extent: three anchors, the middle one smooth, each between its two handles. The
+    // outer handles of the two ends are off the curve, as a drag leaves them, and mean nothing while it is open.
+    if (shape == Annotation::Shape::Path)
+        a.points = {float2{-50.f, 0.f}, float2{10.f, 20.f},  float2{10.f, 60.f},
+                    float2{35.f, 70.f}, float2{60.f, 70.f},  float2{85.f, 70.f},
+                    float2{110.f, 60.f}, float2{110.f, 20.f}, float2{300.f, 300.f}};
     return a;
 }
 
@@ -288,6 +295,8 @@ float2 point_on_outline(const Annotation &a)
     case Annotation::Shape::Ellipse: return h[4];
     case Annotation::Shape::Line:
     case Annotation::Shape::Arrow: return (h[0] + h[1]) * 0.5f;
+    // a path's first anchor, which the curve leaves downward
+    case Annotation::Shape::Path: return a.points[1];
     // A scribble's first point, at the top of its box, and the anchor at the top of a string's.
     default: return a.p0();
     }
@@ -390,8 +399,10 @@ TEST_CASE("Every handle can be grabbed anywhere it is drawn, at any zoom")
 
             float2    h[Annotation::MaxHandles];
             const int count = annotation_handles(a, h, &x);
+            // a path has none of these: its anchors and handles are taken hold of through path_point_at()
             CHECK(count == (shape == Annotation::Shape::Text                                        ? 4
                             : shape == Annotation::Shape::Line || shape == Annotation::Shape::Arrow ? 2
+                            : shape == Annotation::Shape::Path                                      ? 0
                                                                                                     : 8));
 
             for (int i = 0; i < count; ++i)
@@ -431,6 +442,10 @@ TEST_CASE("A dragged handle follows the cursor, and the side it pivots about sta
     for (auto shape : all_shapes())
     {
         CAPTURE(annotation_shape_name(shape));
+
+        // a path's points move by rules of their own, which the path test holds them to
+        if (shape == Annotation::Shape::Path)
+            continue;
 
         const Annotation before = sample(shape);
         float2           h[Annotation::MaxHandles];
@@ -543,7 +558,7 @@ bool same(const Annotation &a, const Annotation &b)
     return a.shape == b.shape && a.points == b.points && a.stroke_color == b.stroke_color &&
            a.fill_color == b.fill_color && a.stroke_width == b.stroke_width && a.font_size == b.font_size &&
            a.font_face == b.font_face && a.text_align == b.text_align && a.text == b.text && a.label == b.label &&
-           a.smooth == b.smooth && a.visible == b.visible && a.locked == b.locked &&
+           a.smooth == b.smooth && a.closed == b.closed && a.visible == b.visible && a.locked == b.locked &&
            a.stroke_width_relative == b.stroke_width_relative && a.font_size_relative == b.font_size_relative;
 }
 
@@ -567,11 +582,41 @@ TEST_CASE("Every shape survives a trip through a session file")
         a.font_size             = 31.f;
         a.font_face             = "mono-bold";
         a.smooth                = true;
+        a.closed                = true;
         a.stroke_width_relative = true;
         a.font_size_relative    = false;
 
         const Annotation b = json(a).get<Annotation>();
         CHECK(same(a, b));
+    }
+}
+
+TEST_CASE("Two annotations are equal only when every field a session keeps of them is")
+{
+    // With every field away from its default, an annotation read back without any one of them differs from it:
+    // the serializer's keys, which the round trip above holds to the fields, are what equality has to tell apart.
+    Annotation a            = sample(Annotation::Shape::Path);
+    a.fill_color            = float4{0.25f, 0.5f, 0.75f, 0.5f};
+    a.text_align            = VgCommand::TextAlign_Right | VgCommand::TextAlign_Bottom;
+    a.label                 = "a label of its own";
+    a.visible               = false;
+    a.locked                = true;
+    a.stroke_width          = 7.5f;
+    a.font_size             = 31.f;
+    a.font_face             = "mono-bold";
+    a.smooth                = true;
+    a.closed                = true;
+    a.stroke_width_relative = true;
+    a.font_size_relative    = false;
+
+    const json whole = a;
+    CHECK(whole.get<Annotation>() == a);
+    for (const auto &field : whole.items())
+    {
+        CAPTURE(field.key());
+        json without = whole;
+        without.erase(field.key());
+        CHECK(without.get<Annotation>() != a);
     }
 }
 
@@ -920,4 +965,180 @@ TEST_CASE("Text is baked at a handful of sizes, and at the same one however far 
     // A handful, not one per size: powers of two from 1 to the cap.
     CHECK(baked_sizes.size() <= 8);
     CHECK(baked_sizes.size() > 1);
+}
+
+namespace
+{
+
+/// How far \p p is from the polyline \p line.
+float distance_to(const std::vector<float2> &line, float2 p)
+{
+    float least = 1e30f;
+    for (size_t i = 1; i < line.size(); ++i)
+    {
+        const float2 along = line[i] - line[i - 1];
+        const float  len2  = dot(along, along);
+        const float  t     = len2 > 0.f ? std::clamp(dot(p - line[i - 1], along) / len2, 0.f, 1.f) : 0.f;
+        least              = std::min(least, length(p - (line[i - 1] + along * t)));
+    }
+    return least;
+}
+
+/// How far apart two curves run: the most any point of either strays from the other.
+float apart(const std::vector<float2> &one, const std::vector<float2> &other)
+{
+    float most = 0.f;
+    for (const auto &p : one) most = std::max(most, distance_to(other, p));
+    for (const auto &p : other) most = std::max(most, distance_to(one, p));
+    return most;
+}
+
+} // namespace
+
+TEST_CASE("A path's anchors and handles are moved, added and removed without disturbing the rest of its curve")
+{
+    const Annotation path = sample(Annotation::Shape::Path);
+    const auto       x    = scaled_transform(2.f);
+    REQUIRE(path_anchor_count(path) == 3);
+    CHECK(path_span_count(path) == 2);
+
+    // open, it runs from its first anchor to its last; closed, one more span brings it back to the first
+    const auto drawn = annotation_path(path);
+    CHECK(drawn.front() == float2{10.f, 20.f});
+    CHECK(drawn.back() == float2{110.f, 20.f});
+    Annotation closed = path;
+    closed.closed     = true;
+    CHECK(path_span_count(closed) == 3);
+    CHECK(annotation_path(closed).back() == float2{10.f, 20.f});
+    CHECK(annotation_path(closed).size() > drawn.size());
+
+    // an anchor put on any span, anywhere along it, leaves the curve where it was and lies on it
+    for (int span : {0, 1, 2})
+        for (float t : {0.1f, 0.5f, 0.8f})
+        {
+            CAPTURE(span);
+            CAPTURE(t);
+            Annotation split = closed;
+            const int  added = insert_path_anchor(split, span, t);
+            CHECK(added == span + 1);
+            REQUIRE(path_anchor_count(split) == 4);
+            CHECK(apart(annotation_path(split), annotation_path(closed)) < 0.1f);
+            CHECK(distance_to(annotation_path(closed), split.points[size_t(added) * 3 + 1]) < 0.1f);
+            // and taking it away again leaves the anchors there were, though not the handles beside it
+            REQUIRE(remove_path_anchor(split, added));
+            for (int k = 0; k < 3; ++k) CHECK(split.points[size_t(k) * 3 + 1] == closed.points[size_t(k) * 3 + 1]);
+        }
+    // Simplifying to a number of spans takes away the anchors the curve misses least: one just put on a span is
+    // the first to go, and leaves the curve as it was.
+    for (int span : {0, 1, 2})
+    {
+        CAPTURE(span);
+        Annotation split = closed;
+        insert_path_anchor(split, span, 0.35f);
+        CHECK(simplify_path(split, 3) == 1);
+        CHECK(path_anchor_count(split) == 3);
+        CHECK(apart(annotation_path(split), annotation_path(closed)) < 0.1f);
+        for (int k = 0; k < 3; ++k) CHECK(split.points[size_t(k) * 3 + 1] == closed.points[size_t(k) * 3 + 1]);
+    }
+    // asked for the spans it has it loses none, and for one it keeps its two ends
+    Annotation simplified = path;
+    CHECK(simplify_path(simplified, 2) == 0);
+    CHECK(simplify_path(simplified, 1) == 1);
+    CHECK(path_anchor_count(simplified) == 2);
+    CHECK(simplified.points[1] == path.points[1]);
+    CHECK(simplified.points[4] == path.points[7]);
+
+    // a corner is never taken away, whatever is asked for: a rectangle keeps its four
+    Annotation corners = to_path(sample(Annotation::Shape::Rect));
+    CHECK(simplify_path(corners, 1) == 0);
+    CHECK(path_anchor_count(corners) == 4);
+
+    // A smooth scribble's sixty spans come down to the number asked for, between the same two ends. The fewer
+    // are left the further the curve has had to move, but a twelfth of them still draw it within half a pixel,
+    // which a single span cannot.
+    Annotation wave;
+    wave.shape  = Annotation::Shape::Freehand;
+    wave.smooth = true;
+    wave.points.clear();
+    for (int i = 0; i <= 60; ++i) wave.points.push_back(float2{10.f + 5.f * i, 100.f + 40.f * std::sin(0.105f * i)});
+    const Annotation dense    = to_path(wave);
+    const auto       as_drawn = annotation_path(dense);
+    float            before   = 0.f;
+    for (int spans : {45, 20, 5, 1})
+    {
+        CAPTURE(spans);
+        Annotation few = dense;
+        CHECK(simplify_path(few, spans) == 60 - spans);
+        CHECK(path_span_count(few) == spans);
+        CHECK(few.points[1] == wave.points.front());
+        CHECK(few.points[few.points.size() - 2] == wave.points.back());
+        const float strayed = apart(annotation_path(few), as_drawn);
+        CHECK(strayed >= before);
+        CHECK((spans == 1 ? strayed > 0.5f : strayed < 0.5f));
+        before = strayed;
+    }
+
+    // a path keeps two anchors at least
+    Annotation shrunk = path;
+    CHECK(remove_path_anchor(shrunk, 0));
+    CHECK_FALSE(remove_path_anchor(shrunk, 0));
+    CHECK(path_anchor_count(shrunk) == 2);
+
+    // an anchor takes its handles along
+    Annotation moved = path;
+    move_path_point(moved, 4, float2{40.f, 90.f});
+    for (int i : {3, 4, 5}) CHECK(moved.points[size_t(i)] - path.points[size_t(i)] == float2{-20.f, 20.f});
+    for (int i : {0, 1, 2, 6, 7, 8}) CHECK(moved.points[size_t(i)] == path.points[size_t(i)]);
+
+    // A handle turns the one across to stay in line with it through the anchor, at the length it had; without
+    // mirroring the one across stays put.
+    moved = path;
+    move_path_point(moved, 5, float2{60.f, 100.f});
+    CHECK(moved.points[5] == float2{60.f, 100.f});
+    CHECK(moved.points[3].x == doctest::Approx(60.f));
+    CHECK(moved.points[3].y == doctest::Approx(70.f - 25.f));
+    moved = path;
+    move_path_point(moved, 5, float2{60.f, 100.f}, false);
+    CHECK(moved.points[3] == path.points[3]);
+
+    // pulled out of an anchor, the two handles are as far from it either way
+    pull_path_handles(moved, 1, float2{70.f, 80.f});
+    CHECK(moved.points[5] == float2{70.f, 80.f});
+    CHECK(moved.points[3] == float2{50.f, 60.f});
+
+    // A press takes the anchor under it, and a handle only of the anchor selected; an open path's outer handles,
+    // which shape nothing, cannot be taken.
+    CHECK(path_point_at(path, x.to_screen(float2{60.f, 70.f}) + float2{3.f, -3.f}, x, 4.f, -1) == 4);
+    CHECK(path_point_at(path, x.to_screen(float2{60.f, 70.f}) + float2{6.f, 0.f}, x, 4.f, -1) == -1);
+    CHECK(path_point_at(path, x.to_screen(float2{85.f, 70.f}), x, 4.f, -1) == -1);
+    CHECK(path_point_at(path, x.to_screen(float2{85.f, 70.f}), x, 4.f, 1) == 5);
+    CHECK(path_point_at(path, x.to_screen(float2{85.f, 70.f}), x, 4.f, 0) == -1);
+    CHECK(path_point_at(path, x.to_screen(float2{-50.f, 0.f}), x, 4.f, 0) == -1);
+    CHECK(path_point_at(closed, x.to_screen(float2{-50.f, 0.f}), x, 4.f, 0) == 0);
+
+    // the span under a position is the one it lies on, at the parameter that splits the span there
+    int   span = -1;
+    float t    = -1.f;
+    Annotation split = path;
+    insert_path_anchor(split, 1, 0.3f);
+    REQUIRE(path_span_at(path, x.to_screen(split.points[7]) + float2{1.f, 1.f}, x, 4.f, span, t));
+    CHECK(span == 1);
+    CHECK(t == doctest::Approx(0.3f).epsilon(0.05));
+    CHECK_FALSE(path_span_at(path, x.to_screen(float2{60.f, 20.f}), x, 4.f, span, t));
+}
+
+TEST_CASE("A scribble made a path draws the same curve, smoothed or not")
+{
+    for (bool smooth : {false, true})
+    {
+        CAPTURE(smooth);
+        Annotation scribble = sample(Annotation::Shape::Freehand);
+        scribble.smooth     = smooth;
+        const Annotation path = to_path(scribble);
+        CHECK(path.shape == Annotation::Shape::Path);
+        CHECK(path_anchor_count(path) == int(scribble.points.size()));
+        // the scribble's own curve is sampled coarsely, eight chords to a span
+        CHECK(apart(annotation_path(path), annotation_path(scribble)) < (smooth ? 0.5f : 1e-4f));
+        CHECK(path.stroke_color == scribble.stroke_color);
+    }
 }

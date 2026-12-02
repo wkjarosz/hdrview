@@ -9,14 +9,32 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <optional>
+#include <queue>
 #include <utility>
+
+void catmull_rom_bezier(float2 p0, float2 p1, float2 p2, float2 p3, float2 b[4])
+{
+    // The knots a square root of the distance apart. With the points evenly spaced this is the uniform spline,
+    // whose handles are a sixth of the vector between a point's neighbors.
+    const float d1 = std::sqrt(length(p1 - p0)), d2 = std::sqrt(length(p2 - p1)), d3 = std::sqrt(length(p3 - p2));
+    b[0] = b[1] = p1;
+    b[2] = b[3] = p2;
+    if (d2 <= 0.f)
+        return;
+    if (d1 > 0.f)
+        b[1] = (d1 * d1 * p2 - d2 * d2 * p0 + (2.f * d1 * d1 + 3.f * d1 * d2 + d2 * d2) * p1) / (3.f * d1 * (d1 + d2));
+    if (d3 > 0.f)
+        b[2] = (d3 * d3 * p1 - d2 * d2 * p3 + (2.f * d3 * d3 + 3.f * d3 * d2 + d2 * d2) * p2) / (3.f * d3 * (d3 + d2));
+}
 
 namespace
 {
 
 // Stable identifiers for Shape as stored in .hsess session files. Independent of the display names
 // annotation_shape_name() returns, so relabeling one in the GUI cannot change what an old session means.
-const char *const g_shape_ids[int(Annotation::Shape::COUNT)] = {"rect", "ellipse", "line", "arrow", "text", "freehand"};
+const char *const g_shape_ids[int(Annotation::Shape::COUNT)] = {"rect",     "ellipse", "line", "arrow",
+                                                                 "text",     "freehand", "path"};
 
 /// An arrowhead's length and half-width, in multiples of the stroke width.
 constexpr float k_head_length = 4.f, k_head_half_width = 2.f;
@@ -42,20 +60,12 @@ constexpr int k_curve_samples = 8;
 
 /// The cubic Bezier for the span from \p pts[i] to \p pts[i + 1], as its four control points.
 /**
-    Uniform Catmull-Rom: the curve passes through every point, and each tangent is a sixth of the vector
-    between that point's neighbors. An end repeats its own point for the neighbor it lacks, so the curve
-    starts and finishes along the path.
+    An end repeats its own point for the neighbor it lacks, so the curve starts and finishes along the path.
 */
 void catmull_rom_span(const std::vector<float2> &pts, size_t i, float2 b[4])
 {
-    const float2 &p1 = pts[i], &p2 = pts[i + 1];
-    const float2 &p0 = i > 0 ? pts[i - 1] : p1;
-    const float2 &p3 = i + 2 < pts.size() ? pts[i + 2] : p2;
-
-    b[0] = p1;
-    b[1] = p1 + (p2 - p0) / 6.f;
-    b[2] = p2 - (p3 - p1) / 6.f;
-    b[3] = p2;
+    catmull_rom_bezier(i > 0 ? pts[i - 1] : pts[i], pts[i], pts[i + 1], i + 2 < pts.size() ? pts[i + 2] : pts[i + 1],
+                       b);
 }
 
 /// Emit the shaft and head of an arrow from \p a's p0 to its p1.
@@ -105,6 +115,15 @@ void append_arrow(std::vector<VgCommand> &out, const Annotation &a, float scale)
 
 } // namespace
 
+bool operator==(const Annotation &a, const Annotation &b)
+{
+    return a.shape == b.shape && a.points == b.points && a.stroke_color == b.stroke_color &&
+           a.fill_color == b.fill_color && a.stroke_width == b.stroke_width && a.font_size == b.font_size &&
+           a.stroke_width_relative == b.stroke_width_relative && a.font_size_relative == b.font_size_relative &&
+           a.font_face == b.font_face && a.text_align == b.text_align && a.text == b.text && a.label == b.label &&
+           a.smooth == b.smooth && a.closed == b.closed && a.visible == b.visible && a.locked == b.locked;
+}
+
 void to_json(json &j, const Annotation &a)
 {
     j                   = json::object();
@@ -119,6 +138,7 @@ void to_json(json &j, const Annotation &a)
     j["size_relative"]  = a.font_size_relative;
     j["align"]          = a.text_align;
     j["smooth"]         = a.smooth;
+    j["closed"]         = a.closed;
     j["visible"]        = a.visible;
     j["locked"]         = a.locked;
 
@@ -156,6 +176,7 @@ void from_json(const json &j, Annotation &a)
     a.font_size_relative    = j.value("size_relative", a.font_size_relative);
     a.text_align            = j.value("align", a.text_align);
     a.smooth                = j.value("smooth", a.smooth);
+    a.closed                = j.value("closed", a.closed);
     a.visible               = j.value("visible", a.visible);
     a.locked                = j.value("locked", a.locked);
     a.text                  = j.value<std::string>("text", a.text);
@@ -179,6 +200,7 @@ const char *annotation_shape_name(Annotation::Shape shape)
     case Annotation::Shape::Arrow: return "Arrow";
     case Annotation::Shape::Text: return "Text";
     case Annotation::Shape::Freehand: return "Scribble";
+    case Annotation::Shape::Path: return "Path";
     default: return "Annotation";
     }
 }
@@ -186,6 +208,20 @@ const char *annotation_shape_name(Annotation::Shape shape)
 Box2f Annotation::bounds() const
 {
     Box2f box;
+    // A path's curves lie within their control points, the two unused handles of an open one aside.
+    if (shape == Shape::Path)
+    {
+        for (int s = 0; s < path_span_count(*this); ++s)
+        {
+            float2 b[4];
+            path_span(*this, s, b);
+            for (const auto &p : b) box.enclose(p);
+        }
+        if (box.is_empty())
+            box.enclose(points[points.size() > 1 ? 1 : 0]);
+        return box;
+    }
+
     box.enclose(p0());
     // Text has no second point, and its extent depends on a font this cannot reach, so report the anchor.
     if (shape != Shape::Text)
@@ -273,6 +309,21 @@ void append_vg_commands(std::vector<VgCommand> &out, const Annotation &a, float 
             for (size_t i = 1; i < a.points.size(); ++i)
                 out.push_back(cmd(VgCommand::Type::LineTo, {a.points[i].x, a.points[i].y}));
         if (filled)
+            out.push_back(cmd(VgCommand::Type::ClosePath));
+        break;
+
+    case Annotation::Shape::Path:
+        // One curve per span, and the closing one too when it is closed; a fill closes it with a straight edge
+        // otherwise, as it does a scribble.
+        if (path_anchor_count(a) > 0)
+            out.push_back(cmd(VgCommand::Type::MoveTo, {a.points[1].x, a.points[1].y}));
+        for (int s = 0; s < path_span_count(a); ++s)
+        {
+            float2 b[4];
+            path_span(a, s, b);
+            out.push_back(cmd(VgCommand::Type::BezierTo, {b[1].x, b[1].y, b[2].x, b[2].y, b[3].x, b[3].y}));
+        }
+        if (a.closed || filled)
             out.push_back(cmd(VgCommand::Type::ClosePath));
         break;
 
@@ -522,6 +573,7 @@ int annotation_at(const std::vector<Annotation> &annotations, float2 screen_pos,
             break;
 
         case Annotation::Shape::Freehand:
+        case Annotation::Shape::Path:
         {
             const auto path = annotation_path(a);
 
@@ -561,8 +613,455 @@ int annotation_at(const std::vector<Annotation> &annotations, float2 screen_pos,
     return -1;
 }
 
+void flatten_cubic(std::vector<float2> &out, float2 b0, float2 b1, float2 b2, float2 b3, float tolerance)
+{
+    // Evenly in the parameter, as many spans as keep the chords within the tolerance: a cubic strays from its
+    // chord by at most 3/4 of its largest second difference over the square of the span count.
+    const float bend = std::max(length(b0 - 2.f * b1 + b2), length(b1 - 2.f * b2 + b3));
+    const int   n    = std::clamp(int(std::ceil(std::sqrt(0.75f * bend / tolerance))), 1, 512);
+    for (int k = 1; k <= n; ++k)
+    {
+        const float t = float(k) / float(n), u = 1.f - t;
+        out.push_back(u * u * u * b0 + 3.f * u * u * t * b1 + 3.f * u * t * t * b2 + t * t * t * b3);
+    }
+}
+
+int path_anchor_count(const Annotation &a) { return a.shape == Annotation::Shape::Path ? int(a.points.size()) / 3 : 0; }
+
+int path_span_count(const Annotation &a)
+{
+    const int n = path_anchor_count(a);
+    return n < 2 ? 0 : a.closed ? n : n - 1;
+}
+
+void path_span(const Annotation &a, int span, float2 b[4])
+{
+    const size_t from = size_t(span) * 3, to = size_t((span + 1) % path_anchor_count(a)) * 3;
+    b[0] = a.points[from + 1];
+    b[1] = a.points[from + 2];
+    b[2] = a.points[to];
+    b[3] = a.points[to + 1];
+}
+
+void append_path_anchor(Annotation &a, float2 at) { a.points.insert(a.points.end(), 3, at); }
+
+void move_path_point(Annotation &a, int index, float2 to, bool mirror)
+{
+    if (index < 0 || index >= path_anchor_count(a) * 3)
+        return;
+    const size_t anchor = size_t(index / 3) * 3 + 1;
+    if (size_t(index) == anchor)
+    {
+        const float2 delta = to - a.points[anchor];
+        for (size_t i = anchor - 1; i <= anchor + 1; ++i) a.points[i] += delta;
+        return;
+    }
+
+    a.points[size_t(index)] = to;
+    float2      &across     = a.points[size_t(index) < anchor ? anchor + 1 : anchor - 1];
+    const float  reach = length(across - a.points[anchor]), pulled = length(to - a.points[anchor]);
+    if (mirror && reach > 0.f && pulled > 0.f)
+        across = a.points[anchor] - (to - a.points[anchor]) * (reach / pulled);
+}
+
+void pull_path_handles(Annotation &a, int anchor, float2 to)
+{
+    if (anchor < 0 || anchor >= path_anchor_count(a))
+        return;
+    const size_t at  = size_t(anchor) * 3 + 1;
+    a.points[at + 1] = to;
+    a.points[at - 1] = 2.f * a.points[at] - to;
+}
+
+int insert_path_anchor(Annotation &a, int span, float t)
+{
+    if (span < 0 || span >= path_span_count(a))
+        return -1;
+    float2 b[4];
+    path_span(a, span, b);
+
+    // de Casteljau: the two halves' control points are the curve's own, taken a fraction t of the way along
+    const float2 l1 = lerp(b[0], b[1], t), mid = lerp(b[1], b[2], t), r2 = lerp(b[2], b[3], t);
+    const float2 l2 = lerp(l1, mid, t), r1 = lerp(mid, r2, t), at = lerp(l2, r1, t);
+
+    const size_t from = size_t(span) * 3, to = size_t((span + 1) % path_anchor_count(a)) * 3;
+    a.points[from + 2] = l1;
+    a.points[to]       = r2;
+    const float2 anchor[3] = {l2, at, r1};
+    a.points.insert(a.points.begin() + (from + 3), anchor, anchor + 3);
+    return span + 1;
+}
+
+bool remove_path_anchor(Annotation &a, int anchor)
+{
+    if (anchor < 0 || anchor >= path_anchor_count(a) || path_anchor_count(a) <= 2)
+        return false;
+    a.points.erase(a.points.begin() + anchor * 3, a.points.begin() + anchor * 3 + 3);
+    return true;
+}
+
+namespace
+{
+
+using double2 = la::vec<double, 2>;
+
+/// How far \p p is from the polyline \p line.
+float distance_to_polyline(const std::vector<float2> &line, float2 p)
+{
+    float least = FLT_MAX;
+    for (size_t i = 1; i < line.size(); ++i) least = std::min(least, distance_to_segment(p, line[i - 1], line[i]));
+    return least;
+}
+
+double2 cubic_at(const double2 b[4], double t)
+{
+    const double u = 1. - t;
+    return u * u * u * b[0] + 3. * u * u * t * b[1] + 3. * u * t * t * b[2] + t * t * t * b[3];
+}
+
+/// The first of \p candidates that is not zero, as the direction a cubic sets out in when its handle is on its end.
+double2 first_nonzero(std::initializer_list<double2> candidates)
+{
+    for (const auto &c : candidates)
+        if (length2(c) > 0.)
+            return c;
+    return double2{0.};
+}
+
+/// The one cubic \p q that best stands in for the two, \p c and then \p d, that meet where \p c ends.
+/**
+    The two-to-one removal of Wang et al., "Bezier Spline Simplification Using Locally Integrated Error Metrics"
+    (SIGGRAPH Asia 2023). The cubic keeps the two outer ends and the directions the curve leaves and reaches them
+    in, so what it joins stays as smooth as it was, and is free in the lengths of its two handles and in where
+    along it, at parameter s, the two curves met. Its error is the squared distance to the two integrated along
+    it, each run over its share of the parameter and weighted as the paper weights them; for a given s the best
+    lengths solve a two by two system, and s is then searched for. Two curves that were one, split, come back as
+    that one exactly: s is then what their third derivatives' ratio gives.
+*/
+void merge_cubics(const double2 c[4], const double2 d[4], double2 q[4])
+{
+    const double2 u = first_nonzero({c[1] - c[0], c[2] - c[0], c[3] - c[0]});
+    const double2 v = first_nonzero({d[2] - d[3], d[1] - d[3], d[0] - d[3]});
+
+    // Gauss-Legendre over [0, 1] with four points, exact for the sixth-degree polynomials integrated here
+    static constexpr double k_at[4]     = {0.0694318442029737, 0.3300094782075719, 0.6699905217924281,
+                                           0.9305681557970263};
+    static constexpr double k_weight[4] = {0.1739274225687269, 0.3260725774312731, 0.3260725774312731,
+                                           0.1739274225687269};
+
+    // the error at s with the best handle lengths there, which it leaves in alpha and beta
+    double     alpha = 0., beta = 0.;
+    const auto error_at = [&](double s)
+    {
+        struct Sample
+        {
+            double  weight, b1, b2;
+            double2 rest; ///< What the lengths have to make up: the curve to match, less the part they do not move
+        };
+        Sample samples[8];
+        for (int half = 0; half < 2; ++half)
+        {
+            const double from = half ? s : 0., span = half ? 1. - s : s;
+            for (int i = 0; i < 4; ++i)
+            {
+                const double x = from + span * k_at[i], y = 1. - x;
+                const double b1 = 3. * y * y * x, b2 = 3. * y * x * x;
+                samples[half * 4 + i] = {k_weight[i] * span * (1. / span + 1.), b1, b2,
+                                         cubic_at(half ? d : c, k_at[i]) - (y * y * y + b1) * c[0] -
+                                             (b2 + x * x * x) * d[3]};
+            }
+        }
+
+        double m11 = 0., m12 = 0., m22 = 0., r1 = 0., r2 = 0.;
+        for (const Sample &k : samples)
+        {
+            m11 += k.weight * k.b1 * k.b1 * dot(u, u);
+            m12 += k.weight * k.b1 * k.b2 * dot(u, v);
+            m22 += k.weight * k.b2 * k.b2 * dot(v, v);
+            r1 += k.weight * k.b1 * dot(u, k.rest);
+            r2 += k.weight * k.b2 * dot(v, k.rest);
+        }
+        // a handle may not turn around, which would put a cusp where the curve was smooth
+        const double det = m11 * m22 - m12 * m12;
+        alpha            = det > 0. ? (r1 * m22 - r2 * m12) / det : m11 > 0. ? r1 / m11 : 0.;
+        beta             = det > 0. ? (r2 * m11 - r1 * m12) / det : m22 > 0. ? r2 / m22 : 0.;
+        if (alpha < 0.)
+            alpha = 0., beta = m22 > 0. ? r2 / m22 : 0.;
+        if (beta < 0.)
+            beta = 0., alpha = m11 > 0. ? std::max(0., r1 / m11) : 0.;
+
+        double error = 0.;
+        for (const Sample &k : samples) error += k.weight * length2(k.rest - alpha * k.b1 * u - beta * k.b2 * v);
+        return error;
+    };
+
+    // Where to begin: where the two would have been split from one curve, by the ratio of their third
+    // derivatives, and where their lengths put the join. Then a golden-section search about the better.
+    const double2 c3 = c[3] - 3. * c[2] + 3. * c[1] - c[0], d3 = d[3] - 3. * d[2] + 3. * d[1] - d[0];
+    const double  lc = length(c[1] - c[0]) + length(c[2] - c[1]) + length(c[3] - c[2]);
+    const double  ld = length(d[1] - d[0]) + length(d[2] - d[1]) + length(d[3] - d[2]);
+    double        s  = lc + ld > 0. ? std::clamp(lc / (lc + ld), 0.02, 0.98) : 0.5;
+    if (const double r = length2(c3) > 0. ? dot(d3, c3) / length2(c3) : 0.; r > 0.)
+        if (const double split = std::clamp(1. / (1. + std::cbrt(r)), 0.02, 0.98); error_at(split) < error_at(s))
+            s = split;
+
+    constexpr double k_golden = 0.6180339887498949;
+    double           lo = std::max(0.01, s - 0.2), hi = std::min(0.99, s + 0.2);
+    double           x1 = hi - k_golden * (hi - lo), x2 = lo + k_golden * (hi - lo);
+    double           e1 = error_at(x1), e2 = error_at(x2), best = error_at(s);
+    for (int i = 0; i < 24; ++i)
+    {
+        if (e1 < e2)
+            hi = x2, x2 = x1, e2 = e1, x1 = hi - k_golden * (hi - lo), e1 = error_at(x1);
+        else
+            lo = x1, x1 = x2, e1 = e2, x2 = lo + k_golden * (hi - lo), e2 = error_at(x2);
+    }
+    if (const double found = 0.5 * (lo + hi); error_at(found) < best)
+        s = found;
+
+    error_at(s);
+    q[0] = c[0];
+    q[1] = c[0] + alpha * u;
+    q[2] = d[3] + beta * v;
+    q[3] = d[3];
+}
+
+} // namespace
+
+int simplify_path(Annotation &a, int spans)
+{
+    const int n = path_anchor_count(a), to_remove = path_span_count(a) - spans;
+    if (n <= 2)
+        return 0;
+
+    // The anchors as a ring or a row, each with the stretch of the curve as it was at the start that the span
+    // leaving it now stands for, which is what a removal is held to.
+    struct Node
+    {
+        float2              in, at, out;
+        int                 before, after;
+        int                 version = 0; ///< Raised whenever a removal changes what removing this one would do
+        bool                alive = true;
+        std::vector<float2> stretch;
+    };
+    std::vector<Node> nodes(static_cast<size_t>(n));
+    for (int k = 0; k < n; ++k)
+    {
+        Node &node  = nodes[size_t(k)];
+        node.in     = a.points[size_t(k) * 3];
+        node.at     = a.points[size_t(k) * 3 + 1];
+        node.out    = a.points[size_t(k) * 3 + 2];
+        node.before = a.closed ? (k + n - 1) % n : k - 1;
+        node.after  = a.closed ? (k + 1) % n : k + 1 < n ? k + 1 : -1;
+        if (k < path_span_count(a))
+        {
+            float2 b[4];
+            path_span(a, k, b);
+            node.stretch.push_back(b[0]);
+            flatten_cubic(node.stretch, b[0], b[1], b[2], b[3]);
+        }
+    }
+
+    // What removing an anchor would do: the handles its neighbors would take, and how far from the curve as it
+    // was the one span between them would run, either way. An end of an open path has none, nor does a corner.
+    struct Removal
+    {
+        float  error;
+        int    anchor, version;
+        float2 out, in;
+        bool   operator>(const Removal &other) const { return error > other.error; }
+    };
+    constexpr float k_corner = 0.05f; // radians between the tangents either side
+    const auto      removal  = [&](int index) -> std::optional<Removal>
+    {
+        const Node &k = nodes[size_t(index)];
+        if (!k.alive || k.before < 0 || k.after < 0 || k.before == k.after)
+            return std::nullopt;
+        const Node &p = nodes[size_t(k.before)], &next = nodes[size_t(k.after)];
+
+        const double2 c[4] = {double2(p.at), double2(p.out), double2(k.in), double2(k.at)};
+        const double2 d[4] = {double2(k.at), double2(k.out), double2(next.in), double2(next.at)};
+        const double2 arrives = first_nonzero({c[3] - c[2], c[3] - c[1], c[3] - c[0]});
+        const double2 leaves  = first_nonzero({d[1] - d[0], d[2] - d[0], d[3] - d[0]});
+        if (length2(arrives) > 0. && length2(leaves) > 0. &&
+            std::acos(std::clamp(dot(normalize(arrives), normalize(leaves)), -1., 1.)) > k_corner)
+            return std::nullopt;
+
+        double2 q[4];
+        merge_cubics(c, d, q);
+
+        std::vector<float2> now{float2(q[0])};
+        flatten_cubic(now, float2(q[0]), float2(q[1]), float2(q[2]), float2(q[3]));
+        float error = 0.f;
+        for (const auto *was : {&p.stretch, &k.stretch})
+            for (const auto &point : *was) error = std::max(error, distance_to_polyline(now, point));
+        for (const auto &point : now)
+            error = std::max(error, std::min(distance_to_polyline(p.stretch, point),
+                                             distance_to_polyline(k.stretch, point)));
+        return Removal{error, index, k.version, float2(q[1]), float2(q[2])};
+    };
+
+    // the least missed anchor first, until the path is down to the spans asked for
+    std::priority_queue<Removal, std::vector<Removal>, std::greater<Removal>> queue;
+    for (int k = 0; k < n; ++k)
+        if (const auto r = removal(k))
+            queue.push(*r);
+
+    int removed = 0;
+    while (!queue.empty() && n - removed > 2 && removed < to_remove)
+    {
+        const Removal r = queue.top();
+        queue.pop();
+        Node &k = nodes[size_t(r.anchor)];
+        if (!k.alive || r.version != k.version)
+            continue;
+
+        Node &p = nodes[size_t(k.before)], &next = nodes[size_t(k.after)];
+        p.out   = r.out;
+        next.in = r.in;
+        p.stretch.insert(p.stretch.end(), k.stretch.begin(), k.stretch.end());
+        p.after     = k.after;
+        next.before = k.before;
+        k.alive     = false;
+        ++removed;
+
+        // every removal that reads one of the two changed anchors is out of date: theirs, and their far neighbors'
+        for (int changed : {k.before, k.after, p.before, next.after})
+            if (changed >= 0)
+            {
+                ++nodes[size_t(changed)].version;
+                if (const auto again = removal(changed))
+                    queue.push(*again);
+            }
+    }
+
+    a.points.clear();
+    for (const Node &node : nodes)
+        if (node.alive)
+            a.points.insert(a.points.end(), {node.in, node.at, node.out});
+    return removed;
+}
+
+bool path_span_at(const Annotation &a, float2 screen_pos, const VgTransform &xform, float tolerance, int &span,
+                  float &t)
+{
+    // each span as a run of chords, fine enough to say which stretch of it is nearest
+    constexpr int k_chords = 32;
+    float         best     = tolerance;
+    bool          found    = false;
+    for (int s = 0; s < path_span_count(a); ++s)
+    {
+        float2 b[4];
+        path_span(a, s, b);
+        float2 from = xform.to_screen(b[0]);
+        for (int k = 1; k <= k_chords; ++k)
+        {
+            const float  v = float(k) / k_chords, u = 1.f - v;
+            const float2 to = xform.to_screen(u * u * u * b[0] + 3.f * u * u * v * b[1] + 3.f * u * v * v * b[2] +
+                                              v * v * v * b[3]);
+            const float2 along = to - from;
+            const float  len2  = dot(along, along);
+            const float  w     = len2 > 0.f ? std::clamp(dot(screen_pos - from, along) / len2, 0.f, 1.f) : 0.f;
+            if (const float d = length(screen_pos - (from + along * w)); d <= best)
+            {
+                best  = d;
+                span  = s;
+                t     = (float(k - 1) + w) / k_chords;
+                found = true;
+            }
+            from = to;
+        }
+    }
+    return found;
+}
+
+int path_point_at(const Annotation &a, float2 screen_pos, const VgTransform &xform, float radius, int selected)
+{
+    const int  n   = path_anchor_count(a);
+    const auto hit = [&](int index)
+    {
+        const float2 d = abs(xform.to_screen(a.points[size_t(index)]) - screen_pos);
+        return std::max(d.x, d.y) <= radius;
+    };
+
+    if (selected >= 0 && selected < n)
+        for (int index : {selected * 3, selected * 3 + 2})
+        {
+            const bool unused = !a.closed && (index == 0 || index == n * 3 - 1);
+            if (!unused && a.points[size_t(index)] != a.points[size_t(selected) * 3 + 1] && hit(index))
+                return index;
+        }
+    for (int k = n - 1; k >= 0; --k)
+        if (hit(k * 3 + 1))
+            return k * 3 + 1;
+    return -1;
+}
+
+bool becomes_path(Annotation::Shape shape)
+{
+    return shape == Annotation::Shape::Freehand || shape == Annotation::Shape::Line ||
+           shape == Annotation::Shape::Rect || shape == Annotation::Shape::Ellipse;
+}
+
+Annotation to_path(const Annotation &a)
+{
+    if (!becomes_path(a.shape))
+        return a;
+
+    Annotation path = a;
+    path.shape      = Annotation::Shape::Path;
+    path.smooth     = false;
+    path.closed     = a.shape == Annotation::Shape::Rect || a.shape == Annotation::Shape::Ellipse;
+    path.points.clear();
+
+    const float2 lo{std::min(a.p0().x, a.p1().x), std::min(a.p0().y, a.p1().y)};
+    const float2 hi{std::max(a.p0().x, a.p1().x), std::max(a.p0().y, a.p1().y)};
+    if (a.shape == Annotation::Shape::Rect)
+        for (float2 corner : {lo, float2{hi.x, lo.y}, hi, float2{lo.x, hi.y}}) append_path_anchor(path, corner);
+    else if (a.shape == Annotation::Shape::Ellipse)
+    {
+        // An anchor at the end of each half axis, its handles this fraction of the other axis along the tangent.
+        constexpr float k_quarter = 0.5522847f;
+        const float2    center = 0.5f * (lo + hi), radii = 0.5f * (hi - lo);
+        const float2    out[4] = {{1.f, 0.f}, {0.f, 1.f}, {-1.f, 0.f}, {0.f, -1.f}};
+        for (const float2 &o : out)
+            for (float side : {-1.f, 0.f, 1.f})
+                path.points.push_back(center + radii * (o + side * k_quarter * float2{-o.y, o.x}));
+    }
+    else
+    {
+        // a line's two ends, or a scribble's points with the handles its smoothing gave them
+        const std::vector<float2> through =
+            a.shape == Annotation::Shape::Line ? std::vector<float2>{a.p0(), a.p1()} : a.points;
+        for (const auto &p : through) append_path_anchor(path, p);
+        if (a.shape == Annotation::Shape::Freehand && a.smooth)
+            for (size_t i = 0; i + 1 < through.size(); ++i)
+            {
+                float2 b[4];
+                catmull_rom_span(through, i, b);
+                path.points[i * 3 + 2] = b[1];
+                path.points[i * 3 + 3] = b[2];
+            }
+    }
+    return path;
+}
+
 std::vector<float2> annotation_path(const Annotation &a)
 {
+    if (a.shape == Annotation::Shape::Path)
+    {
+        std::vector<float2> out;
+        if (path_anchor_count(a) > 0)
+            out.push_back(a.points[1]);
+        for (int s = 0; s < path_span_count(a); ++s)
+        {
+            float2 b[4];
+            path_span(a, s, b);
+            flatten_cubic(out, b[0], b[1], b[2], b[3]);
+        }
+        return out;
+    }
+
     if (!a.smooth || a.shape != Annotation::Shape::Freehand || a.points.size() < 2)
         return a.points;
 

@@ -1872,7 +1872,7 @@ set(HDRVIEW_SOURCES
     src/edit/tools/color_wells.cpp
     src/edit/tools/eyedropper.cpp
     src/edit/tools/ruler_tools.cpp
-    src/edit/rasterdraw.cpp
+    src/edit/rasterize.cpp
     src/edit/stroke.cpp
     src/edit/undo.cpp
     src/dithermatrix256.cpp

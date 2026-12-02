@@ -14,7 +14,7 @@
 
 #include "edit/brush.h"
 #include "edit/edit_ops.h"
-#include "edit/rasterdraw.h"
+#include "edit/rasterize.h"
 #include "edit/stroke.h"
 #include "edit/tool.h"
 #include "image.h"
@@ -357,7 +357,7 @@ TEST_CASE("The clone stamp paints the pixels the image held when the stroke bega
     CHECK(samples(edge) == samples(ramp_image(1)));
 }
 
-TEST_CASE("A smoothed stroke reaches every mouse position it was given")
+TEST_CASE("A smoothed stroke reaches every mouse position it was given, along a curve between them")
 {
     const int2     points[] = {{20, 20}, {60, 100}, {120, 40}, {170, 120}, {180, 30}};
     StrokeSettings s;
@@ -372,6 +372,32 @@ TEST_CASE("A smoothed stroke reaches every mouse position it was given")
             stroke.end();
         }
         for (int i = 0; i < count; ++i) CHECK(fresh->channels[0](points[i]) == 1.f);
+    }
+
+    // Through positions an eighth of a turn apart on a circle of radius 60 it follows the circle between them,
+    // where the chord a stroke not smoothed takes runs four and a half pixels inside it. Between the positions
+    // that have one to either side, that is: the first and last spans have a neighbor less to steer them.
+    for (bool smoothing : {true, false})
+    {
+        CAPTURE(smoothing);
+        s.smoothing = smoothing;
+        auto       fresh = test_image(int2{200, 150}, 1, [](int, int, int) { return 0.f; });
+        const auto on    = [](float turn, float radius)
+        {
+            return int2{int(std::lround(70.f + radius * std::cos(turn))),
+                        int(std::lround(70.f + radius * std::sin(turn)))};
+        };
+        const float eighth = 0.785398163f;
+        {
+            PaintStroke stroke(context(fresh), hard_brush(2), s, "Brush", on(0.f, 60.f));
+            for (int i = 1; i <= 4; ++i) stroke.add_point(on(i * eighth, 60.f));
+            stroke.end();
+        }
+        for (float between : {1.5f, 2.5f})
+        {
+            CHECK(fresh->channels[0](on(between * eighth, 60.f)) == (smoothing ? 1.f : 0.f));
+            CHECK(fresh->channels[0](on(between * eighth, 55.5f)) == (smoothing ? 0.f : 1.f));
+        }
     }
 }
 
@@ -432,3 +458,295 @@ TEST_CASE("A gradient runs from 0 at its start to 1 at its end, along, around or
     CHECK(gradient_sample(0.5f, 3, 0.5f, from, to, 1.f, 3.f) == 1.f);
     CHECK(gradient_sample(0.5f, 3, 0.5f, float4{1.f, 2.f, 3.f, 0.f}, float4{5.f, 6.f, 7.f, 0.f}, 1.f, 3.f) == 0.5f);
 }
+
+namespace
+{
+
+const Box2i k_canvas{int2{0}, int2{200, 150}};
+
+/// The coats \p a lays on a 200 by 150 canvas, at \p scale screen pixels to the image pixel.
+std::vector<PaintCoat> coats_of(const Annotation &a, float scale = 1.f, const FontLookup &fonts = {})
+{
+    return rasterize_vg(to_vg_commands({a}, scale), scale, k_canvas, fonts);
+}
+
+double total(const PaintCoat &coat)
+{
+    double sum = 0.;
+    for (int i = 0; i < coat.coverage.num_elements(); ++i) sum += coat.coverage(i);
+    return sum;
+}
+
+float covered(const PaintCoat &coat, int2 p) { return coat.box.contains(p) ? coat.coverage(p - coat.box.min) : 0.f; }
+
+/// An annotation of \p shape between two points, stroked \p width image pixels wide and not filled.
+Annotation shape_between(Annotation::Shape shape, float2 p0, float2 p1, float width)
+{
+    Annotation a;
+    a.shape                 = shape;
+    a.points                = {p0, p1};
+    a.stroke_width          = width;
+    a.stroke_width_relative = true;
+    return a;
+}
+
+} // namespace
+
+TEST_CASE("A rasterized shape covers its area when filled, its length times its width when stroked")
+{
+    const double pi = 3.14159265358979;
+
+    // an ellipse of radii 40 and 30, filled and not stroked
+    Annotation ellipse = shape_between(Annotation::Shape::Ellipse, float2{40.f, 30.f}, float2{120.f, 90.f}, 0.f);
+    ellipse.fill_color = float4{1.f};
+    auto coats         = coats_of(ellipse);
+    REQUIRE(coats.size() == 1);
+    CHECK(total(coats[0]) == doctest::Approx(pi * 40. * 30.).epsilon(0.005));
+
+    // a circle of radius 30 under a stroke 4 wide, whose width given in screen pixels at twice the zoom is the same
+    Annotation circle = shape_between(Annotation::Shape::Ellipse, float2{40.f, 30.f}, float2{100.f, 90.f}, 4.f);
+    coats             = coats_of(circle);
+    REQUIRE(coats.size() == 1);
+    CHECK(total(coats[0]) == doctest::Approx(2. * pi * 30. * 4.).epsilon(0.01));
+    circle.stroke_width          = 8.f;
+    circle.stroke_width_relative = false;
+    CHECK(total(coats_of(circle, 2.f)[0]) == doctest::Approx(total(coats[0])));
+
+    // A rectangle from (10, 10) to (50, 40): the fill stops at its edge, and a stroke 2 wide runs a pixel to
+    // either side of it, out to a corner that stays sharp.
+    Annotation rect = shape_between(Annotation::Shape::Rect, float2{10.f, 10.f}, float2{50.f, 40.f}, 2.f);
+    rect.fill_color = float4{1.f};
+    coats           = coats_of(rect);
+    REQUIRE(coats.size() == 2);
+    CHECK(total(coats[0]) == doctest::Approx(40. * 30.));
+    CHECK(covered(coats[0], int2{10, 25}) == 1.f);
+    CHECK(covered(coats[0], int2{9, 25}) == 0.f);
+    CHECK(covered(coats[1], int2{9, 25}) == 1.f);
+    CHECK(covered(coats[1], int2{10, 25}) == 1.f);
+    CHECK(covered(coats[1], int2{8, 25}) == 0.f);
+    CHECK(covered(coats[1], int2{11, 25}) == 0.f);
+    CHECK(covered(coats[1], int2{9, 9}) == 1.f);
+
+    // a line through pixel centers, 4 wide: it stops square at its ends, and fades over the pixel at its side
+    coats = coats_of(shape_between(Annotation::Shape::Line, float2{20.5f, 20.5f}, float2{60.5f, 20.5f}, 4.f));
+    REQUIRE(coats.size() == 1);
+    CHECK(covered(coats[0], int2{20, 20}) == 1.f);
+    CHECK(covered(coats[0], int2{19, 22}) == 0.f);
+    CHECK(covered(coats[0], int2{19, 20}) == 0.f);
+    CHECK(covered(coats[0], int2{40, 22}) == doctest::Approx(0.5f));
+    CHECK(covered(coats[0], int2{40, 23}) == 0.f);
+
+    // a shape mirrored about the diagonal covers the mirrored pixels, whichever it is
+    Annotation arrow = shape_between(Annotation::Shape::Arrow, float2{10.f, 20.f}, float2{50.f, 70.f}, 3.f);
+    Annotation mirrored = arrow;
+    for (auto &p : mirrored.points) p = float2{p.y, p.x};
+    const auto one = coats_of(arrow), other = coats_of(mirrored);
+    REQUIRE(one.size() == 2);
+    REQUIRE(other.size() == 2);
+    for (size_t c = 0; c < 2; ++c)
+        for (int y = 0; y < 80; ++y)
+            for (int x = 0; x < 80; ++x)
+                REQUIRE(covered(one[c], int2{x, y}) == doctest::Approx(covered(other[c], int2{y, x})).epsilon(1e-4));
+
+    // a scribble's curve passes through each of its points, and one that is filled is closed to be
+    Annotation scribble = shape_between(Annotation::Shape::Freehand, float2{20.5f, 20.5f}, float2{20.5f, 100.5f}, 3.f);
+    scribble.points     = {float2{20.5f, 20.5f}, float2{90.5f, 40.5f}, float2{40.5f, 70.5f}, float2{120.5f, 100.5f}};
+    scribble.smooth     = true;
+    coats               = coats_of(scribble);
+    REQUIRE(coats.size() == 1);
+    for (const auto &p : scribble.points) CHECK(covered(coats[0], int2{p}) == 1.f);
+    // between two of them the curve bows off the chord a polyline would follow
+    scribble.smooth = false;
+    CHECK(total(coats_of(scribble)[0]) < total(coats[0]));
+
+    scribble.points       = {float2{10.f, 10.f}, float2{50.f, 10.f}, float2{10.f, 50.f}};
+    scribble.fill_color   = float4{1.f};
+    scribble.stroke_width = 0.f;
+    coats                 = coats_of(scribble);
+    REQUIRE(coats.size() == 1);
+    CHECK(total(coats[0]) == doctest::Approx(800.).epsilon(0.005));
+
+    // a closed path of four anchors whose handles make a circle of radius 40 fills its area
+    Annotation ring;
+    ring.shape        = Annotation::Shape::Path;
+    ring.closed       = true;
+    ring.stroke_width = 0.f;
+    ring.fill_color   = float4{1.f};
+    ring.points.clear();
+    const float2 center{80.f, 70.f};
+    for (int q = 0; q < 4; ++q)
+    {
+        const float2 out{q == 0 ? 1.f : q == 2 ? -1.f : 0.f, q == 1 ? 1.f : q == 3 ? -1.f : 0.f};
+        const float2 turn{-out.y, out.x};
+        for (float side : {-1.f, 0.f, 1.f}) ring.points.push_back(center + 40.f * (out + side * 0.5522847f * turn));
+    }
+    coats = coats_of(ring);
+    REQUIRE(coats.size() == 1);
+    CHECK(total(coats[0]) == doctest::Approx(pi * 40. * 40.).epsilon(0.005));
+
+    // A closed path's stroke turns the corner at the anchor it begins and ends on as it does the others: a
+    // square of corners is covered alike at its first corner and at the one across.
+    Annotation square = shape_between(Annotation::Shape::Path, float2{0.f}, float2{0.f}, 8.f);
+    square.closed     = true;
+    square.points.clear();
+    for (float2 corner : {float2{40.5f, 40.5f}, float2{80.5f, 40.5f}, float2{80.5f, 80.5f}, float2{40.5f, 80.5f}})
+        square.points.insert(square.points.end(), 3, corner);
+    coats = coats_of(square);
+    REQUIRE(coats.size() == 1);
+    for (int d = 0; d <= 4; ++d)
+        CHECK(covered(coats[0], int2{40 - d, 40 - d}) == doctest::Approx(covered(coats[0], int2{80 + d, 80 + d})));
+    CHECK(covered(coats[0], int2{38, 38}) == 1.f);
+
+    // A rectangle, an ellipse or a line made a path covers what it did; text and an arrow stay what they are.
+    for (auto shape : {Annotation::Shape::Rect, Annotation::Shape::Ellipse, Annotation::Shape::Line})
+    {
+        CAPTURE(int(shape));
+        Annotation was = shape_between(shape, float2{130.3f, 20.6f}, float2{30.4f, 90.2f}, 3.f);
+        was.fill_color = shape == Annotation::Shape::Line ? float4{0.f} : float4{1.f, 0.f, 0.f, 1.f};
+        // a rectangle's stroke keeps its corners sharp, where a path's rounds them, so this compares the fills
+        if (shape == Annotation::Shape::Rect)
+            was.stroke_width = 0.f;
+        const Annotation now = to_path(was);
+        CHECK(now.shape == Annotation::Shape::Path);
+        CHECK(now.closed == (shape != Annotation::Shape::Line));
+        const auto before = coats_of(was), after = coats_of(now);
+        REQUIRE(before.size() == after.size());
+        // A tenth of a pixel's coverage: the path's curves are flattened to within a twentieth of a pixel, an
+        // ellipse is itself drawn as chords, and a rectangle's corner pixels are shared out by another rule.
+        const float tolerance = 0.1f;
+        for (size_t c = 0; c < before.size(); ++c)
+        {
+            CHECK(before[c].color == after[c].color);
+            CHECK(total(before[c]) > 100.);
+            for (int y = 0; y < 150; ++y)
+                for (int x = 0; x < 200; ++x)
+                    REQUIRE(std::abs(covered(before[c], int2{x, y}) - covered(after[c], int2{x, y})) < tolerance);
+        }
+    }
+    for (auto shape : {Annotation::Shape::Text, Annotation::Shape::Arrow, Annotation::Shape::Path})
+        CHECK(to_path(shape_between(shape, float2{1.f}, float2{2.f}, 1.f)).shape == shape);
+
+    // a cubic's flattening ends where the curve does and stays on it: here on the unit circle's quarter arc
+    std::vector<float2> arc;
+    const float         k = 0.5522847f * 100.f;
+    flatten_cubic(arc, float2{100.f, 0.f}, float2{100.f, k}, float2{k, 100.f}, float2{0.f, 100.f});
+    REQUIRE(arc.size() > 4);
+    CHECK(arc.back() == float2{0.f, 100.f});
+    for (size_t i = 0; i < arc.size(); ++i)
+    {
+        // the cubic itself strays from the circle by 0.03 here; a chord's middle no further from the cubic
+        CHECK(length(arc[i]) == doctest::Approx(100.f).epsilon(0.0005));
+        if (i > 0)
+            CHECK(length(0.5f * (arc[i] + arc[i - 1])) == doctest::Approx(100.f).epsilon(0.001));
+    }
+}
+
+TEST_CASE("Rasterizing an annotation paints it within the selection and removes it, and undo brings both back")
+{
+    auto blank = [](int channels) { return test_image(int2{200, 150}, channels, [](int, int, int) { return 2.f; }); };
+
+    auto     img = blank(3);
+    Annotation a = shape_between(Annotation::Shape::Rect, float2{20.f, 20.f}, float2{100.f, 80.f}, 0.f);
+    // sRGB's 0.5 is 0.21404 in linear light
+    a.fill_color = float4{1.f, 0.f, 0.5f, 1.f};
+    Annotation hidden = a;
+    hidden.visible    = false;
+    img->annotations  = {hidden, a};
+    const auto before = samples(img);
+
+    // nothing of a hidden one is laid, and it stays
+    CHECK(rasterize_annotations(context(img), {0}, 1.f, {}) == 0);
+    CHECK(samples(img) == before);
+    CHECK(img->annotations.size() == 2);
+
+    CHECK(rasterize_annotations(context(img, Box2i{int2{0}, int2{60, 150}}), {0, 1}, 1.f, {}) == 1);
+    CHECK(img->history.undo_name() == "Rasterize annotation");
+    REQUIRE(img->annotations.size() == 1);
+    CHECK_FALSE(img->annotations[0].visible);
+    CHECK(img->channels[0](40, 50) == 1.f);
+    CHECK(img->channels[1](40, 50) == 0.f);
+    CHECK(img->channels[2](40, 50) == doctest::Approx(0.21404f).epsilon(1e-4));
+    // inside the rectangle but outside the selection, and outside the rectangle
+    for (int2 p : {int2{80, 50}, int2{10, 50}, int2{40, 100}}) CHECK(img->channels[0](p) == 2.f);
+
+    const auto after = samples(img);
+    REQUIRE(img->history.undo(*img));
+    CHECK(samples(img) == before);
+    REQUIRE(img->annotations.size() == 2);
+    CHECK(img->annotations[1].points == a.points);
+    REQUIRE(img->history.redo(*img));
+    CHECK(samples(img) == after);
+    CHECK(img->annotations.size() == 1);
+
+    // a color half clear goes halfway, and a gray group takes a color's luminance: 0.2126 of red's
+    auto gray    = blank(1);
+    a.fill_color = float4{1.f, 0.f, 0.f, 0.5f};
+    gray->annotations = {a};
+    CHECK(rasterize_annotations(context(gray), {0}, 1.f, {}) == 1);
+    CHECK(gray->channels[0](40, 50) == doctest::Approx(0.5f * 2.f + 0.5f * 0.2126f).epsilon(1e-4));
+}
+
+#ifdef HDRVIEW_BUILD_TREE_ASSETS_DIR
+TEST_CASE("Rasterized text sits in the box its size and alignment give it, and scales with its size")
+{
+    const std::string ttf = file_bytes(HDRVIEW_BUILD_TREE_ASSETS_DIR "/fonts/Roboto/Roboto-Regular.ttf");
+    REQUIRE(!ttf.empty());
+    const FontLookup fonts = [&ttf](const std::string &)
+    { return std::vector<FontFile>{{(const unsigned char *)ttf.data(), 0}}; };
+
+    Annotation a;
+    a.shape     = Annotation::Shape::Text;
+    a.text      = "HDR";
+    a.font_size = 40.f;
+    a.points    = {float2{50.f, 40.f}, float2{50.f, 40.f}};
+    auto ink    = [&fonts](const Annotation &t, float scale = 1.f)
+    {
+        auto coats = coats_of(t, scale, fonts);
+        REQUIRE(coats.size() == 1);
+        return coats[0];
+    };
+    /// the pixels \p coat touches
+    auto extent = [](const PaintCoat &coat)
+    {
+        Box2i box;
+        for (int y = 0; y < coat.box.size().y; ++y)
+            for (int x = 0; x < coat.box.size().x; ++x)
+                if (coat.coverage(x, y) > 0.f)
+                    box.enclose(coat.box.min + int2{x, y});
+        return box;
+    };
+
+    // within the line it is set on, starting at its anchor, and not nothing
+    const PaintCoat once = ink(a);
+    const Box2i     box  = extent(once);
+    CHECK(total(once) > 300.);
+    CHECK(box.min.x >= 50);
+    CHECK(box.min.x < 56);
+    CHECK(box.min.y >= 40);
+    CHECK(box.max.y < 80);
+
+    // twice the size covers four times as much, and a size in screen pixels at twice the zoom is the same size
+    Annotation big = a;
+    big.font_size  = 80.f;
+    CHECK(total(ink(big)) == doctest::Approx(4. * total(once)).epsilon(0.03));
+    big.font_size_relative = false;
+    CHECK(total(ink(big, 2.f)) == doctest::Approx(total(once)).epsilon(1e-4));
+
+    // anchored by its bottom a line lower, or by its right edge its own width further along, it is the same ink
+    Annotation low = a;
+    low.text_align = VgCommand::TextAlign_Left | VgCommand::TextAlign_Bottom;
+    low.p0().y += 40.f;
+    CHECK(extent(ink(low)).min == box.min);
+    CHECK(total(ink(low)) == doctest::Approx(total(once)));
+    Annotation right = a;
+    right.text_align = VgCommand::TextAlign_Right | VgCommand::TextAlign_Top;
+    CHECK(extent(ink(right)).max.x <= 50);
+    CHECK(extent(ink(right)).max.x > 44);
+
+    // a second line is a line lower
+    Annotation two = a;
+    two.text       = "HDR\nHDR";
+    CHECK(total(ink(two)) == doctest::Approx(2. * total(once)).epsilon(1e-4));
+    CHECK(extent(ink(two)).max.y == box.max.y + 40);
+}
+#endif

@@ -599,6 +599,12 @@ public:
         retained shapes the user draws and edits. See annotations.h.
     */
     std::vector<Annotation> annotations;
+    /// The annotations as the history last recorded them, or nothing before it has looked.
+    /**
+        An edit of the annotations is whatever sets them apart from this once the edit has settled; see
+        record_annotation_edit() in edit/undo.h.
+    */
+    std::optional<std::vector<Annotation>> annotations_recorded;
 
     /// This image's undo history; each image is its own document, so closing one takes its history with it.
     /**

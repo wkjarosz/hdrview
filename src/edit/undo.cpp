@@ -8,6 +8,9 @@
 
 #include "image.h"
 
+#include <algorithm>
+#include <cctype>
+
 ChannelRectsUndo::ChannelRectsUndo(const Image &img, std::vector<int> channels, const Box2i &bounds,
                                    std::string name) : m_name(std::move(name)), m_channels(std::move(channels))
 {
@@ -141,6 +144,98 @@ void ColorMetadataEdit::end(Image &img, bool editing)
             "Color space", [before = *m_edit_start](Image &i) { before.apply_to(i); },
             [after = now](Image &i) { after.apply_to(i); }));
     m_edit_start.reset();
+}
+
+void AnnotationsUndo::undo(Image &img)
+{
+    if (m_pixels)
+        m_pixels->undo(img);
+    img.annotations = img.annotations_recorded.emplace(m_before);
+}
+
+void AnnotationsUndo::redo(Image &img)
+{
+    if (m_pixels)
+        m_pixels->redo(img);
+    img.annotations = img.annotations_recorded.emplace(m_after);
+}
+
+size_t AnnotationsUndo::memory_usage() const
+{
+    size_t total = m_pixels ? m_pixels->memory_usage() : 0;
+    for (const auto *list : {&m_before, &m_after})
+        for (const auto &a : *list) total += sizeof(Annotation) + a.points.size() * sizeof(float2) + a.text.size();
+    return total;
+}
+
+std::string describe_annotation_edit(const std::vector<Annotation> &before, const std::vector<Annotation> &after)
+{
+    if (after.size() != before.size())
+        return after.size() > before.size() ? "Add annotation" : "Delete annotation";
+    if (std::is_permutation(before.begin(), before.end(), after.begin()))
+        return "Reorder annotations";
+
+    int changed = -1, count = 0;
+    for (size_t i = 0; i < after.size(); ++i)
+        if (after[i] != before[i])
+            changed = int(i), ++count;
+    if (count != 1)
+        return "Edit annotations";
+    const Annotation &was = before[size_t(changed)], &is = after[size_t(changed)];
+    if (was.shape != is.shape)
+        return "Convert annotation to path";
+    // the shape's name as the panel has it, in the middle of a phrase
+    std::string shape = annotation_shape_name(is.shape);
+    shape[0]          = char(std::tolower(static_cast<unsigned char>(shape[0])));
+    return "Edit " + shape;
+}
+
+int changed_annotation(const std::vector<Annotation> &before, const std::vector<Annotation> &after)
+{
+    // the one that is new: the first place the two lists part, if they agree again past it
+    if (after.size() == before.size() + 1)
+    {
+        size_t i = 0;
+        while (i < before.size() && after[i] == before[i]) ++i;
+        return std::equal(before.begin() + i, before.end(), after.begin() + i + 1) ? int(i) : -1;
+    }
+    if (after.size() != before.size())
+        return -1;
+    int changed = -1;
+    for (size_t i = 0; i < after.size(); ++i)
+        if (after[i] != before[i])
+        {
+            if (changed >= 0)
+                return -1;
+            changed = int(i);
+        }
+    return changed;
+}
+
+bool record_annotation_edit(Image &img, const std::string &name)
+{
+    if (!img.annotations_recorded)
+    {
+        img.annotations_recorded = img.annotations;
+        return false;
+    }
+    if (*img.annotations_recorded == img.annotations)
+        return false;
+    img.history.add(std::make_unique<AnnotationsUndo>(
+        name.empty() ? describe_annotation_edit(*img.annotations_recorded, img.annotations) : name,
+        *img.annotations_recorded, img.annotations));
+    img.annotations_recorded = img.annotations;
+    return true;
+}
+
+bool CommandHistory::is_modified() const
+{
+    if (m_saved_state < 0 || m_saved_state > size())
+        return true;
+    for (int i = std::min(m_saved_state, m_current_state); i < std::max(m_saved_state, m_current_state); ++i)
+        if (m_entries[size_t(i)]->changes_pixels())
+            return true;
+    return false;
 }
 
 void CommandHistory::add(UndoPtr entry)

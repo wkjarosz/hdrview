@@ -6,9 +6,10 @@
 
 #include "edit/stroke.h"
 
+#include "annotations.h"
+
 #include "common.h"
 #include "edit/edit_ops.h"
-#include "edit/rasterdraw.h"
 #include "edit/undo.h"
 #include "image.h"
 #include "shared/edits.h"
@@ -109,9 +110,24 @@ void PaintStroke::stamp(int x, int y)
     m_pending.push_back({m_last, 1.f - std::pow(1.f - m_brush.flow(), share)});
 }
 
-void PaintStroke::draw_line(int2 from, int2 to)
+void PaintStroke::draw_line(float2 from, float2 to)
 {
-    ::draw_line(from.x, from.y, to.x, to.y, [this](int x, int y) { stamp(x, y); });
+    // a step of a pixel at most, which stamp() thins to the brush's spacing
+    const int n = std::max(1, int(std::ceil(length(to - from))));
+    for (int k = 1; k <= n; ++k)
+    {
+        const float2 p = from + (to - from) * (float(k) / float(n));
+        stamp(int(std::lround(p.x)), int(std::lround(p.y)));
+    }
+}
+
+void PaintStroke::draw_curve(int2 before, int2 from, int2 to, int2 after)
+{
+    float2 b[4];
+    catmull_rom_bezier(float2(before), float2(from), float2(to), float2(after), b);
+    std::vector<float2> points{b[0]};
+    flatten_cubic(points, b[0], b[1], b[2], b[3], 0.25f);
+    for (size_t i = 1; i < points.size(); ++i) draw_line(points[i - 1], points[i]);
 }
 
 void PaintStroke::add_line(int2 from, int2 to)
@@ -122,7 +138,7 @@ void PaintStroke::add_line(int2 from, int2 to)
     const int2 offset = m_ctx.image->data_window.min;
     m_p0 = m_p1 = m_p2 = int2{k_invalid};
     m_p3               = to - offset;
-    draw_line(from - offset, m_p3);
+    draw_line(float2(from - offset), float2(m_p3));
 }
 
 void PaintStroke::add_point(int2 pixel)
@@ -138,20 +154,18 @@ void PaintStroke::add_point(int2 pixel)
     if (m_settings.smoothing && length2(pixel - m_p3) < sqr(4))
         return;
 
-    bool include_start = is_valid(m_p1) && !is_valid(m_p0);
-
     // shift mouse location history
     m_p0 = m_p1;
     m_p1 = m_p2;
     m_p2 = m_p3;
     m_p3 = pixel;
 
+    // A smooth stroke trails the mouse by a position: the curve between two of them is steered by the one
+    // after, and by the one before, which the stroke's first span has none of.
     if (!m_settings.smoothing)
-        draw_line(m_p2, m_p3);
-    else if (is_valid(m_p0))
-        ::draw_Yuksel_curve(
-            m_p0.x, m_p0.y, m_p1.x, m_p1.y, m_p2.x, m_p2.y, m_p3.x, m_p3.y, [this](int x, int y) { stamp(x, y); },
-            YukselType::Hybrid, include_start, false);
+        draw_line(float2(m_p2), float2(m_p3));
+    else if (is_valid(m_p1))
+        draw_curve(is_valid(m_p0) ? m_p0 : m_p1, m_p1, m_p2, m_p3);
 }
 
 bool PaintStroke::end()
@@ -159,21 +173,9 @@ bool PaintStroke::end()
     if (!m_valid || m_finished)
         return false;
 
-    // draw the last part of the stroke
-    if (m_settings.smoothing)
-    {
-        auto splat = [this](int x, int y) { stamp(x, y); };
-        // if we have 4 points to connect, then finish the C^2 curve
-        if (is_valid(m_p0))
-            ::draw_Yuksel_curve(m_p0.x, m_p0.y, m_p1.x, m_p1.y, m_p2.x, m_p2.y, m_p3.x, m_p3.y, splat,
-                                YukselType::Hybrid, false, true, false);
-        // if we have 3 points to connect, then draw an ellipse connecting the points
-        else if (is_valid(m_p1))
-            ::draw_Yuksel_ellipse(m_p1.x, m_p1.y, m_p2.x, m_p2.y, m_p3.x, m_p3.y, splat);
-        // if we have 2 points to connect, then just a line
-        else if (is_valid(m_p2))
-            draw_line(m_p2, m_p3);
-    }
+    // the span up to the last mouse position, which a smooth stroke was still waiting to steer
+    if (m_settings.smoothing && is_valid(m_p2))
+        draw_curve(is_valid(m_p1) ? m_p1 : m_p2, m_p2, m_p3, m_p3);
 
     flush();
     m_finished                = true;

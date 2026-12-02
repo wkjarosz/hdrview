@@ -1,13 +1,14 @@
 /** \file test_gui_tools.cpp
     \author Wojciech Jarosz
 
-    The tools, chosen from the Tools menu and the floating tool palette, one in hand at a time, and what each does
+    The tools, chosen from the Tools menu and the floating tool palette, one selected at a time, and what each does
     over a drag. The palette stays a compact box inside the image viewport, snaps to the corner it is dropped
     nearest, and can be widened to two buttons across and hidden.
 */
 
 #include "app.h"
 #include "edit/edit_ops.h"
+#include "fonts.h"
 #include "test_gui_registry.h"
 #include "test_gui_support.h"
 
@@ -438,9 +439,161 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK(app->toolbox().measurements[0].end == b);
         app->toolbox().measurements.clear();
 
+        // A text annotation, drawn with the annotate tool or not, is painted into the pixels in the application's
+        // own font, and leaves the list; undo brings back both.
+        Annotation text;
+        text.shape        = Annotation::Shape::Text;
+        text.text         = "HDR";
+        text.font_size    = 0.2f * size.y;
+        text.points       = {0.2f * size, 0.2f * size};
+        text.stroke_color = float4{1.f, 0.f, 1.f, 1.f};
+        img->annotations  = {text};
+        const auto unpainted = samples(img);
+        on_main_thread(ctx, [app] { app->action("Rasterize all annotations").callback(); });
+        IM_CHECK(img->annotations.empty());
+        IM_CHECK_STR_EQ(img->history.undo_name().c_str(), "Rasterize annotation");
+        IM_CHECK(samples(img) != unpainted);
+        on_main_thread(ctx, [app] { app->undo(); });
+        IM_CHECK(samples(img) == unpainted);
+        IM_CHECK_EQ(img->annotations.size(), size_t(1));
+        img->annotations.clear();
+
         // and with a tool that has no settings of its own, the options bar is the view's again
         ctx->ItemClick(palette_tool_ref("Pan and zoom").c_str());
         ctx->Yield(2);
         IM_CHECK(ctx->ItemExists("//##Top_2123243/##ExposureSlider"));
+    };
+
+    // The pen: a click to an anchor, a drag from it pulling its handles out, until Enter ends the path or a click
+    // on its first anchor closes it; then its anchors are moved, added by a double click on the curve, and removed.
+    t           = IM_REGISTER_TEST(engine, "tools", "the pen draws a path an anchor at a time and edits it");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        auto *app = hdrview();
+        IM_CHECK(load_fixture(ctx));
+        auto         img = app->current_image();
+        const OnExit restore{[app, img]
+                             {
+                                 img->annotations.clear();
+                                 app->set_mouse_mode(MouseMode_PanZoom);
+                             }};
+        img->annotations.clear();
+
+        // the annotate tool's own action steps through its shapes once it is the selected tool
+        const char *annotate = mouse_mode_action_name(MouseMode_Annotate);
+        app->set_mouse_mode(MouseMode_Annotate);
+        for (int i = 0; i < int(Annotation::Shape::COUNT) && app->action(annotate).icon != ICON_MY_SHAPE_PATH; ++i)
+            app->action(annotate).callback();
+        IM_CHECK_STR_EQ(app->action(annotate).icon.c_str(), ICON_MY_SHAPE_PATH);
+
+        const float2 size{img->size()};
+        auto         pos   = [app, size](float2 t) { return app->app_pos_at_pixel(t * size); };
+        auto         click = [ctx, &pos](float2 t)
+        {
+            ctx->MouseMoveToPos(ImVec2(pos(t)));
+            ctx->MouseClick(ImGuiMouseButton_Left);
+            ctx->Yield(2);
+        };
+        auto near = [&size](float2 p, float2 t) { return length(p - t * size) < 1.5f; };
+
+        // a corner, an anchor with its handles dragged out, and another corner
+        const float2 a{0.2f, 0.3f}, b{0.5f, 0.6f}, b_out{0.6f, 0.7f}, c{0.8f, 0.3f};
+        click(a);
+        drag(ctx, pos(b), pos(b_out) - pos(b));
+        click(c);
+        IM_CHECK_EQ(img->annotations.size(), size_t(1));
+        const Annotation &path = img->annotations[0];
+        IM_CHECK(path.shape == Annotation::Shape::Path);
+        IM_CHECK_EQ(path_anchor_count(path), 3);
+        IM_CHECK(near(path.points[1], a) && near(path.points[4], b) && near(path.points[7], c));
+        IM_CHECK(near(path.points[5], b_out));
+        IM_CHECK(near(path.points[3], 2.f * b - b_out));
+        IM_CHECK(path.points[2] == path.points[1]);
+
+        // each anchor is a step in the image's history, which leaves the image unmodified; undone and redone,
+        // the path is still being drawn
+        IM_CHECK_STR_EQ(img->history.undo_name().c_str(), "Edit path");
+        IM_CHECK(!img->history.is_modified());
+        on_main_thread(ctx, [app] { app->undo(); });
+        IM_CHECK_EQ(path_anchor_count(img->annotations[0]), 2);
+        on_main_thread(ctx, [app] { app->redo(); });
+        IM_CHECK_EQ(path_anchor_count(img->annotations[0]), 3);
+
+        // Escape takes the last anchor back, and a click on the first one closes the path and ends it
+        ctx->KeyPress(ImGuiKey_Escape);
+        ctx->Yield(2);
+        IM_CHECK_EQ(path_anchor_count(path), 2);
+        click(c);
+        click(a);
+        IM_CHECK(path.closed);
+        IM_CHECK_EQ(path_anchor_count(path), 3);
+        IM_CHECK_EQ(img->annotations.size(), size_t(1));
+
+        // What can be done to it is there as actions, each only while it applies, which is when the command
+        // palette lists it: a closed path can be opened and not closed, and what an action does goes into the
+        // history under its name.
+        IM_CHECK(app->action("Open path").enabled());
+        IM_CHECK(!app->action("Close path").enabled());
+        IM_CHECK(app->action("Simplify path").enabled());
+        IM_CHECK(!app->action("Smooth scribble").enabled());
+        IM_CHECK(!app->action("Edit annotation text").enabled());
+        on_main_thread(ctx, [app] { app->action("Open path").callback(); });
+        IM_CHECK(!path.closed);
+        IM_CHECK_STR_EQ(img->history.undo_name().c_str(), "Open path");
+        IM_CHECK(app->action("Close path").enabled());
+        on_main_thread(ctx, [app] { app->action("Close path").callback(); });
+        IM_CHECK(path.closed);
+
+        // ended, an anchor is dragged where it is wanted, its handles with it
+        const float2 moved{0.5f, 0.75f};
+        drag(ctx, pos(b), pos(moved) - pos(b));
+        IM_CHECK(near(path.points[4], moved));
+        IM_CHECK(near(path.points[5], moved + b_out - b));
+
+        // a double click on the straight span from the last anchor back to the first puts an anchor there, which
+        // Delete then removes, the path staying
+        ctx->MouseMoveToPos(ImVec2(pos(0.5f * (a + c))));
+        ctx->MouseDoubleClick(ImGuiMouseButton_Left);
+        ctx->Yield(2);
+        IM_CHECK_EQ(path_anchor_count(path), 4);
+        IM_CHECK(near(path.points[10], 0.5f * (a + c)));
+        ctx->KeyPress(ImGuiKey_Delete);
+        ctx->Yield(2);
+        IM_CHECK_EQ(img->annotations.size(), size_t(1));
+        IM_CHECK_EQ(path_anchor_count(path), 3);
+
+        // its menu, from a right click on the same span, offers the anchor too, and Backspace removes it as
+        // Delete does
+        ctx->MouseMoveToPos(ImVec2(pos(0.5f * (a + c))));
+        ctx->MouseClick(ImGuiMouseButton_Right);
+        ctx->Yield(2);
+        ctx->ItemClick("//$FOCUSED/Insert anchor here");
+        ctx->Yield(2);
+        IM_CHECK_EQ(path_anchor_count(path), 4);
+        ctx->MouseMoveToPos(ImVec2(pos(float2{0.5f, 0.1f})));
+        ctx->KeyPress(ImGuiKey_Backspace);
+        ctx->Yield(2);
+        IM_CHECK_EQ(img->annotations.size(), size_t(1));
+        IM_CHECK_EQ(path_anchor_count(path), 3);
+
+        // a path ended by Enter is left open, and one of a single anchor is not kept
+        click(float2{0.1f, 0.9f});
+        ctx->KeyPress(ImGuiKey_Enter);
+        ctx->Yield(2);
+        IM_CHECK_EQ(img->annotations.size(), size_t(1));
+        click(float2{0.1f, 0.9f});
+        click(float2{0.3f, 0.9f});
+        ctx->KeyPress(ImGuiKey_Enter);
+        ctx->Yield(2);
+        IM_CHECK_EQ(img->annotations.size(), size_t(2));
+        IM_CHECK(!img->annotations[1].closed);
+        IM_CHECK_EQ(path_anchor_count(img->annotations[1]), 2);
+
+        // with no annotation left there is none selected, and none of this applies
+        img->annotations.clear();
+        ctx->Yield(2);
+        for (const char *name : {"Simplify path", "Close path", "Open path", "Delete annotation", "Delete anchor",
+                                 "Duplicate annotation", "Lock annotation", "Hide annotation", "Rasterize annotation"})
+            IM_CHECK(!app->action(name).enabled());
     };
 }

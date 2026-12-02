@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "annotations.h"
 #include "array2d.h"
 #include "box.h"
 #include "colorspace.h"
@@ -36,6 +37,13 @@ public:
 
     /// Bytes of pixel data this entry holds, which CommandHistory uses to bound itself.
     virtual size_t memory_usage() const { return 0; }
+
+    /// Whether this changes the image's pixels or windows, as every entry does but one of the annotations alone.
+    /**
+        One that does not leaves the image as its file has it, and can be stepped over on an image that refuses
+        edits of its pixels.
+    */
+    virtual bool changes_pixels() const { return true; }
 };
 
 using UndoPtr = std::unique_ptr<UndoEntry>;
@@ -194,6 +202,49 @@ private:
 /// Builds the entry that reverses an edit, from the image as it was before it; see modify_image().
 using UndoFactory = std::function<UndoPtr(const Image &, const std::string &)>;
 
+/// An edit of an image's annotations: the list as it was and as it became, and the pixels if it painted any.
+/**
+    The whole list either way, which is small, so nothing has to say which annotation is which. Rasterizing an
+    annotation is the one edit that also carries pixels.
+*/
+class AnnotationsUndo : public UndoEntry
+{
+public:
+    AnnotationsUndo(std::string name, std::vector<Annotation> before, std::vector<Annotation> after,
+                    UndoPtr pixels = nullptr) :
+        m_name(std::move(name)), m_before(std::move(before)), m_after(std::move(after)), m_pixels(std::move(pixels))
+    {
+    }
+
+    void        undo(Image &img) override;
+    void        redo(Image &img) override;
+    std::string name() const override { return m_name; }
+    size_t      memory_usage() const override;
+    bool        changes_pixels() const override { return m_pixels != nullptr; }
+
+private:
+    std::string             m_name;
+    std::vector<Annotation> m_before, m_after;
+    UndoPtr                 m_pixels;
+};
+
+/// What to call the edit that took the annotations from \p before to \p after.
+std::string describe_annotation_edit(const std::vector<Annotation> &before, const std::vector<Annotation> &after);
+
+/// The annotation of \p after that an edit from \p before changed or added, when it was the only one; else -1.
+/**
+    What a step through the history leaves selected: the annotation an undo brought back, or the one it put back
+    as it was.
+*/
+int changed_annotation(const std::vector<Annotation> &before, const std::vector<Annotation> &after);
+
+/// Record whatever has changed \p img's annotations since the history last looked, as one entry; whether any had.
+/**
+    Called once an edit has settled, so that a drag is one entry and not one per frame, under \p name or, with
+    none, what describe_annotation_edit() makes of it. The first look at an image only notes what it has.
+*/
+bool record_annotation_edit(Image &img, const std::string &name = "");
+
 /// Saves the whole channel list and the windows, for the edits that reshape the image.
 UndoPtr structure_undo(const Image &img, const std::string &name);
 
@@ -207,7 +258,9 @@ public:
     /// \param already_modified True for an image that differs from its file before any edit
     explicit CommandHistory(bool already_modified = false) : m_saved_state(already_modified ? -1 : 0) {}
 
-    bool is_modified() const { return m_current_state != m_saved_state; }
+    /// Whether the pixels differ from the file's: an entry of the annotations alone, which no image file holds,
+    /// does not count.
+    bool is_modified() const;
     void mark_saved() { m_saved_state = m_current_state; }
 
     int  size() const { return int(m_entries.size()); }
@@ -216,6 +269,9 @@ public:
 
     /// Name of the entry "Undo" would apply, or "" if there is none.
     std::string undo_name() const { return has_undo() ? m_entries[size_t(m_current_state - 1)]->name() : ""; }
+    /// Whether the entry "Undo" or "Redo" would apply changes the pixels; false when there is none.
+    bool undo_changes_pixels() const { return has_undo() && m_entries[size_t(m_current_state - 1)]->changes_pixels(); }
+    bool redo_changes_pixels() const { return has_redo() && m_entries[size_t(m_current_state)]->changes_pixels(); }
     /// Name of the entry "Redo" would apply, or "" if there is none.
     std::string redo_name() const { return has_redo() ? m_entries[size_t(m_current_state)]->name() : ""; }
 

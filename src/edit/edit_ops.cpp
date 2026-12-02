@@ -16,15 +16,6 @@
 using std::function;
 using std::string;
 
-namespace
-{
-
-/// Compute a rectangle of one or more channels in parallel, then upload it.
-/**
-    \p op fills the staging arrays for the rows [y0, y1) of the rectangle: one array per entry of
-    \p channels, each sized to the rectangle and indexed from its corner. Nothing reaches the image until
-    every row is staged, so an op may read the pixels it is replacing.
-*/
 void write_rect(Image &image, const std::vector<int> &channels, const Box2i &bounds,
                 const function<void(int y0, int y1, std::vector<Array2Df> &staging)> &op)
 {
@@ -42,8 +33,6 @@ void write_rect(Image &image, const std::vector<int> &channels, const Box2i &bou
     for (size_t i = 0; i < channels.size(); ++i)
         image.channels[size_t(channels[i])].upload_tile(Box2i{offset, offset + extent}, staging[i].data());
 }
-
-} // namespace
 
 bool can_edit(const ConstImagePtr &img) { return img && !img->is_live; }
 

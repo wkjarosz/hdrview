@@ -93,7 +93,9 @@ private:
     };
 
     void  stamp(int x, int y);
-    void  draw_line(int2 from, int2 to);
+    /// Stamp along the line from \p from to \p to, and along the smooth curve between two mouse positions.
+    void  draw_line(float2 from, float2 to);
+    void  draw_curve(int2 before, int2 from, int2 to, int2 after);
     Tile *tile_at(int2 t) const { return m_tiles[size_t(t.y * m_grid.x + t.x)].get(); }
     /// The stroke's channels at \p p, in channel-local coordinates, as they were when the stroke began.
     float4 original(int2 p) const;

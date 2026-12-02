@@ -287,7 +287,7 @@ void HDRViewApp::handle_mouse_interaction()
     if (!current_image())
         return;
 
-    // let the tool in hand respond to this frame's input
+    // let the selected tool respond to this frame's input
     auto update_tool = [this]
     {
         // A dialog may edit the image, so whatever the tool had under way ends first. A menu or a popup does not:
@@ -341,7 +341,7 @@ void HDRViewApp::handle_mouse_interaction()
             zoom_at_vp_pos(scroll.y / 4.f, vp_mouse_pos);
     }
 
-    // under a dialog or with Space held the tool in hand gets no mouse, and a drag pans as it does for the tools
+    // under a dialog or with Space held the selected tool gets no mouse, and a drag pans as it does for the tools
     // that take none
     update_tool();
     if (space_pans() && mouse_over_viewport())

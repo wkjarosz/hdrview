@@ -10,6 +10,8 @@
 
 #include "app.h"
 
+#include "edit/edit_ops.h"
+#include "edit/rasterize.h"
 #include "fonts.h"
 #include "image.h"
 
@@ -29,6 +31,7 @@ static const char *annotation_shape_icon(Annotation::Shape shape)
     case Annotation::Shape::Arrow: return ICON_MY_SHAPE_ARROW;
     case Annotation::Shape::Text: return ICON_MY_SHAPE_TEXT;
     case Annotation::Shape::Freehand: return ICON_MY_SHAPE_FREEHAND;
+    case Annotation::Shape::Path: return ICON_MY_SHAPE_PATH;
     default: return ICON_MY_ANNOTATE;
     }
 }
@@ -52,6 +55,9 @@ int HDRViewApp::active_annotation() const
 
 void HDRViewApp::set_active_annotation(int index)
 {
+    // another annotation selected is not the path the pen had hold of
+    if (index != m_active_annotation)
+        m_annotation_path = {};
     m_active_annotation    = index;
     m_active_annotation_on = index < 0 ? nullptr : current_image();
 }
@@ -74,6 +80,227 @@ void HDRViewApp::cancel_annotation_drag()
 
     m_annotation_drag        = AnnotationDrag::None;
     m_annotation_drag_handle = -1;
+}
+
+void HDRViewApp::rasterize_annotations(const std::vector<int> &which)
+{
+    auto img = current_image();
+    if (!img)
+        return;
+    m_toolbox.finish();
+    cancel_annotation_drag();
+
+    // the files behind the fonts the overlay draws each face in, which Dear ImGui keeps for as long as the font
+    const VgTransform xform = viewport_transform();
+    const FontLookup  fonts = [&xform](const std::string &face)
+    {
+        std::vector<FontFile> files;
+        if (const auto *font = (const ImFont *)xform.font_for(face))
+            for (const ImFontConfig *source : font->Sources)
+                files.push_back({(const unsigned char *)source->FontData, int(source->FontNo)});
+        return files;
+    };
+
+    // sized as the screen shows them at this zoom, for the sizes that are in screen pixels
+    if (::rasterize_annotations(edit_context(img), which, xform.scale, fonts) > 0)
+        set_active_annotation(-1);
+}
+
+void HDRViewApp::draw_annotation_menu()
+{
+    if (m_annotation_menu.open)
+        ImGui::OpenPopup("##AnnotationMenu");
+    m_annotation_menu.open = false;
+    if (!ImGui::BeginPopup("##AnnotationMenu"))
+        return;
+
+    auto      img = current_image();
+    const int i   = active_annotation();
+    if (i < 0)
+    {
+        ImGui::CloseCurrentPopup();
+        ImGui::EndPopup();
+        return;
+    }
+    auto       &list = img->annotations;
+    Annotation &a    = list[size_t(i)];
+    auto       &menu = m_annotation_menu;
+
+    ImGui::TextDisabled("%s %s", annotation_shape_icon(a.shape), a.display_label().c_str());
+    ImGui::Separator();
+
+    // Each item is an action, which the command palette lists too while it applies. A choice may change the
+    // list, so nothing below reads the annotation again once an item has been drawn.
+    const Annotation::Shape shape = a.shape;
+    const bool smooth = a.smooth, closed = a.closed, locked = a.locked, visible = a.visible;
+    const auto item = [this](const char *name, const char *label, bool checked = false)
+    {
+        auto &act = action(name);
+        if (ImGui::MenuItemEx(label, act.icon.c_str(), ImGui::GetKeyChordNameTranslated(act.chord), checked,
+                              act.enabled()))
+            act.callback();
+    };
+
+    // what only one kind of annotation has
+    if (shape == Annotation::Shape::Freehand)
+    {
+        item(smooth ? "Unsmooth scribble" : "Smooth scribble", "Smooth", smooth);
+        ImGui::Separator();
+    }
+    else if (shape == Annotation::Shape::Path)
+    {
+        // on an anchor, what can be done to it; on the curve, an anchor where it was clicked, which only a
+        // click can say
+        if (menu.point >= 0)
+        {
+            item("Make anchor a corner", "Make anchor a corner");
+            item("Delete anchor", "Delete anchor");
+        }
+        else if (menu.span >= 0 && menu.span < path_span_count(a) && ImGui::MenuItemEx("Insert anchor here", ""))
+        {
+            m_annotation_path.anchor = insert_path_anchor(a, menu.span, menu.t);
+            record_annotation_edit(*img, "Insert anchor");
+        }
+        item("Simplify path", "Simplify path");
+        item(closed ? "Open path" : "Close path", "Closed", closed);
+        ImGui::Separator();
+    }
+    else if (shape == Annotation::Shape::Text)
+    {
+        item("Edit annotation text", "Edit text");
+        ImGui::Separator();
+    }
+
+    if (becomes_path(shape))
+        item("Convert annotation to path", "Convert to path");
+    item("Rasterize annotation", "Rasterize");
+    item("Duplicate annotation", "Duplicate");
+    item("Bring annotation to front", "Bring to front");
+    item("Send annotation to back", "Send to back");
+    item(locked ? "Unlock annotation" : "Lock annotation", "Locked", locked);
+    item(visible ? "Hide annotation" : "Show annotation", "Visible", visible);
+    // the annotation itself, whether or not an anchor of it is selected, which the Delete key would take first
+    if (ImGui::MenuItemEx("Delete", ICON_MY_TRASH_CAN))
+    {
+        list.erase(list.begin() + i);
+        set_active_annotation(-1);
+        record_annotation_edit(*img, "Delete annotation");
+    }
+    ImGui::EndPopup();
+}
+
+bool HDRViewApp::handle_path_editing()
+{
+    auto      img    = current_image();
+    auto     &io     = ImGui::GetIO();
+    auto     &list   = img->annotations;
+    auto     &pen    = m_annotation_path;
+    const int active = active_annotation();
+    if (active < 0 || list[size_t(active)].shape != Annotation::Shape::Path)
+        return false;
+
+    Annotation       &a      = list[size_t(active)];
+    const VgTransform xform  = viewport_transform();
+    const float       radius = 0.3f * HelloImGui::EmSize();
+    const float2      pixel  = pixel_at_app_pos(io.MousePos);
+    const int         n      = path_anchor_count(a);
+    pen.anchor               = std::min(pen.anchor, n - 1);
+
+    if (m_annotation_drag == AnnotationDrag::PathPoint)
+    {
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+            m_annotation_drag = AnnotationDrag::None;
+        else if (pen.pulling)
+            pull_path_handles(a, pen.point / 3, pixel);
+        else // Alt lets go of the handle across, which makes the anchor a corner
+            move_path_point(a, pen.point, pixel, !io.KeyAlt);
+        return true;
+    }
+    if (m_annotation_drag != AnnotationDrag::None)
+        return false;
+
+    // a path with one anchor draws nothing and could not be taken hold of again
+    const auto discard = [&]
+    {
+        list.erase(list.begin() + active);
+        set_active_annotation(-1);
+    };
+
+    if (pen.drawing)
+    {
+        // A click adds an anchor, and a drag from it pulls the anchor's handles out, until the path is ended: by
+        // Enter or a double click, which leave it open, or by a click on its first anchor, which closes it.
+        // Escape takes the last anchor back.
+        if (ImGui::IsKeyPressed(ImGuiKey_Enter) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter) ||
+            ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+        {
+            pen.drawing = false;
+            if (n < 2)
+                discard();
+        }
+        else if (ImGui::IsKeyPressed(ImGuiKey_Escape))
+        {
+            if (n < 2)
+                discard();
+            else
+            {
+                a.points.resize(size_t(n - 1) * 3);
+                pen.anchor = n - 2;
+            }
+        }
+        else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        {
+            m_annotation_drag_start = a;
+            if (n >= 2 && path_point_at(a, io.MousePos, xform, radius, -1) == 1)
+            {
+                a.closed    = true;
+                pen.drawing = false;
+                pen.anchor  = 0;
+            }
+            else
+            {
+                append_path_anchor(a, pixel);
+                pen.anchor = n;
+                pen.point  = n * 3 + 1;
+                pen.pulling       = true;
+                m_annotation_drag = AnnotationDrag::PathPoint;
+            }
+        }
+        return true;
+    }
+
+    // A double click on the curve puts an anchor there, clear of the ones it has.
+    if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+    {
+        int         span;
+        float       t;
+        const float tolerance =
+            0.25f * HelloImGui::EmSize() + 0.5f * a.stroke_width * stroke_width_scale(a, xform.scale);
+        if (path_point_at(a, io.MousePos, xform, radius, pen.anchor) < 0 &&
+            path_span_at(a, io.MousePos, xform, tolerance, span, t))
+        {
+            pen.anchor = insert_path_anchor(a, span, t);
+            record_annotation_edit(*img, "Insert anchor");
+            return true;
+        }
+    }
+
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+    {
+        // An anchor moves with its handles, or with Alt has them pulled out of it afresh; a handle turns the one
+        // across from it. Anything else is the path's as a whole, and lets go of the anchor.
+        if (const int hit = path_point_at(a, io.MousePos, xform, radius, pen.anchor); hit >= 0)
+        {
+            m_annotation_drag_start = a;
+            pen.point               = hit;
+            pen.anchor              = hit / 3;
+            pen.pulling             = hit % 3 == 1 && io.KeyAlt;
+            m_annotation_drag       = AnnotationDrag::PathPoint;
+            return true;
+        }
+        pen.anchor = -1;
+    }
+    return false;
 }
 
 // How far the cursor must travel before a scribble keeps another point, and how far a point may stray from
@@ -112,6 +339,28 @@ void HDRViewApp::handle_annotate_tool()
     auto        &list  = img->annotations;
     const float2 pixel = pixel_at_app_pos(io.MousePos);
 
+    // A right click on an annotation selects it and opens its menu, which for a path also offers what can
+    // be done to the anchor or the span under the click.
+    if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) && m_annotation_drag == AnnotationDrag::None)
+    {
+        const auto xform = viewport_transform();
+        if (const int i = annotation_at(list, io.MousePos, xform, slop); i >= 0)
+        {
+            set_active_annotation(i);
+            const Annotation &a = list[size_t(i)];
+            m_annotation_menu   = {true};
+            if (const int hit = path_point_at(a, io.MousePos, xform, radius, -1); hit >= 0)
+                m_annotation_path.anchor = (m_annotation_menu.point = hit) / 3;
+            else
+                path_span_at(a, io.MousePos, xform, slop + 0.5f * a.stroke_width * stroke_width_scale(a, xform.scale),
+                             m_annotation_menu.span, m_annotation_menu.t);
+            return;
+        }
+    }
+
+    if (handle_path_editing())
+        return;
+
     // Double-clicking a text annotation on the image edits what it says, which is where it is read.
     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
         if (const int i = annotation_at(list, io.MousePos, viewport_transform(), slop);
@@ -130,7 +379,7 @@ void HDRViewApp::handle_annotate_tool()
         const auto xform  = viewport_transform();
         const int  active = active_annotation();
 
-        // Handles of the annotation already in hand come first: they are drawn over everything, and often
+        // Handles of the annotation already selected come first: they are drawn over everything, and often
         // lie over a neighbor that would otherwise take the click.
         if (active >= 0)
             if (const int h = handle_at(list[size_t(active)], io.MousePos, xform, radius); h >= 0)
@@ -156,10 +405,19 @@ void HDRViewApp::handle_annotate_tool()
         Annotation a = m_annotation_style;
         a.shape      = m_annotation_shape;
         a.points     = {pixel, pixel};
+        a.closed     = false;
+        // a path begins with one anchor, whose handles this drag pulls out, and takes the clicks that follow
+        if (a.shape == Annotation::Shape::Path)
+            a.points = {pixel, pixel, pixel};
         list.push_back(a);
         set_active_annotation(int(list.size()) - 1);
         m_annotation_drag       = AnnotationDrag::Creating;
         m_annotation_drag_start = a;
+        if (a.shape == Annotation::Shape::Path)
+        {
+            m_annotation_path = {true, 0, 1, true};
+            m_annotation_drag = AnnotationDrag::PathPoint;
+        }
         return;
     }
 
@@ -411,7 +669,7 @@ void HDRViewApp::draw_annotations_window()
     ImGui::Checkbox("Show annotations in viewport", &m_draw_annotations);
     ImGui::PopStyleVar();
 
-    // One row of controls, editing whichever annotation is in hand, or the look the next one will be drawn
+    // One row of controls, editing whichever annotation is selected, or the look the next one will be drawn
     // with when none is. The same widgets either way, so there is nothing to learn twice.
     Annotation &edited = active >= 0 ? list[size_t(active)] : m_annotation_style;
     draw_annotation_controls(edited);
@@ -426,7 +684,7 @@ void HDRViewApp::draw_annotations_window()
     }
 
     // Applied after the list is drawn: removing a row mid-list renumbers the ones still to come.
-    int erase = -1;
+    int erase = -1, rasterize = -1;
 
     // Where the rows are, so a drag can say which one the cursor is over.
     float first_row_top = 0.f, row_height = 0.f;
@@ -450,8 +708,10 @@ void HDRViewApp::draw_annotations_window()
         // Square, and big enough for the widest glyph any of these buttons draws: an icon is wider than the
         // font size it is drawn at, so a square of that would clip it.
         float side = ImGui::GetTextLineHeight();
-        for (const char *icon : {ICON_MY_VISIBILITY, ICON_MY_VISIBILITY_OFF, ICON_MY_LOCK, ICON_MY_LOCK_OPEN,
-                                 ICON_MY_SMOOTH, ICON_MY_POLYLINE, ICON_MY_FONT, ICON_MY_TRASH_CAN})
+        for (const char *icon :
+             {ICON_MY_VISIBILITY, ICON_MY_VISIBILITY_OFF, ICON_MY_LOCK, ICON_MY_LOCK_OPEN, ICON_MY_SMOOTH,
+              ICON_MY_POLYLINE, ICON_MY_FONT, ICON_MY_TRASH_CAN, ICON_MY_BRUSH, ICON_MY_SHAPE_PATH, ICON_MY_LINK,
+              ICON_MY_UNLINK})
             side = std::max(side, ImGui::CalcTextSize(icon).x);
         const ImVec2 icon_sz{side, side};
 
@@ -488,6 +748,9 @@ void HDRViewApp::draw_annotations_window()
 
             const float row_x = ImGui::GetCursorPosX();
             const float row_w = ImGui::GetContentRegionAvail().x;
+            // the buttons the row ends with: rasterize and delete, and before them one that makes it a path
+            const bool  convertible = becomes_path(a.shape);
+            const float ending      = (convertible ? 3.f : 2.f) * icon_sz.x;
 
             // The highlight goes down first and spans the row, with everything else drawn back over it,
             // so selecting reads across the whole row.
@@ -496,6 +759,13 @@ void HDRViewApp::draw_annotations_window()
                                   ImGuiSelectableFlags_AllowOverlap | ImGuiSelectableFlags_SpanAllColumns,
                                   ImVec2(0.f, icon_sz.y)))
                 set_active_annotation(i);
+
+            // a right click selects the row's annotation and opens its menu
+            if (ImGui::IsItemHovered() && ImGui::IsMouseReleased(ImGuiMouseButton_Right))
+            {
+                set_active_annotation(i);
+                m_annotation_menu = {true};
+            }
 
             // Which row a press took hold of. ImGui's active item cannot say: its id is this row's index,
             // and reordering moves annotations between indices, so it would stay on the row number and the
@@ -533,6 +803,9 @@ void HDRViewApp::draw_annotations_window()
                                 "Draw this scribble as a curve through its points."))
                     m_annotation_style.smooth = a.smooth;
             }
+            else if (a.shape == Annotation::Shape::Path)
+                flat_toggle(ICON_MY_LINK, ICON_MY_UNLINK, a.closed,
+                            "Join this path's last anchor to its first.");
             else if (a.shape == Annotation::Shape::Text)
             {
                 if (ImGui::FlatButton(ICON_MY_FONT, false, icon_sz))
@@ -560,7 +833,7 @@ void HDRViewApp::draw_annotations_window()
                 if (!ImGui::IsAnyItemActive())
                     ImGui::SetKeyboardFocusHere();
 
-                const float field_w = row_x + row_w - icon_sz.x - ImGui::GetCursorPosX();
+                const float field_w = row_x + row_w - ending - ImGui::GetCursorPosX();
 
                 ImGui::SetNextItemWidth(field_w);
                 const bool typed = ImGui::InputTextWithHint("##rename", a.display_label().c_str(), m_annotation_rename,
@@ -600,7 +873,7 @@ void HDRViewApp::draw_annotations_window()
             }
             else
             {
-                const float name_w = row_x + row_w - icon_sz.x - ImGui::GetCursorPosX() -
+                const float name_w = row_x + row_w - ending - ImGui::GetCursorPosX() -
                                      ImGui::CalcTextSize(annotation_shape_icon(a.shape)).x - ImGui::CalcTextSize(" ").x;
                 ImGui::TextUnformatted(
                     fmt::format("{} {}", annotation_shape_icon(a.shape), row_name(a, name_w)).c_str());
@@ -615,7 +888,24 @@ void HDRViewApp::draw_annotations_window()
             }
 
             ImGui::SameLine(0.f, 0.f);
-            ImGui::SetCursorPosX(row_x + row_w - icon_sz.x);
+            ImGui::SetCursorPosX(row_x + row_w - ending);
+            if (convertible)
+            {
+                if (ImGui::FlatButton(ICON_MY_SHAPE_PATH, false, icon_sz))
+                {
+                    a = to_path(a);
+                    set_active_annotation(i);
+                }
+                ImGui::SetItemTooltip("Make this a path, whose anchors and handles the annotate tool edits.");
+                ImGui::SameLine();
+            }
+            ImGui::BeginDisabled(!can_edit(img));
+            if (ImGui::FlatButton(ICON_MY_BRUSH, false, icon_sz))
+                rasterize = i;
+            ImGui::EndDisabled();
+            ImGui::SetItemTooltip("Rasterize: paint this annotation into the image's pixels and remove it. Undo "
+                                  "brings it back.");
+            ImGui::SameLine();
             if (ImGui::FlatButton(ICON_MY_TRASH_CAN, false, icon_sz))
                 erase = i;
             ImGui::SetItemTooltip("Delete this annotation.");
@@ -644,7 +934,7 @@ void HDRViewApp::draw_annotations_window()
             list.erase(list.begin() + m_annotation_row_drag);
             list.insert(list.begin() + to, moved);
 
-            // What is in hand is the annotation, not the row it was in, so the selection follows it.
+            // What is selected is the annotation, not the row it was in, so the selection follows it.
             if (active == m_annotation_row_drag)
                 set_active_annotation(to);
             else if (active > m_annotation_row_drag && active <= to)
@@ -656,13 +946,19 @@ void HDRViewApp::draw_annotations_window()
         }
     }
 
+    if (rasterize >= 0)
+    {
+        m_annotation_renaming = -1;
+        rasterize_annotations({rasterize});
+    }
+
     if (erase >= 0)
     {
         // The row being renamed is about to be a different annotation, or none.
         m_annotation_renaming = -1;
 
         list.erase(list.begin() + erase);
-        // The rows after it have shifted down, so what was in hand has to shift with them.
+        // The rows after it have shifted down, so what was selected has to shift with them.
         if (active == erase)
             set_active_annotation(-1);
         else if (active > erase)
@@ -855,7 +1151,7 @@ void HDRViewApp::draw_annotation_controls(Annotation &a, float width)
         restyled |= size_drag("width", a.stroke_width, a.stroke_width_relative, 0.05f, 0.01f, 512.f,
                               viewport_transform().scale, ImGui::GetContentRegionAvail().x);
 
-        // Restyling the annotation in hand also sets what the next one will look like, so a color or a
+        // Restyling the selected annotation also sets what the next one will look like, so a color or a
         // width chosen once carries forward instead of being forgotten when the selection is dropped.
         if (restyled && &a != &m_annotation_style)
         {

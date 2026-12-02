@@ -370,6 +370,43 @@ void HDRViewApp::draw_tool_decorations() const
                                      i == hot ? ImGui::GetColorU32(ImGuiCol_ButtonActive) : IM_COL32_WHITE);
             draw_list->AddRect(at - r, at + r, IM_COL32_BLACK);
         }
+
+        // A path shows its anchors, the selected one lit, with its handles on stalks; and while it is being
+        // drawn, where the next click would take it.
+        const int n = path_anchor_count(a);
+        if (const int k = m_annotation_path.anchor; k >= 0 && k < n)
+            for (int index : {k * 3, k * 3 + 2})
+            {
+                const bool unused = !a.closed && (index == 0 || index == n * 3 - 1);
+                if (unused || a.points[size_t(index)] == a.points[size_t(k) * 3 + 1])
+                    continue;
+                const float2 at = xform.to_screen(a.points[size_t(index)]);
+                draw_list->AddLine(xform.to_screen(a.points[size_t(k) * 3 + 1]), at, IM_COL32_BLACK, 2.f);
+                draw_list->AddLine(xform.to_screen(a.points[size_t(k) * 3 + 1]), at, IM_COL32_WHITE, 1.f);
+                draw_list->AddCircleFilled(at, radius, IM_COL32_WHITE);
+                draw_list->AddCircle(at, radius, IM_COL32_BLACK);
+            }
+        for (int k = 0; k < n; ++k)
+        {
+            const float2 at = xform.to_screen(a.points[size_t(k) * 3 + 1]);
+            draw_list->AddRectFilled(at - radius, at + radius,
+                                     k == m_annotation_path.anchor ? ImGui::GetColorU32(ImGuiCol_ButtonActive)
+                                                                   : IM_COL32_WHITE);
+            draw_list->AddRect(at - radius, at + radius, IM_COL32_BLACK);
+        }
+        // The span the next click would add, drawn as the path is: from the last anchor by the handle it leaves
+        // by, to the mouse, or over the first anchor to it by the handle it is reached by, which closes the path.
+        if (m_annotation_path.drawing && n > 0 && m_annotation_drag == AnnotationDrag::None && mouse_over_viewport())
+        {
+            const float2 mouse{ImGui::GetIO().MousePos};
+            const bool   closes = n >= 2 && path_point_at(a, mouse, xform, radius, -1) == 1;
+            const size_t last   = size_t(n) * 3 - 2;
+            draw_list->AddBezierCubic(xform.to_screen(a.points[last]), xform.to_screen(a.points[last + 1]),
+                                      closes ? xform.to_screen(a.points[0]) : mouse,
+                                      closes ? xform.to_screen(a.points[1]) : mouse,
+                                      ImGui::ColorConvertFloat4ToU32(a.stroke_color),
+                                      std::max(1.f, a.stroke_width * stroke_width_scale(a, xform.scale)));
+        }
     }
 
     ImGui::PopFont();

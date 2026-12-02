@@ -358,40 +358,64 @@ preview shows. Keep preview logic in `src/edit/`, not in `HDRViewApp`.
 
 ### Tools
 What the mouse does over the viewport is a `Tool` (`src/edit/tool.h`), one per `MouseMode_` in a `Toolbox`
-(`src/edit/toolbox.h`), which also holds the tool in hand, the paint colors, the measurements kept and their user
-settings, and draws the palette's contents; `HDRViewApp` owns one and knows the tools through it alone. A tool has
-its name, icon and shortcut, and four things called once a frame for the tool in hand only, with no widgets to build
-or keep in step: `update()` responds to the mouse and keyboard, read from Dear ImGui directly, `draw()` draws its
+(`src/edit/toolbox.h`), which also holds the selected tool, the paint colors, the measurements kept and their user
+settings, and draws the palette's contents; `HDRViewApp` owns one and knows the tools through it alone. A tool has its
+name, icon and shortcut, and four things called once a frame for the selected tool only, with no widgets to build or
+keep in step: `update()` responds to the mouse and keyboard, read from Dear ImGui directly, `draw()` draws its
 decorations over the viewport, `draw_options()` draws its settings into the top toolbar in place of the view's
 exposure controls, led by the tool's icon (`ToolContext::icon`), and `finish()` ends whatever spans frames before an
 undo, an edit command or another tool changes the image. A tool reads its keys through `tool_shortcut()`, a global
-route in Dear ImGui's shortcut routing, which a focused window, a text field or an open popup outranks. A tool sees the application through a `ToolContext`: the `EditContext`, the foreground and background
-`PaintColors` (linear, in the image's own primaries, each with an exposure in stops), and the view's transforms. The
-pan, select, inspector and annotate tools are `LambdaTool`s wrapping state `HDRViewApp` keeps (`app-tools.cpp`); the
-eyedropper, brush, eraser, clone stamp, line, gradient and ruler are free of the application, in `src/edit/tools/`,
-as are the color wells the tool palette ends with (`draw_paint_color_wells()`). Each saves its settings under its
-name in the user settings. Each drag of the ruler adds a `Measurement` to `ToolContext::measurements`, a list every
-image shares, which the pixel inspector shows after its watched pixels and the viewport draws with them. The
-palette's title-bar button widens it to two buttons across, with the wells twice the size and a button between them
-that swaps the two colors.
+route in Dear ImGui's shortcut routing, which a focused window, a text field or an open popup outranks. A tool sees
+the application through a `ToolContext`: the `EditContext`, the foreground and background `PaintColors` (linear, in
+the image's own primaries, each with an exposure in stops), and the view's transforms. The pan, select, inspector and
+annotate tools are `LambdaTool`s wrapping state `HDRViewApp` keeps (`app-tools.cpp`); the eyedropper, brush, eraser,
+clone stamp, line, gradient and ruler are free of the application, in `src/edit/tools/`, as are the color wells the
+tool palette ends with (`draw_paint_color_wells()`). Each saves its settings under its name in the user settings. Each
+drag of the ruler adds a `Measurement` to `ToolContext::measurements`, a list every image shares, which the pixel
+inspector shows after its watched pixels and the viewport draws with them. The palette's title-bar button widens it to
+two buttons across, with the wells twice the size and a button between them that swaps the two colors.
 
-A brush tool paints through a `PaintStroke` (`src/edit/stroke.h`), one from mouse down to mouse up and one undo
-entry. The stroke keeps a coverage mask and the pixels as they were, in 64 by 64 tiles saved as a stamp first reaches
-them, and shows `original` with the paint laid over by `opacity * coverage`; each stamp of the `Brush` mask builds
-the coverage up by the share of the flow that its travel is of the brush's width, so one pass lays down the flow
-however closely the stamps are spaced. So a clone stamp reads the image as it was when the stroke began, and undo
-(`ChannelRectsUndo`) holds only the tiles touched. `add_point()` only collects stamps, along version 1's Yuksel curves
-(`rasterdraw.h`); `flush()`, once a frame, composites the tiles they reach across the worker threads, one tile to a
-task, and then uploads them from the main thread, the only one that may touch the graphics API. The image's
-statistics are paused meanwhile (`Image::stats_paused`) and computed once the stroke ends. The line and the
-gradient are single edits through `modify_group()`, by `line_coverage()` (a rectangle whose ends run from square to
-round) and `gradient_sample()` in `src/shared/edits.h`. Both are a `LaidTool`: the image shader previews what a drag lays
-(`EDIT_LINE`, `EDIT_GRADIENT`) through `ToolContext::preview`, while it is dragged and while it then waits, its ends
-and settings adjustable, for Apply or Enter, unless Auto-apply lays it on release; anything that finishes the tool
-drops it. A brush shows one stamp under the mouse the same way (`EDIT_BRUSH`, by `brush_opacity()`, which also
+A brush tool paints through a `PaintStroke` (`src/edit/stroke.h`), one from mouse down to mouse up and one undo entry.
+The stroke keeps a coverage mask and the pixels as they were, in 64 by 64 tiles saved as a stamp first reaches them,
+and shows `original` with the paint laid over by `opacity * coverage`; each stamp of the `Brush` mask builds the
+coverage up by the share of the flow that its travel is of the brush's width, so one pass lays down the flow however
+closely the stamps are spaced. So a clone stamp reads the image as it was when the stroke began, and undo
+(`ChannelRectsUndo`) holds only the tiles touched. `add_point()` only collects stamps, along the curve a scribble is
+smoothed by (`catmull_rom_bezier()`); `flush()`, once a frame, composites the tiles they reach across the worker
+threads, one tile to a task, and then uploads them from the main thread, the only one that may touch the graphics API.
+The image's statistics are paused meanwhile (`Image::stats_paused`) and computed once the stroke ends. The line and
+the gradient are single edits through `modify_group()`, by `line_coverage()` (a rectangle whose ends run from square
+to round) and `gradient_sample()` in `src/shared/edits.h`. Both are a `LaidTool`: the image shader previews what a
+drag lays (`EDIT_LINE`, `EDIT_GRADIENT`) through `ToolContext::preview`, while it is dragged and while it then waits,
+its ends and settings adjustable, for Apply or Enter, unless Auto-apply lays it on release; anything that finishes the
+tool drops it. A brush shows one stamp under the mouse the same way (`EDIT_BRUSH`, by `brush_opacity()`, which also
 builds the `Brush` mask; the clone stamp's reads the pixels around its source) until a stroke begins.
 `tests/test_paint.cpp` covers the brush, the strokes, the line and the gradient with no window;
 `tests/gui/test_gui_tools.cpp` drags each tool over an image.
+
+The annotate tool's pen draws a `Shape::Path`, a chain of cubic Beziers held three points to an anchor
+(`annotations.h`, under "Paths"): a click adds an anchor and a drag from it pulls its handles out, until Enter or a
+double click ends the path or a click on its first anchor closes it. Afterwards a drag moves an anchor or a handle,
+Alt letting go of the handle across; a double click on the curve inserts an anchor, and Delete removes the selected
+one. A right click on an annotation, or on its row in the panel, opens `draw_annotation_menu()`.
+`HDRViewApp::handle_path_editing()` holds the interaction, over the path functions `tests/test_annotations.cpp`
+covers. `simplify_path()` takes a path down to a number of spans by the two-to-one removal of Wang et al. (SIGGRAPH
+Asia 2023), `merge_cubics()`, from a priority queue ordered by how far each removal would move the curve from where it
+ran at the start; the menu asks for three quarters of the spans.
+
+An edit of the annotations is an entry in the image's history. Nothing that edits them says so: once a frame, with no
+drag under way, no widget held and nothing being typed, `record_annotation_edit()` (`src/edit/undo.h`) compares the
+list with `Image::annotations_recorded` and adds an `AnnotationsUndo` holding the whole list before and after, named
+by `describe_annotation_edit()`. Such an entry reports `changes_pixels()` false, so it leaves the image unmodified,
+bumps no content version, and steps on an image that refuses pixel edits. Rasterizing is the one annotation edit that
+carries pixels too.
+
+An annotation is painted into the pixels by `rasterize_annotations()` (`src/edit/rasterize.h`), from its row in the
+Annotations panel or the two actions: one undo entry, which also brings the annotation back. `rasterize_vg()` runs the
+same `VgCommand`s the overlay draws into `PaintCoat`s of coverage, by distance to the flattened paths and a winding
+count for fills, with text set by a stb_truetype of its own from the font files Dear ImGui holds, since Dear ImGui's
+is compiled out where FreeType draws its text. Sizes given in screen pixels come out as the current zoom shows them,
+and colors go from the screen's sRGB into the image's linear primaries.
 
 ### Image I/O: pluggable loader registry
 `src/imageio/image_loader.h` declares `BackgroundImageLoader`, which loads images asynchronously (off the
