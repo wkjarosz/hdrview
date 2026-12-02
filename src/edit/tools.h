@@ -45,6 +45,3 @@ void draw_paint_color_wells(PaintColors &colors, const std::function<float4(floa
 */
 void draw_measurement(ImDrawList *draw_list, const Measurement &m, float2 start, float2 end,
                       const std::string &label = "");
-
-/// Draw the elliptical outline of a tool's footprint in black and white, visible over any image.
-void draw_tool_outline(ImDrawList *draw_list, float2 center, float2 radii, float degrees);

@@ -19,13 +19,6 @@
 #include <limits>
 #include <optional>
 
-void draw_tool_outline(ImDrawList *draw_list, float2 center, float2 radii, float degrees)
-{
-    const float rot = float(M_PI) * degrees / 180.f;
-    draw_list->AddEllipse(center, radii, IM_COL32_BLACK, rot, 0, 2.f);
-    draw_list->AddEllipse(center, radii, IM_COL32_WHITE, rot, 0, 1.f);
-}
-
 namespace
 {
 
@@ -249,9 +242,13 @@ protected:
 
     void draw_brush(const ToolContext &ctx, int2 pixel) const
     {
-        const float r = m_brush.radius() * ctx.zoom;
-        draw_tool_outline(ImGui::GetBackgroundDrawList(), ctx.app_pos_at_pixel(float2(pixel) + 0.5f),
-                          float2{r, r * m_brush.roundness()}, m_brush.angle());
+        // the brush's footprint, in black and white so it is visible over any image
+        const float  r      = m_brush.radius() * ctx.zoom;
+        const float2 center = ctx.app_pos_at_pixel(float2(pixel) + 0.5f), radii{r, r * m_brush.roundness()};
+        const float  rot    = float(M_PI) * m_brush.angle() / 180.f;
+        auto         dl     = ImGui::GetBackgroundDrawList();
+        dl->AddEllipse(center, radii, IM_COL32_BLACK, rot, 0, 2.f);
+        dl->AddEllipse(center, radii, IM_COL32_WHITE, rot, 0, 1.f);
     }
 
     Brush                        m_brush;
