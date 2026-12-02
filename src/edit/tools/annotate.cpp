@@ -18,7 +18,7 @@
 #include "imgui_ext.h"
 
 #include "imgui_internal.h"
-#include <fmt/format.h>
+#include <spdlog/fmt/fmt.h>
 #include <hello_imgui/hello_imgui.h>
 #include <numeric>
 
