@@ -1000,6 +1000,44 @@ void HDRViewApp::draw_shape_picker(bool named, bool labeled)
     ImGui::SetItemTooltip("Which shape the annotate tool draws next.");
 }
 
+void HDRViewApp::draw_shape_flyout()
+{
+    // a mark in the button's corner, as a palette has on a tool that keeps others behind it
+    const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+    const float  s = 0.13f * (hi.x - lo.x), inset = 0.06f * (hi.x - lo.x);
+    const ImVec2 corner(hi.x - inset, hi.y - inset);
+    ImGui::GetWindowDrawList()->AddTriangleFilled(ImVec2(corner.x - s, corner.y), corner,
+                                                  ImVec2(corner.x, corner.y - s), ImGui::GetColorU32(ImGuiCol_Text));
+
+    // Held down this long the button opens its shapes, where a click would have chosen the tool. The popup then
+    // keeps the release from the button, so it is not also taken as that click.
+    constexpr float k_hold = 0.35f;
+    if (!ImGui::IsPopupOpen("##AnnotationShapes") &&
+        ((ImGui::IsItemActive() && ImGui::GetIO().MouseDownDuration[ImGuiMouseButton_Left] > k_hold) ||
+         ImGui::IsItemClicked(ImGuiMouseButton_Right)))
+        ImGui::OpenPopup("##AnnotationShapes");
+
+    if (!ImGui::BeginPopup("##AnnotationShapes"))
+        return;
+    // across a palette that runs down, and down one that runs across
+    for (int n = 0; n < int(Annotation::Shape::COUNT); ++n)
+    {
+        const auto shape    = Annotation::Shape(n);
+        bool       selected = shape == m_annotation_shape;
+        if (n && m_tool_palette_vertical)
+            ImGui::SameLine();
+        if (ImGui::IconButton(fmt::format("{}##{}", annotation_shape_icon(shape), annotation_shape_name(shape)).c_str(),
+                              &selected))
+        {
+            set_annotation_shape(shape);
+            set_mouse_mode(MouseMode_Annotate);
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SetItemTooltip("%s", annotation_shape_name(shape));
+    }
+    ImGui::EndPopup();
+}
+
 void HDRViewApp::draw_font_popup(Annotation &a, const ImVec2 &frame_padding, float item_spacing_x)
 {
     if (!ImGui::BeginPopup("##font"))

@@ -486,6 +486,27 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             app->action(annotate).callback();
         IM_CHECK_STR_EQ(app->action(annotate).icon.c_str(), ICON_MY_SHAPE_PATH);
 
+        // Held down, the tool's palette button opens the shapes it draws, one button to each, where a click only
+        // chooses the tool: the rectangle chosen there, and then the path again.
+        show_palette(ctx);
+        ctx->SetRef("");
+        for (const char *icon : {ICON_MY_SHAPE_RECT, ICON_MY_SHAPE_PATH})
+        {
+            const string button = palette_tool_ref(annotate);
+            IM_CHECK(app->action(annotate).icon != icon);
+            ctx->MouseMove(button.c_str());
+            ctx->MouseDown(ImGuiMouseButton_Left);
+            ctx->SleepNoSkip(0.6f, 1.f / 30.f);
+            ctx->MouseUp(ImGuiMouseButton_Left);
+            ctx->Yield(2);
+            const Annotation::Shape shape = icon == string(ICON_MY_SHAPE_RECT) ? Annotation::Shape::Rect
+                                                                                : Annotation::Shape::Path;
+            ctx->ItemClick((string("//$FOCUSED/") + icon + "##" + annotation_shape_name(shape)).c_str());
+            ctx->Yield(2);
+            IM_CHECK_STR_EQ(app->action(annotate).icon.c_str(), icon);
+            IM_CHECK_EQ(app->mouse_mode(), MouseMode(MouseMode_Annotate));
+        }
+
         const float2 size{img->size()};
         auto         pos   = [app, size](float2 t) { return app->app_pos_at_pixel(t * size); };
         auto         click = [ctx, &pos](float2 t)

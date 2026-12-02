@@ -703,6 +703,12 @@ private:
     */
     void draw_annotation_controls(Annotation &a, float width = 0.f);
     void draw_shape_picker(bool named, bool labeled);
+    /// The shapes behind the annotate tool's palette button, the item just drawn: a mark on it and a popup of them.
+    /**
+        Holding the button down, or a right click on it, opens the popup, one button to a shape. Choosing one sets
+        what the tool draws and selects the tool.
+    */
+    void draw_shape_flyout();
     /// Face and size for a text annotation, in a popup off its row's font button.
     void draw_font_popup(Annotation &a, const ImVec2 &frame_padding, float item_spacing_x);
     void draw_about_dialog(bool &);
