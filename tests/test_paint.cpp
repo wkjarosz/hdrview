@@ -464,20 +464,20 @@ namespace
 
 const Box2i k_canvas{int2{0}, int2{200, 150}};
 
-/// The coats of \p a on a 200 by 150 canvas, at \p scale screen pixels per image pixel.
-std::vector<PaintCoat> coats_of(const Annotation &a, float scale = 1.f, const FontLookup &fonts = {})
+/// The coverage masks of \p a on a 200 by 150 canvas, at \p scale screen pixels per image pixel.
+std::vector<CoverageMask> masks_of(const Annotation &a, float scale = 1.f, const FontLookup &fonts = {})
 {
     return rasterize_vg(to_vg_commands({a}, scale), scale, k_canvas, fonts);
 }
 
-double total(const PaintCoat &coat)
+double total(const CoverageMask &mask)
 {
     double sum = 0.;
-    for (int i = 0; i < coat.coverage.num_elements(); ++i) sum += coat.coverage(i);
+    for (int i = 0; i < mask.coverage.num_elements(); ++i) sum += mask.coverage(i);
     return sum;
 }
 
-float covered(const PaintCoat &coat, int2 p) { return coat.box.contains(p) ? coat.coverage(p - coat.box.min) : 0.f; }
+float covered(const CoverageMask &mask, int2 p) { return mask.box.contains(p) ? mask.coverage(p - mask.box.min) : 0.f; }
 
 /// An annotation of \p shape between two points, stroked \p width image pixels wide and not filled.
 Annotation shape_between(Annotation::Shape shape, float2 p0, float2 p1, float width)
@@ -499,48 +499,48 @@ TEST_CASE("A rasterized shape covers its area when filled, its length times its 
     // an ellipse of radii 40 and 30, filled and not stroked
     Annotation ellipse = shape_between(Annotation::Shape::Ellipse, float2{40.f, 30.f}, float2{120.f, 90.f}, 0.f);
     ellipse.fill_color = float4{1.f};
-    auto coats         = coats_of(ellipse);
-    REQUIRE(coats.size() == 1);
-    CHECK(total(coats[0]) == doctest::Approx(pi * 40. * 30.).epsilon(0.005));
+    auto masks         = masks_of(ellipse);
+    REQUIRE(masks.size() == 1);
+    CHECK(total(masks[0]) == doctest::Approx(pi * 40. * 30.).epsilon(0.005));
 
     // a circle of radius 30 stroked 4 wide; a width of 8 screen pixels at twice the zoom gives the same stroke
     Annotation circle = shape_between(Annotation::Shape::Ellipse, float2{40.f, 30.f}, float2{100.f, 90.f}, 4.f);
-    coats             = coats_of(circle);
-    REQUIRE(coats.size() == 1);
-    CHECK(total(coats[0]) == doctest::Approx(2. * pi * 30. * 4.).epsilon(0.01));
+    masks             = masks_of(circle);
+    REQUIRE(masks.size() == 1);
+    CHECK(total(masks[0]) == doctest::Approx(2. * pi * 30. * 4.).epsilon(0.01));
     circle.stroke_width          = 8.f;
     circle.stroke_width_relative = false;
-    CHECK(total(coats_of(circle, 2.f)[0]) == doctest::Approx(total(coats[0])));
+    CHECK(total(masks_of(circle, 2.f)[0]) == doctest::Approx(total(masks[0])));
 
     // For a rectangle from (10, 10) to (50, 40), the fill stops at its edge. A stroke 2 wide covers a pixel to
     // either side of the edge, with sharp corners.
     Annotation rect = shape_between(Annotation::Shape::Rect, float2{10.f, 10.f}, float2{50.f, 40.f}, 2.f);
     rect.fill_color = float4{1.f};
-    coats           = coats_of(rect);
-    REQUIRE(coats.size() == 2);
-    CHECK(total(coats[0]) == doctest::Approx(40. * 30.));
-    CHECK(covered(coats[0], int2{10, 25}) == 1.f);
-    CHECK(covered(coats[0], int2{9, 25}) == 0.f);
-    CHECK(covered(coats[1], int2{9, 25}) == 1.f);
-    CHECK(covered(coats[1], int2{10, 25}) == 1.f);
-    CHECK(covered(coats[1], int2{8, 25}) == 0.f);
-    CHECK(covered(coats[1], int2{11, 25}) == 0.f);
-    CHECK(covered(coats[1], int2{9, 9}) == 1.f);
+    masks           = masks_of(rect);
+    REQUIRE(masks.size() == 2);
+    CHECK(total(masks[0]) == doctest::Approx(40. * 30.));
+    CHECK(covered(masks[0], int2{10, 25}) == 1.f);
+    CHECK(covered(masks[0], int2{9, 25}) == 0.f);
+    CHECK(covered(masks[1], int2{9, 25}) == 1.f);
+    CHECK(covered(masks[1], int2{10, 25}) == 1.f);
+    CHECK(covered(masks[1], int2{8, 25}) == 0.f);
+    CHECK(covered(masks[1], int2{11, 25}) == 0.f);
+    CHECK(covered(masks[1], int2{9, 9}) == 1.f);
 
     // a line 4 wide through pixel centers, with square ends and a one-pixel antialiased edge along its sides
-    coats = coats_of(shape_between(Annotation::Shape::Line, float2{20.5f, 20.5f}, float2{60.5f, 20.5f}, 4.f));
-    REQUIRE(coats.size() == 1);
-    CHECK(covered(coats[0], int2{20, 20}) == 1.f);
-    CHECK(covered(coats[0], int2{19, 22}) == 0.f);
-    CHECK(covered(coats[0], int2{19, 20}) == 0.f);
-    CHECK(covered(coats[0], int2{40, 22}) == doctest::Approx(0.5f));
-    CHECK(covered(coats[0], int2{40, 23}) == 0.f);
+    masks = masks_of(shape_between(Annotation::Shape::Line, float2{20.5f, 20.5f}, float2{60.5f, 20.5f}, 4.f));
+    REQUIRE(masks.size() == 1);
+    CHECK(covered(masks[0], int2{20, 20}) == 1.f);
+    CHECK(covered(masks[0], int2{19, 22}) == 0.f);
+    CHECK(covered(masks[0], int2{19, 20}) == 0.f);
+    CHECK(covered(masks[0], int2{40, 22}) == doctest::Approx(0.5f));
+    CHECK(covered(masks[0], int2{40, 23}) == 0.f);
 
     // mirroring a shape about the diagonal mirrors its coverage
     Annotation arrow = shape_between(Annotation::Shape::Arrow, float2{10.f, 20.f}, float2{50.f, 70.f}, 3.f);
     Annotation mirrored = arrow;
     for (auto &p : mirrored.points) p = float2{p.y, p.x};
-    const auto one = coats_of(arrow), other = coats_of(mirrored);
+    const auto one = masks_of(arrow), other = masks_of(mirrored);
     REQUIRE(one.size() == 2);
     REQUIRE(other.size() == 2);
     for (size_t c = 0; c < 2; ++c)
@@ -552,19 +552,19 @@ TEST_CASE("A rasterized shape covers its area when filled, its length times its 
     Annotation scribble = shape_between(Annotation::Shape::Freehand, float2{20.5f, 20.5f}, float2{20.5f, 100.5f}, 3.f);
     scribble.points     = {float2{20.5f, 20.5f}, float2{90.5f, 40.5f}, float2{40.5f, 70.5f}, float2{120.5f, 100.5f}};
     scribble.smooth     = true;
-    coats               = coats_of(scribble);
-    REQUIRE(coats.size() == 1);
-    for (const auto &p : scribble.points) CHECK(covered(coats[0], int2{p}) == 1.f);
+    masks               = masks_of(scribble);
+    REQUIRE(masks.size() == 1);
+    for (const auto &p : scribble.points) CHECK(covered(masks[0], int2{p}) == 1.f);
     // between points the curve bows away from the polyline's chords, so it is longer
     scribble.smooth = false;
-    CHECK(total(coats_of(scribble)[0]) < total(coats[0]));
+    CHECK(total(masks_of(scribble)[0]) < total(masks[0]));
 
     scribble.points       = {float2{10.f, 10.f}, float2{50.f, 10.f}, float2{10.f, 50.f}};
     scribble.fill_color   = float4{1.f};
     scribble.stroke_width = 0.f;
-    coats                 = coats_of(scribble);
-    REQUIRE(coats.size() == 1);
-    CHECK(total(coats[0]) == doctest::Approx(800.).epsilon(0.005));
+    masks                 = masks_of(scribble);
+    REQUIRE(masks.size() == 1);
+    CHECK(total(masks[0]) == doctest::Approx(800.).epsilon(0.005));
 
     // a closed path of four anchors whose handles make a circle of radius 40 fills its area
     Annotation ring;
@@ -580,9 +580,9 @@ TEST_CASE("A rasterized shape covers its area when filled, its length times its 
         const float2 turn{-out.y, out.x};
         for (float side : {-1.f, 0.f, 1.f}) ring.points.push_back(center + 40.f * (out + side * 0.5522847f * turn));
     }
-    coats = coats_of(ring);
-    REQUIRE(coats.size() == 1);
-    CHECK(total(coats[0]) == doctest::Approx(pi * 40. * 40.).epsilon(0.005));
+    masks = masks_of(ring);
+    REQUIRE(masks.size() == 1);
+    CHECK(total(masks[0]) == doctest::Approx(pi * 40. * 40.).epsilon(0.005));
 
     // A closed path's stroke joins at its first anchor as at the others: a square path has the same coverage at
     // its first corner and at the opposite corner.
@@ -591,11 +591,11 @@ TEST_CASE("A rasterized shape covers its area when filled, its length times its 
     square.points.clear();
     for (float2 corner : {float2{40.5f, 40.5f}, float2{80.5f, 40.5f}, float2{80.5f, 80.5f}, float2{40.5f, 80.5f}})
         square.points.insert(square.points.end(), 3, corner);
-    coats = coats_of(square);
-    REQUIRE(coats.size() == 1);
+    masks = masks_of(square);
+    REQUIRE(masks.size() == 1);
     for (int d = 0; d <= 4; ++d)
-        CHECK(covered(coats[0], int2{40 - d, 40 - d}) == doctest::Approx(covered(coats[0], int2{80 + d, 80 + d})));
-    CHECK(covered(coats[0], int2{38, 38}) == 1.f);
+        CHECK(covered(masks[0], int2{40 - d, 40 - d}) == doctest::Approx(covered(masks[0], int2{80 + d, 80 + d})));
+    CHECK(covered(masks[0], int2{38, 38}) == 1.f);
 
     // A rectangle, ellipse or line converted to a path covers the same pixels. Other shapes stay unchanged.
     for (auto shape : {Annotation::Shape::Rect, Annotation::Shape::Ellipse, Annotation::Shape::Line})
@@ -609,7 +609,7 @@ TEST_CASE("A rasterized shape covers its area when filled, its length times its 
         const Annotation now = to_path(was);
         CHECK(now.shape == Annotation::Shape::Path);
         CHECK(now.closed == (shape != Annotation::Shape::Line));
-        const auto before = coats_of(was), after = coats_of(now);
+        const auto before = masks_of(was), after = masks_of(now);
         REQUIRE(before.size() == after.size());
         // We allow a tenth of a pixel's coverage. The path's curves are flattened to within a twentieth of a
         // pixel, an ellipse is drawn as chords, and a rectangle's corner pixels are computed by another rule.
@@ -701,23 +701,23 @@ TEST_CASE("Rasterized text lies in the box set by its size and alignment, and sc
     a.points    = {float2{50.f, 40.f}, float2{50.f, 40.f}};
     auto ink    = [&fonts](const Annotation &t, float scale = 1.f)
     {
-        auto coats = coats_of(t, scale, fonts);
-        REQUIRE(coats.size() == 1);
-        return coats[0];
+        auto masks = masks_of(t, scale, fonts);
+        REQUIRE(masks.size() == 1);
+        return masks[0];
     };
-    /// the pixels \p coat touches
-    auto extent = [](const PaintCoat &coat)
+    /// the pixels \p mask touches
+    auto extent = [](const CoverageMask &mask)
     {
         Box2i box;
-        for (int y = 0; y < coat.box.size().y; ++y)
-            for (int x = 0; x < coat.box.size().x; ++x)
-                if (coat.coverage(x, y) > 0.f)
-                    box.enclose(coat.box.min + int2{x, y});
+        for (int y = 0; y < mask.box.size().y; ++y)
+            for (int x = 0; x < mask.box.size().x; ++x)
+                if (mask.coverage(x, y) > 0.f)
+                    box.enclose(mask.box.min + int2{x, y});
         return box;
     };
 
     // the text is not empty, lies within its line, and starts at its anchor
-    const PaintCoat once = ink(a);
+    const CoverageMask once = ink(a);
     const Box2i     box  = extent(once);
     CHECK(total(once) > 300.);
     CHECK(box.min.x >= 50);

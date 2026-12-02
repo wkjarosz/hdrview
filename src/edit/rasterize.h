@@ -6,7 +6,6 @@
 
 #pragma once
 
-#include "annotations.h"
 #include "array2d.h"
 #include "box.h"
 #include "edit/command.h"
@@ -27,8 +26,8 @@ struct FontFile
 /// The font files for a face name, in order; each glyph comes from the first file that contains it.
 using FontLookup = std::function<std::vector<FontFile>(const std::string &face)>;
 
-/// One coat of a drawing: a color and its coverage of each pixel in a rectangle.
-struct PaintCoat
+/// A coverage mask: one color, and how much of each pixel in a rectangle it covers.
+struct CoverageMask
 {
     Box2i    box;      ///< In image coordinates
     Array2Df coverage; ///< Between 0 and 1, sized to box
@@ -36,15 +35,16 @@ struct PaintCoat
     float4 color;
 };
 
-/// Rasterize \p commands into coats, in drawing order, at one image pixel per unit and within \p clip.
+/// Rasterize \p commands into coverage masks, in drawing order, at one image pixel per unit and within \p clip.
 /**
-    \p commands are the drawing commands that the viewport overlay draws (draw_vector_overlay()). We stroke and
-    fill paths with a one-pixel antialiased edge, and set text in \p fonts. \p scale is the number of screen pixels
-    per image pixel, so a stroke width or font size given in screen pixels comes out the size it appears at that
-    zoom. We skip the malformed commands that the overlay skips, and also Arc and ArcTo.
+    Each fill, stroke and text gives one mask. \p commands are the drawing commands that the viewport overlay
+    draws (draw_vector_overlay()). We stroke and fill paths with a one-pixel antialiased edge, and set text in
+    \p fonts. \p scale is the number of screen pixels per image pixel, so a stroke width or font size given in
+    screen pixels comes out the size it appears at that zoom. We skip the malformed commands that the overlay
+    skips, and also Arc and ArcTo.
 */
-std::vector<PaintCoat> rasterize_vg(const std::vector<VgCommand> &commands, float scale, const Box2i &clip,
-                                    const FontLookup &fonts);
+std::vector<CoverageMask> rasterize_vg(const std::vector<VgCommand> &commands, float scale, const Box2i &clip,
+                                       const FontLookup &fonts);
 
 /// Paint the annotations \p which into the shown group of \p ctx's image, remove them, and return their count.
 /**

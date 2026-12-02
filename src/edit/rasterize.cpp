@@ -6,6 +6,7 @@
 
 #include "edit/rasterize.h"
 
+#include "annotations.h"
 #include "colorspace.h"
 #include "common.h"
 #include "edit/edit_ops.h"
@@ -134,42 +135,42 @@ float outside_rect(const SubPath &sp, float2 p)
     return std::max(d.x, d.y);
 }
 
-/// The coat of a stroke \p width wide along \p paths.
-PaintCoat stroke_coat(const vector<SubPath> &paths, float width, const float4 &color, const Box2i &clip)
+/// The coverage of a stroke \p width wide along \p paths.
+CoverageMask stroke_coverage(const vector<SubPath> &paths, float width, const Box2i &clip)
 {
-    const float half = 0.5f * width;
-    PaintCoat   coat{reach_of(paths, half + 1.f, clip), {}, color};
-    if (!coat.box.has_volume())
-        return coat;
+    const float  half = 0.5f * width;
+    CoverageMask mask{reach_of(paths, half + 1.f, clip)};
+    if (!mask.box.has_volume())
+        return mask;
 
-    Array2Df distance{coat.box.size(), 1e30f};
+    Array2Df distance{mask.box.size(), 1e30f};
     for (const auto &sp : paths)
         if (!sp.rect)
-            lower_distance(distance, coat.box, sp, sp.closed, half + 1.f, half);
+            lower_distance(distance, mask.box, sp, sp.closed, half + 1.f, half);
 
-    coat.coverage = Array2Df{coat.box.size(), 0.f};
-    for (int y = 0; y < coat.box.size().y; ++y)
-        for (int x = 0; x < coat.box.size().x; ++x)
+    mask.coverage = Array2Df{mask.box.size(), 0.f};
+    for (int y = 0; y < mask.box.size().y; ++y)
+        for (int x = 0; x < mask.box.size().x; ++x)
         {
             float c = clamp01(0.5f + half - distance(x, y));
             for (const auto &sp : paths)
                 if (sp.rect)
-                    c = std::max(c, clamp01(0.5f + half - std::abs(outside_rect(sp, float2{coat.box.min} +
+                    c = std::max(c, clamp01(0.5f + half - std::abs(outside_rect(sp, float2{mask.box.min} +
                                                                                         float2{x + 0.5f, y + 0.5f}))));
-            coat.coverage(x, y) = c;
+            mask.coverage(x, y) = c;
         }
-    return coat;
+    return mask;
 }
 
-/// The coat from filling each of \p paths separately, as the overlay fills them.
-PaintCoat fill_coat(const vector<SubPath> &paths, const float4 &color, const Box2i &clip)
+/// The coverage from filling each of \p paths separately, as the overlay fills them.
+CoverageMask fill_coverage(const vector<SubPath> &paths, const Box2i &clip)
 {
-    PaintCoat coat{reach_of(paths, 1.f, clip), {}, color};
-    if (!coat.box.has_volume())
-        return coat;
+    CoverageMask mask{reach_of(paths, 1.f, clip)};
+    if (!mask.box.has_volume())
+        return mask;
 
-    const int2 size = coat.box.size();
-    coat.coverage   = Array2Df{size, 0.f};
+    const int2 size = mask.box.size();
+    mask.coverage   = Array2Df{size, 0.f};
     struct Crossing
     {
         float x;
@@ -186,18 +187,18 @@ PaintCoat fill_coat(const vector<SubPath> &paths, const float4 &color, const Box
         {
             for (int y = 0; y < size.y; ++y)
                 for (int x = 0; x < size.x; ++x)
-                    coat.coverage(x, y) =
-                        std::max(coat.coverage(x, y),
-                                 clamp01(0.5f - outside_rect(sp, float2{coat.box.min} + float2{x + 0.5f, y + 0.5f})));
+                    mask.coverage(x, y) =
+                        std::max(mask.coverage(x, y),
+                                 clamp01(0.5f - outside_rect(sp, float2{mask.box.min} + float2{x + 0.5f, y + 0.5f})));
             continue;
         }
 
         // nonzero winding rule, one row at a time, antialiased over the pixel the outline crosses
         Array2Df distance{size, 1e30f};
-        lower_distance(distance, coat.box, sp, true, 1.f, 0.f);
+        lower_distance(distance, mask.box, sp, true, 1.f, 0.f);
         for (int y = 0; y < size.y; ++y)
         {
-            const float cy = coat.box.min.y + y + 0.5f;
+            const float cy = mask.box.min.y + y + 0.5f;
             crossings.clear();
             for (int i = 0; i < n; ++i)
             {
@@ -212,14 +213,14 @@ PaintCoat fill_coat(const vector<SubPath> &paths, const float4 &color, const Box
             int    winding = 0;
             for (int x = 0; x < size.x; ++x)
             {
-                const float cx = coat.box.min.x + x + 0.5f;
+                const float cx = mask.box.min.x + x + 0.5f;
                 while (next < crossings.size() && crossings[next].x < cx) winding += crossings[next++].turn;
                 const float d       = distance(x, y);
-                coat.coverage(x, y) = std::max(coat.coverage(x, y), clamp01(winding != 0 ? 0.5f + d : 0.5f - d));
+                mask.coverage(x, y) = std::max(mask.coverage(x, y), clamp01(winding != 0 ? 0.5f + d : 0.5f - d));
             }
         }
     }
-    return coat;
+    return mask;
 }
 
 /// A face's files, opened.
@@ -275,13 +276,13 @@ float line_width(const Face &face, const std::string &line, float size)
     return width;
 }
 
-/// The coat of \p text set in \p face at \p size pixels, placed at \p anchor by \p align.
+/// The coverage of \p text set in \p face at \p size pixels, placed at \p anchor by \p align.
 /**
     We lay out the text as Dear ImGui does for the overlay. Each line is \p size tall, glyphs advance without
     kerning, and \p align positions the bounding box of all the lines.
 */
-PaintCoat text_coat(const Face &face, const std::string &text, float size, float2 anchor, VgCommand::TextAlign align,
-                    const float4 &color, const Box2i &clip)
+CoverageMask text_coverage(const Face &face, const std::string &text, float size, float2 anchor,
+                           VgCommand::TextAlign align, const Box2i &clip)
 {
     vector<std::string> lines{""};
     for (char c : text)
@@ -296,14 +297,12 @@ PaintCoat text_coat(const Face &face, const std::string &text, float size, float
 
     // glyphs with a slant or a swash extend past their box by a fraction of their size
     const float pad = std::ceil(0.25f * size) + 1.f;
-    PaintCoat   coat{Box2i{int2{int(std::floor(at.x - pad)), int(std::floor(at.y - pad))},
-                           int2{int(std::ceil(at.x + extent.x + pad)), int(std::ceil(at.y + extent.y + pad))}},
-                     {},
-                     color};
-    coat.box.intersect(clip);
-    if (!coat.box.has_volume())
-        return coat;
-    coat.coverage = Array2Df{coat.box.size(), 0.f};
+    CoverageMask mask{Box2i{int2{int(std::floor(at.x - pad)), int(std::floor(at.y - pad))},
+                            int2{int(std::ceil(at.x + extent.x + pad)), int(std::ceil(at.y + extent.y + pad))}}};
+    mask.box.intersect(clip);
+    if (!mask.box.has_volume())
+        return mask;
+    mask.coverage = Array2Df{mask.box.size(), 0.f};
 
     vector<unsigned char> bitmap;
     for (size_t l = 0; l < lines.size(); ++l)
@@ -328,18 +327,18 @@ PaintCoat text_coat(const Face &face, const std::string &text, float size, float
             {
                 bitmap.assign(size_t(w) * size_t(h), 0);
                 stbtt_MakeGlyphBitmapSubpixel(&font, bitmap.data(), w, h, w, scale, scale, pen - fx, baseline - fy, g);
-                const int2 corner = int2{int(fx) + x0, int(fy) + y0} - coat.box.min;
-                for (int y = std::max(0, -corner.y); y < h && corner.y + y < coat.box.size().y; ++y)
-                    for (int x = std::max(0, -corner.x); x < w && corner.x + x < coat.box.size().x; ++x)
+                const int2 corner = int2{int(fx) + x0, int(fy) + y0} - mask.box.min;
+                for (int y = std::max(0, -corner.y); y < h && corner.y + y < mask.box.size().y; ++y)
+                    for (int x = std::max(0, -corner.x); x < w && corner.x + x < mask.box.size().x; ++x)
                     {
-                        float &c = coat.coverage(corner.x + x, corner.y + y);
+                        float &c = mask.coverage(corner.x + x, corner.y + y);
                         c        = std::max(c, bitmap[size_t(y) * size_t(w) + size_t(x)] / 255.f);
                     }
             }
             pen += advance * scale;
         }
     }
-    return coat;
+    return mask;
 }
 
 /// An ellipse as a closed polygon with edges about two pixels long.
@@ -358,7 +357,7 @@ SubPath ellipse_path(float2 center, float2 radii)
 
 } // namespace
 
-vector<PaintCoat> rasterize_vg(const vector<VgCommand> &commands, float scale, const Box2i &clip,
+vector<CoverageMask> rasterize_vg(const vector<VgCommand> &commands, float scale, const Box2i &clip,
                                const FontLookup &fonts)
 {
     // NanoVG's state with tev's defaults, as in draw_vector_overlay()
@@ -388,11 +387,12 @@ vector<PaintCoat> rasterize_vg(const vector<VgCommand> &commands, float scale, c
     };
 
     scale = std::max(scale, 1e-6f);
-    vector<PaintCoat> coats;
-    auto              add = [&coats](PaintCoat coat)
+    vector<CoverageMask> masks;
+    auto                 add = [&masks](CoverageMask mask, const float4 &color)
     {
-        if (coat.box.has_volume() && coat.color.w > 0.f)
-            coats.push_back(std::move(coat));
+        mask.color = color;
+        if (mask.box.has_volume() && color.w > 0.f)
+            masks.push_back(std::move(mask));
     };
 
     for (const auto &cmd : commands)
@@ -466,11 +466,11 @@ vector<PaintCoat> rasterize_vg(const vector<VgCommand> &commands, float scale, c
             flush(false);
             if (const float width = state.stroke_width * (state.stroke_width_relative ? scale : 1.f) / scale;
                 width > 0.f)
-                add(stroke_coat(paths, width, state.stroke, clip));
+                add(stroke_coverage(paths, width, clip), state.stroke);
             break;
         case VgCommand::Type::Fill:
             flush(false);
-            add(fill_coat(paths, state.fill, clip));
+            add(fill_coverage(paths, clip), state.fill);
             break;
 
         case VgCommand::Type::FontSize:
@@ -482,15 +482,16 @@ vector<PaintCoat> rasterize_vg(const vector<VgCommand> &commands, float scale, c
 
         case VgCommand::Type::Text:
             if (const Face face{fonts ? fonts(state.face) : vector<FontFile>{}}; !face.fonts.empty())
-                add(text_coat(face, cmd.text,
-                              std::max(1.f, state.font_size * (state.font_size_relative ? scale : 1.f)) / scale,
-                              float2{f[0], f[1]}, state.align, state.fill, clip));
+                add(text_coverage(face, cmd.text,
+                                  std::max(1.f, state.font_size * (state.font_size_relative ? scale : 1.f)) / scale,
+                                  float2{f[0], f[1]}, state.align, clip),
+                    state.fill);
             break;
 
         default: break;
         }
     }
-    return coats;
+    return masks;
 }
 
 int rasterize_annotations(const EditContext &ctx, const vector<int> &which, float scale, const FontLookup &fonts)
@@ -521,32 +522,36 @@ int rasterize_annotations(const EditContext &ctx, const vector<int> &which, floa
     const float3x3 from_sRGB = inverse(img->M_to_sRGB);
     const bool     gray      = group_is_gray(group.type);
 
-    vector<PaintCoat>                  coats;
-    vector<std::pair<int, Annotation>> laid;
-    Box2i                              bounds;
+    vector<CoverageMask> masks;
+    vector<int>          painted;
+    Box2i                bounds;
     for (int i : sorted)
     {
         if (i < 0 || i >= int(img->annotations.size()) || !img->annotations[size_t(i)].visible)
             continue;
         bool any = false;
-        for (auto &coat : rasterize_vg(to_vg_commands({img->annotations[size_t(i)]}, scale), scale, clip, fonts))
+        for (auto &mask : rasterize_vg(to_vg_commands({img->annotations[size_t(i)]}, scale), scale, clip, fonts))
         {
-            float3 rgb = mul(from_sRGB, float3{sRGB_to_linear(coat.color.x), sRGB_to_linear(coat.color.y),
-                                               sRGB_to_linear(coat.color.z)});
+            float3 rgb = mul(from_sRGB, float3{sRGB_to_linear(mask.color.x), sRGB_to_linear(mask.color.y),
+                                               sRGB_to_linear(mask.color.z)});
             if (gray)
                 rgb = float3{dot(img->luminance_weights, rgb)};
-            coat.color = float4{rgb.x, rgb.y, rgb.z, coat.color.w}; // now in the image's own values
-            bounds.enclose(coat.box);
-            coats.push_back(std::move(coat));
+            mask.color = float4{rgb.x, rgb.y, rgb.z, mask.color.w}; // now in the image's own values
+            bounds.enclose(mask.box);
+            masks.push_back(std::move(mask));
             any = true;
         }
         if (any)
-            laid.emplace_back(i, img->annotations[size_t(i)]);
+            painted.push_back(i);
     }
-    if (laid.empty())
+    if (painted.empty())
         return 0;
 
-    const int count = int(laid.size());
+    // the list without the rasterized annotations
+    vector<Annotation> after = img->annotations;
+    for (auto it = painted.rbegin(); it != painted.rend(); ++it) after.erase(after.begin() + *it);
+
+    const int count = int(painted.size());
     modify_image(
         ctx, count == 1 ? "Rasterize annotation" : "Rasterize annotations",
         [&](Image &image)
@@ -562,27 +567,22 @@ int rasterize_annotations(const EditContext &ctx, const vector<int> &which, floa
                                    for (size_t k = 0; k < channels.size(); ++k)
                                    {
                                        float v = image.channels[size_t(channels[k])](offset.x + x, offset.y + y);
-                                       for (const auto &coat : coats)
-                                           if (coat.box.contains(p))
+                                       for (const auto &mask : masks)
+                                           if (mask.box.contains(p))
                                                v = shader::brush_sample(shader::BRUSH_PAINT, v, int(k),
-                                                                        coat.coverage(p - coat.box.min), coat.color,
+                                                                        mask.coverage(p - mask.box.min), mask.color,
                                                                         float(alpha_slot));
                                        staging[k](x, y) = v;
                                    }
                                }
                        });
-            for (auto it = laid.rbegin(); it != laid.rend(); ++it)
-                image.annotations.erase(image.annotations.begin() + it->first);
-            image.annotations_recorded = image.annotations;
+            image.annotations          = after;
+            image.annotations_recorded = after;
         },
         [&](const Image &image, const std::string &name) -> UndoPtr
         {
-            // the list without the rasterized annotations, as the op above leaves it
-            std::vector<Annotation> after = image.annotations;
-            for (auto it = laid.rbegin(); it != laid.rend(); ++it) after.erase(after.begin() + it->first);
-            return std::make_unique<AnnotationsUndo>(
-                name, image.annotations, std::move(after),
-                std::make_unique<ChannelRectsUndo>(image, channels, bounds, name));
+            return std::make_unique<AnnotationsUndo>(name, image.annotations, after,
+                                                     std::make_unique<ChannelRectsUndo>(image, channels, bounds, name));
         });
     return count;
 }
