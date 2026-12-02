@@ -82,9 +82,6 @@ public:
     /// Restore the image to its state before the stroke.
     void cancel();
 
-    /// The width and height of a tile, in pixels.
-    static constexpr int k_tile_size = 64;
-
 private:
     struct Tile;
     struct Stamp
@@ -106,8 +103,7 @@ private:
     Brush            m_brush;
     StrokeSettings   m_settings;
     std::string      m_name;
-    bool             m_valid    = false;
-    bool             m_finished = false;
+    bool             m_active = false;  ///< Whether the stroke has begun and has not yet ended or been canceled
     std::vector<int> m_channels;        ///< Indices into Image::channels of the visible group's channels
     int              m_alpha_slot = -1; ///< Index into m_channels of an alpha that premultiplies the others, or -1
     Box2i            m_bounds;          ///< The region the stroke may paint, in channel-local coordinates
@@ -118,6 +114,5 @@ private:
     std::vector<Stamp>                 m_pending; ///< Stamps collected since the last flush()
 
     int2 m_p0, m_p1, m_p2, m_p3; ///< mouse position history. m_p0: oldest; m_p3: most recent
-    bool m_first_stamp = true;   ///< Whether the next stamp is the first, which ignores the spacing
-    int2 m_last{0};              ///< where the last stamp landed
+    int2 m_last;                 ///< Where the last stamp landed, or invalid before the first
 };

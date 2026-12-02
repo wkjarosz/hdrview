@@ -25,6 +25,9 @@ namespace
 
 constexpr int k_invalid = std::numeric_limits<int>::lowest();
 
+/// The width and height of a tile, in pixels.
+constexpr int k_tile_size = 64;
+
 bool is_valid(const int2 &p) { return p.x != k_invalid; }
 
 } // namespace
@@ -33,10 +36,9 @@ bool is_valid(const int2 &p) { return p.x != k_invalid; }
 struct PaintStroke::Tile
 {
     Box2i            box;           ///< In channel-local coordinates, clipped to the channels
-    vector<Array2Df> original;      ///< One per channel of the stroke, as it was when the stroke began
+    vector<Array2Df> original;      ///< One per channel, as it was when the stroke began; empty until flush() reads it
     vector<Array2Df> painted;       ///< The same with the paint applied, as flush() uploads it
     Array2Df         coverage;      ///< between 0 and 1
-    bool             fresh = true;  ///< Whether original still has to be read from the image
     bool             dirty = false; ///< Whether a stamp has reached it since the last flush()
 };
 
@@ -47,7 +49,7 @@ static_assert(shader::BRUSH_PAINT == PaintMode_Paint && shader::BRUSH_ERASE == P
 PaintStroke::PaintStroke(const EditContext &ctx, const Brush &brush, const StrokeSettings &settings, std::string name,
                          int2 pixel) :
     m_ctx(ctx), m_brush(brush), m_settings(settings), m_name(std::move(name)), m_p0(k_invalid), m_p1(k_invalid),
-    m_p2(k_invalid), m_p3(k_invalid)
+    m_p2(k_invalid), m_p3(k_invalid), m_last(k_invalid)
 {
     const ImagePtr &img = m_ctx.image;
     if (!can_edit(img))
@@ -72,7 +74,7 @@ PaintStroke::PaintStroke(const EditContext &ctx, const Brush &brush, const Strok
     m_grid = (m_size + k_tile_size - 1) / k_tile_size;
     m_tiles.resize(size_t(m_grid.x) * size_t(m_grid.y));
 
-    m_valid = true;
+    m_active = true;
 
     // a statistics task reads these pixels on a worker thread, so we pause statistics until the stroke ends
     img->cancel_stats();
@@ -84,7 +86,7 @@ PaintStroke::PaintStroke(const EditContext &ctx, const Brush &brush, const Strok
 
 PaintStroke::~PaintStroke()
 {
-    if (m_valid && !m_finished)
+    if (m_active)
         end();
 }
 
@@ -92,14 +94,13 @@ void PaintStroke::stamp(int x, int y)
 {
     // the distance since the last stamp; the first stamp counts as one step of the spacing
     float travel = std::max(1.f, m_brush.stamp_distance());
-    if (!m_first_stamp)
+    if (is_valid(m_last))
     {
         travel = length(float2{float(x - m_last.x), float(y - m_last.y)});
         if (travel < m_brush.stamp_distance())
             return;
     }
-    m_first_stamp = false;
-    m_last        = int2{x, y};
+    m_last = int2{x, y};
 
     // The flow is the coverage that one pass of the brush adds at the center of the stroke. Every part of the
     // brush passes over a pixel there, including the faint edge of a soft brush. We therefore give each stamp the
@@ -111,7 +112,8 @@ void PaintStroke::stamp(int x, int y)
 
 void PaintStroke::draw_line(float2 from, float2 to)
 {
-    // steps of at most a pixel; stamp() skips those closer than the brush's spacing
+    // We split the segment into ceil(length) steps, at least one, so that consecutive positions are at most a pixel
+    // apart. stamp() skips the positions within the brush's spacing of the last stamp.
     const int n = std::max(1, int(std::ceil(length(to - from))));
     for (int k = 1; k <= n; ++k)
     {
@@ -131,7 +133,7 @@ void PaintStroke::draw_curve(int2 before, int2 from, int2 to, int2 after)
 
 void PaintStroke::add_line(int2 from, int2 to)
 {
-    if (!m_valid || m_finished)
+    if (!m_active)
         return;
 
     const int2 offset = m_ctx.image->data_window.min;
@@ -142,7 +144,7 @@ void PaintStroke::add_line(int2 from, int2 to)
 
 void PaintStroke::add_point(int2 pixel)
 {
-    if (!m_valid || m_finished)
+    if (!m_active)
         return;
 
     pixel -= m_ctx.image->data_window.min;
@@ -168,7 +170,7 @@ void PaintStroke::add_point(int2 pixel)
 
 bool PaintStroke::end()
 {
-    if (!m_valid || m_finished)
+    if (!m_active)
         return false;
 
     // a smooth stroke has not yet drawn the span to the last mouse position
@@ -176,7 +178,7 @@ bool PaintStroke::end()
         draw_curve(is_valid(m_p1) ? m_p1 : m_p2, m_p2, m_p3, m_p3);
 
     flush();
-    m_finished                = true;
+    m_active                  = false;
     m_ctx.image->stats_paused = false;
 
     // the undo entry needs only the original tiles, since the image already holds the stroke
@@ -195,14 +197,14 @@ bool PaintStroke::end()
 
 void PaintStroke::cancel()
 {
-    if (!m_valid || m_finished)
+    if (!m_active)
         return;
-    m_finished = true;
+    m_active = false;
     m_pending.clear();
 
     vector<ChannelRectsUndo::Rect> saved;
     for (auto &t : m_tiles)
-        if (t && !t->fresh)
+        if (t)
             saved.push_back({t->box, std::move(t->original)});
     m_tiles.clear();
 
@@ -214,8 +216,9 @@ float4 PaintStroke::original(int2 p) const
 {
     const Image &img = *m_ctx.image;
     float4       c{0.f, 0.f, 0.f, 1.f};
+    // flush() saves every tile before compositing any, so a tile that exists holds its original pixels
     const Tile  *t = tile_at(p / k_tile_size);
-    if (t && !t->fresh)
+    if (t)
         for (size_t k = 0; k < m_channels.size(); ++k) c[int(k)] = t->original[k](p - t->box.min);
     else
         for (size_t k = 0; k < m_channels.size(); ++k) c[int(k)] = img.channels[size_t(m_channels[k])](p);
@@ -277,7 +280,7 @@ void PaintStroke::composite(Tile &tile, const vector<Stamp> &stamps) const
 
 void PaintStroke::flush()
 {
-    if (!m_valid || m_finished || m_pending.empty())
+    if (!m_active || m_pending.empty())
         return;
 
     Image          &img  = *m_ctx.image;
@@ -318,7 +321,7 @@ void PaintStroke::flush()
                           for (int i = begin; i < end; ++i)
                           {
                               Tile &tile = *dirty[size_t(i)];
-                              if (!tile.fresh)
+                              if (!tile.original.empty())
                                   continue;
                               const int2 size = tile.box.size();
                               tile.coverage   = Array2Df{size, 0.f};
@@ -334,7 +337,6 @@ void PaintStroke::flush()
                               }
                           }
                       });
-    for (Tile *tile : dirty) tile->fresh = false;
 
     stp::parallel_for(stp::blocked_range<int>(0, int(dirty.size()), 1),
                       [&](int begin, int end, int, int)
