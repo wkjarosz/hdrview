@@ -128,7 +128,7 @@ public:
         const int2 pixel = ctx.mouse_pixel();
 
         // a preview of one brush stamp under the mouse, until a stroke begins
-        if (!m_stroke && ctx.hovered && ctx.preview && can_edit(ctx.edit.image))
+        if (!m_stroke && ctx.hovered && can_edit(ctx.edit.image))
             if (const auto stamp = stamp_preview(ctx, pixel))
                 if (const auto edit = edit_within(ctx, ctx.edit.image->data_window))
                     ctx.preview(make_brush_preview(*edit, *stamp));
@@ -243,7 +243,7 @@ protected:
     void draw_brush(const ToolContext &ctx, int2 pixel) const
     {
         // the brush's footprint, in black and white so it is visible over any image
-        const float  r      = m_brush.radius() * ctx.zoom;
+        const float  r      = m_brush.radius() * ctx.view.scale;
         const float2 center = ctx.app_pos_at_pixel(float2(pixel) + 0.5f), radii{r, r * m_brush.roundness()};
         const float  rot    = float(M_PI) * m_brush.angle() / 180.f;
         auto         dl     = ImGui::GetBackgroundDrawList();

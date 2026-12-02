@@ -25,8 +25,6 @@ using namespace std;
 
 ToolContext HDRViewApp::tool_context()
 {
-    auto &io = ImGui::GetIO();
-
     ToolContext ctx;
     ctx.edit             = edit_context(current_image());
     ctx.colors           = &m_toolbox.colors;
@@ -34,8 +32,7 @@ ToolContext HDRViewApp::tool_context()
     ctx.show_probes      = &m_draw_watched_pixels;
     ctx.show_annotations = &m_draw_annotations;
     ctx.view             = viewport_transform();
-    ctx.zoom             = m_zoom;
-    ctx.hovered          = !io.WantCaptureMouse && app_pos_in_viewport(io.MousePos) && !space_pans();
+    ctx.hovered          = mouse_over_viewport() && !space_pans();
     ctx.pixel_at_app_pos = [this](float2 p) { return pixel_at_app_pos(p); };
     ctx.app_pos_at_pixel = [this](float2 p) { return app_pos_at_pixel(p); };
     ctx.tonemap          = [this](float4 v) { return tonemap_value(v); };
@@ -56,12 +53,11 @@ void HDRViewApp::create_tools()
     m_toolbox.tools.resize(MouseMode_COUNT);
 
     m_toolbox.tools[MouseMode_PanZoom] = make_unique<LambdaTool>(
-        Tool::Info{"Pan and zoom", ICON_MY_PAN_ZOOM_TOOL, ImGuiKey_P, "Pan around or zoom into the image."}, true,
-        nullptr, nullptr);
+        Tool::Info{"Pan and zoom", ICON_MY_PAN_ZOOM_TOOL, ImGuiKey_P, "Pan around or zoom into the image."}, nullptr,
+        nullptr);
 
     m_toolbox.tools[MouseMode_RectangularSelection] = make_unique<LambdaTool>(
         Tool::Info{"Rectangular select", ICON_MY_SELECT, ImGuiKey_M, "Make a selection in the shape of a rectangle."},
-        false,
         [this](ToolContext &ctx)
         {
             if (!ctx.hovered)
@@ -84,15 +80,13 @@ void HDRViewApp::create_tools()
     m_toolbox.tools[MouseMode_ColorInspector] = make_unique<LambdaTool>(
         Tool::Info{"Pixel/color inspector", ICON_MY_WATCHED_PIXEL, ImGuiKey_I,
                    "Inspect the pixel under the mouse; double-click to keep watching one."},
-        false,
         // a drag moves the watched pixel it began on, or the newest one if it began on none
         [this, grabbed = size_t(0)](ToolContext &ctx) mutable
         {
             if (!ctx.hovered)
                 return;
-            auto &io = ImGui::GetIO();
             if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-                m_watched_pixels.emplace_back(WatchedPixel{pixel_index_at_app_pos(io.MousePos)});
+                m_watched_pixels.emplace_back(WatchedPixel{ctx.mouse_pixel()});
             if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
             {
                 grabbed = m_watched_pixels.size() - 1;
@@ -101,7 +95,7 @@ void HDRViewApp::create_tools()
                         grabbed = i;
             }
             else if (ImGui::IsMouseDragging(ImGuiMouseButton_Left) && grabbed < m_watched_pixels.size())
-                m_watched_pixels[grabbed].pixel = pixel_index_at_app_pos(io.MousePos);
+                m_watched_pixels[grabbed].pixel = ctx.mouse_pixel();
         },
         [this](const ToolContext &)
         {
@@ -109,7 +103,6 @@ void HDRViewApp::create_tools()
             ImGui::DrawCrosshairs(ImGui::GetBackgroundDrawList(), float2{ImGui::GetIO().MousePos} + int2{18}, " +");
             ImGui::PopFont();
         },
-        std::function<void()>{},
         // the controls go before the text, as in the ruler's options, since a narrow window clips the end of the bar
         [this](ToolContext &ctx)
         {

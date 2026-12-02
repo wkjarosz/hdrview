@@ -559,14 +559,11 @@ bool HDRViewApp::step_selected_histories(bool forward)
     // one image's own history, stepped one entry; false when it had nothing to step
     auto step = [this, forward](const ImagePtr &img)
     {
-        if (forward ? !img->history.has_redo() : !img->history.has_undo())
+        if (!can_step_history(img, forward))
             return false;
 
-        // an entry that changes only annotations leaves the pixels and their statistics unchanged, and can be
-        // undone or redone even on an image that can_edit() rejects
+        // an entry that changes only annotations leaves the pixels and their statistics unchanged
         const bool pixels = forward ? img->history.redo_changes_pixels() : img->history.undo_changes_pixels();
-        if (pixels && !can_edit(img))
-            return false;
         if (pixels)
             img->cancel_stats();
 

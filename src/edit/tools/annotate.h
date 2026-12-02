@@ -29,11 +29,8 @@ public:
     bool draw_options(ToolContext &ctx) override;
     void update(ToolContext &ctx) override;
     void draw(const ToolContext &ctx) const override;
-    /// Pressing the tool's key while it is selected cycles through the shapes.
-    void reselect() override { set_shape(Annotation::Shape((int(m_shape) + 1) % int(Annotation::Shape::COUNT))); }
     void finish() override { cancel_drag(); }
     const std::vector<Command> &commands() const override { return m_commands; }
-    bool                        draw_flyout(bool vertical) override;
 
     /** \name What goes on whichever tool is selected
         Under any tool, the user can select, restyle and rename annotations in the panel, and undo and redo.
@@ -68,8 +65,8 @@ private:
     int editable(const ConstImagePtr &img) const;
     /// Make annotation \p index of \p img the active one, or none if \p index is -1.
     void set_active(int index, const ImagePtr &img = nullptr);
-    /// Set the shape the tool draws, and show that shape as the tool's icon.
-    void set_shape(Annotation::Shape shape);
+    /// The shape the tool draws, which is its variant.
+    Annotation::Shape shape() const { return Annotation::Shape(m_variant); }
     /// Cancel the current drag, restoring the annotation or removing one being created.
     void cancel_drag();
     /// Paint the annotations \p which into the image's pixels and remove them; see edit/rasterize.h.
@@ -89,9 +86,7 @@ private:
 
     std::vector<Command> m_commands;
 
-    /// The shape the tool draws, and the style each new annotation starts with.
-    Annotation::Shape m_shape = Annotation::Shape::Rect;
-    Annotation        m_style;
+    Annotation m_style; ///< The style each new annotation starts with
 
     /// The active annotation's index, and the image whose list it indexes.
     /**

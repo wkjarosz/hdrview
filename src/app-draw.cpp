@@ -348,9 +348,9 @@ void HDRViewApp::draw_tool_decorations() const
     // the shape it draws. We skip pan and zoom, which is the default, and the inspector, which draws its own crosshair
     // there.
     if (const MouseMode mode = m_toolbox.mode;
-        mode != MouseMode_PanZoom && mode != MouseMode_ColorInspector && mouse_over_viewport() && !space_pans())
+        mode != MouseMode_PanZoom && mode != MouseMode_ColorInspector && ctx.hovered)
     {
-        const std::string &icon = m_actions.at(mouse_mode_action_name(mode)).icon;
+        const std::string &icon = m_toolbox.current().info().icon;
         const float2       at   = float2{ImGui::GetIO().MousePos} + float2{18.f};
         ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 18.f / 14.f);
         ImGui::AddTextAligned(draw_list, at + float2{1.f}, IM_COL32_BLACK, icon, {0.5f, 0.5f});

@@ -156,8 +156,8 @@ cannot differ. `make_edit_preview()` (`src/edit/preview.cpp`) adds what the shad
 - For the selected tool only, once per frame: `update()`, `draw()` and `draw_options()`. `finish()` ends whatever
   spans frames before an undo, an edit command or a tool change.
 - A tool reaches the app only through `ToolContext`, and reads its keys with `tool_shortcut()`.
-- A tool may list `commands()`, which the app registers as actions, and draw a `draw_flyout()` behind its palette
-  button.
+- A tool may list `commands()`, which the app registers as actions, and `variants()`, which the palette offers in
+  a flyout behind its button. `Toolbox` also draws the palette (`draw_palette()`) and stores its layout.
 - Pan, select and inspector are `LambdaTool`s over app state (`app-tools.cpp`). The others are independent of the
   app.
 - Brushes paint through `PaintStroke` (`src/edit/stroke.h`): one stroke is one undo entry, composited in 64x64

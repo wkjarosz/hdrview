@@ -61,7 +61,7 @@ HDRViewApp *hdrview() { return g_hdrview; }
 
 const char *mouse_mode_action_name(MouseMode m)
 {
-    return hdrview()->toolbox()[m >= 0 && m < MouseMode_COUNT ? m : MouseMode(MouseMode_PanZoom)].info().name.c_str();
+    return hdrview()->toolbox()[m].info().name.c_str();
 }
 
 HDRViewApp::HDRViewApp(optional<float> force_exposure, optional<float> force_gamma, optional<bool> force_dither,
@@ -593,9 +593,6 @@ json HDRViewApp::user_settings() const
     j["histogram x scale"]       = m_x_scale;
     j["histogram y scale"]       = m_y_scale;
     j["show developer menu"]     = m_show_developer_menu;
-    j["show tool palette"]       = m_show_tool_palette;
-    j["tool palette vertical"]   = m_tool_palette_vertical;
-    j["tool palette corner"]     = m_tool_palette_corner;
     j["playback speed"]          = m_playback_speed;
     j["colormap index"]          = m_colormap_index;
     m_toolbox.save(j);
@@ -645,9 +642,6 @@ void HDRViewApp::apply_user_settings(const json &j)
     m_playback_speed      = j.value<float>("playback speed", m_playback_speed);
     m_colormap_index = clamp<int>(j.value<int>("colormap index", m_colormap_index), 0, (int)std::size(m_colormaps) - 1);
     m_show_developer_menu    = j.value<bool>("show developer menu", m_show_developer_menu);
-    m_show_tool_palette      = j.value<bool>("show tool palette", m_show_tool_palette);
-    m_tool_palette_vertical  = j.value<bool>("tool palette vertical", m_tool_palette_vertical);
-    m_tool_palette_corner    = clamp<int>(j.value<int>("tool palette corner", m_tool_palette_corner), 0, 3);
     ImGui::SetLogVerbosity(spdlog::level::level_enum(
         clamp<int>(j.value<int>("verbosity", ImGui::LogVerbosity()), 0, spdlog::level::n_levels - 1)));
 }
@@ -748,12 +742,11 @@ void HDRViewApp::setup_frame_callbacks()
         process_shortcuts();
 
         for (auto &d : m_dialogs) d->draw(d->open);
-        {
-            // a tool may change its own icon, as the annotate tool's follows the shape it draws
-            for (const auto &tool : m_toolbox.tools) action(tool->info().name).icon = tool->info().icon;
-            ToolContext ctx = tool_context();
-            annotate_tool(m_toolbox).frame(ctx);
-        }
+
+        // a tool's icon is that of its selected variant, as the annotate tool's is the shape it draws
+        for (const auto &tool : m_toolbox.tools) action(tool->info().name).icon = tool->info().icon;
+        ToolContext ctx = tool_context();
+        annotate_tool(m_toolbox).frame(ctx);
 
         // recompute toolbar height in case the font size was changed
         // this is require because HelloImGui decided to specify toolbar sizes in Ems, but we want the padding and size
@@ -810,7 +803,10 @@ void HDRViewApp::setup_frame_callbacks()
         if (m_loading_session && m_image_loader.num_pending_images() == 0)
             finish_loading_session();
 
-        draw_tool_palette();
+        m_toolbox.draw_palette(
+            m_viewport_min, m_viewport_size,
+            [this](MouseMode m) { ImGui::IconButton(action(mouse_mode_action_name(m))); },
+            [this](float4 v) { return tonemap_value(v); });
         draw_tweak_window();
         draw_developer_windows();
     };
@@ -1194,7 +1190,8 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    always_enabled,
                    false,
                    &toolbar_on});
-        add(Action{{"Show tool palette"}, ICON_MY_TOOLBAR, 0, 0, []() {}, always_enabled, false, &m_show_tool_palette});
+        add(Action{
+            {"Show tool palette"}, ICON_MY_TOOLBAR, 0, 0, []() {}, always_enabled, false, &m_toolbox.palette.shown});
         add(Action{{"Show menu bar"},
                    ICON_MY_HIDE_ALL_WINDOWS,
                    0,
@@ -1260,13 +1257,13 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                        m_params.imGuiWindowParams.showStatusBar = true;
                        m_params.callbacks.AddEdgeToolbar(
                            EdgeToolbarType::Top, [this]() { draw_top_toolbar(); }, m_top_toolbar_options);
-                       toolbar_on          = true;
-                       m_show_tool_palette = true;
+                       toolbar_on              = true;
+                       m_toolbox.palette.shown = true;
                    },
                    [this, any_window_hidden]()
                    {
                        return any_window_hidden() || !m_params.imGuiWindowParams.showMenuBar ||
-                              !m_params.imGuiWindowParams.showStatusBar || !toolbar_on || !m_show_tool_palette;
+                              !m_params.imGuiWindowParams.showStatusBar || !toolbar_on || !m_toolbox.palette.shown;
                    }});
 
         add(Action{{"Hide entire GUI"},
@@ -1281,13 +1278,13 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                        m_params.imGuiWindowParams.showMenuBar   = false;
                        m_params.imGuiWindowParams.showStatusBar = false;
                        m_params.callbacks.edgesToolbars.erase(EdgeToolbarType::Top);
-                       toolbar_on          = false;
-                       m_show_tool_palette = false;
+                       toolbar_on              = false;
+                       m_toolbox.palette.shown = false;
                    },
                    [this, any_window_hidden]()
                    {
                        return !any_window_hidden() || m_params.imGuiWindowParams.showMenuBar ||
-                              m_params.imGuiWindowParams.showStatusBar || toolbar_on || m_show_tool_palette;
+                              m_params.imGuiWindowParams.showStatusBar || toolbar_on || m_toolbox.palette.shown;
                    }});
 
         add(Action{{"Restore default layout"},
@@ -1511,11 +1508,11 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                        {
                            if (m_toolbox.mode == i)
                            {
-                               m_toolbox[i].reselect();
+                               m_toolbox[i].next_variant();
                                action(m_toolbox[i].info().name).icon = m_toolbox[i].info().icon;
                            }
                            // also for the selected tool, whose button has just toggled its selected flag off
-                           set_mouse_mode(i);
+                           m_toolbox.select(i);
                        },
                        always_enabled,
                        false,
@@ -1838,24 +1835,13 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    ImGuiMod_Ctrl | ImGuiKey_Z,
                    ImGuiInputFlags_Repeat,
                    [this]() { undo(); },
-                   [this]()
-                   {
-                       auto img = current_image();
-                       // an entry that changes only annotations can be undone even on an image can_edit() rejects
-                       return img && img->history.has_undo() &&
-                              (can_edit(img) || !img->history.undo_changes_pixels());
-                   }});
+                   [this]() { return can_step_history(current_image(), false); }});
         add(Action{{"Redo"},
                    ICON_MY_REDO,
                    ImGuiMod_Ctrl | ImGuiMod_Shift | ImGuiKey_Z,
                    ImGuiInputFlags_Repeat,
                    [this]() { redo(); },
-                   [this]()
-                   {
-                       auto img = current_image();
-                       return img && img->history.has_redo() &&
-                              (can_edit(img) || !img->history.redo_changes_pixels());
-                   }});
+                   [this]() { return can_step_history(current_image(), true); }});
 
         // Every edit, from the one list that owns them. What each is called, what it looks like and what
         // it does are the command's own business; all that is registered here is the way in.

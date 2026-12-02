@@ -30,14 +30,6 @@ ToolPtr make_ruler_tool();
 */
 std::optional<EditContext> edit_within(const ToolContext &ctx, Box2i reach);
 
-/// Draw the foreground and background color wells as one control \p size wide, each opening an HDR color picker.
-/**
-    \p tonemap maps a color to how the viewport would show it, and each well shows its color that way.
-    \p swap_button adds a button that swaps the two colors, in the corner the wells leave free.
-*/
-void draw_paint_color_wells(PaintColors &colors, const std::function<float4(float4)> &tonemap, float size,
-                            bool swap_button);
-
 /// Draw \p m from \p start to \p end, the window positions of its ends, with \p label at the end.
 /**
     The line is drawn in black and white so that it is visible over any image. Its length and angle are written at

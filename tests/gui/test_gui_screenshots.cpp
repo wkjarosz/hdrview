@@ -300,7 +300,7 @@ void reset_view(ImGuiTestContext *ctx)
     // the degenerate box at the origin, how the statistics panel's clear button spells "no selection"; a
     // default-constructed Box2i is the inverted one, whose INT_MAX corners get displayed
     hdrview()->roi() = hdrview()->roi_live() = Box2i{int2{0}};
-    hdrview()->set_mouse_mode(MouseMode_PanZoom);
+    hdrview()->toolbox().select(MouseMode_PanZoom);
 
     // the first subject is the one the shots are of; which image ends up current after a load is otherwise
     // down to the order the background loads landed in

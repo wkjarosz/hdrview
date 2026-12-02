@@ -98,7 +98,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         {
             ctx->ItemClick(palette_tool_ref(mouse_mode_action_name(i)).c_str());
             assert_only(mouse_mode_action_name(i));
-            IM_CHECK_EQ(hdrview()->mouse_mode(), i);
+            IM_CHECK_EQ(hdrview()->toolbox().mode, i);
         }
 
         for (int i = 0; i < MouseMode_COUNT; ++i)
@@ -110,7 +110,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             ctx->SetRef("##MainMenuBar");
             ctx->MenuClick(path.c_str());
             assert_only(mouse_mode_action_name(i));
-            IM_CHECK_EQ(hdrview()->mouse_mode(), i);
+            IM_CHECK_EQ(hdrview()->toolbox().mode, i);
         }
 
         // and back to the default the other tests expect
@@ -231,7 +231,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         show_palette(ctx);
         const OnExit restore{[app]
                              {
-                                 app->set_mouse_mode(MouseMode_PanZoom);
+                                 app->toolbox().select(MouseMode_PanZoom);
                                  app->toolbox().colors = PaintColors{};
                                  app->roi()          = Box2i{};
                              }};
@@ -379,10 +379,10 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                 ctx->MouseMoveToPos(ImVec2(from));
                 ctx->MouseDown(ImGuiMouseButton_Left);
                 ctx->MouseMoveToPos(ImVec2(to));
-                app->set_mouse_mode(MouseMode_PanZoom);
+                app->toolbox().select(MouseMode_PanZoom);
                 ctx->MouseUp(ImGuiMouseButton_Left);
                 ctx->Yield(2);
-                app->set_mouse_mode(c.mode);
+                app->toolbox().select(c.mode);
                 ctx->MouseMoveToPos(ImVec2(from));
                 ctx->Yield(2);
                 IM_CHECK(!img->history.has_undo());
@@ -475,13 +475,13 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         const OnExit restore{[app, img]
                              {
                                  img->annotations.clear();
-                                 app->set_mouse_mode(MouseMode_PanZoom);
+                                 app->toolbox().select(MouseMode_PanZoom);
                              }};
         img->annotations.clear();
 
         // once the annotate tool is selected, its action cycles through its shapes
         const char *annotate = mouse_mode_action_name(MouseMode_Annotate);
-        app->set_mouse_mode(MouseMode_Annotate);
+        app->toolbox().select(MouseMode_Annotate);
         for (int i = 0; i < int(Annotation::Shape::COUNT) && app->action(annotate).icon != ICON_MY_SHAPE_PATH; ++i)
             app->action(annotate).callback();
         IM_CHECK_STR_EQ(app->action(annotate).icon.c_str(), ICON_MY_SHAPE_PATH);
@@ -504,7 +504,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             ctx->ItemClick((string("//$FOCUSED/") + icon + "##" + annotation_shape_name(shape)).c_str());
             ctx->Yield(2);
             IM_CHECK_STR_EQ(app->action(annotate).icon.c_str(), icon);
-            IM_CHECK_EQ(app->mouse_mode(), MouseMode(MouseMode_Annotate));
+            IM_CHECK_EQ(app->toolbox().mode, MouseMode(MouseMode_Annotate));
         }
 
         const float2 size{img->size()};

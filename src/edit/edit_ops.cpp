@@ -36,6 +36,13 @@ void write_rect(Image &image, const std::vector<int> &channels, const Box2i &bou
 
 bool can_edit(const ConstImagePtr &img) { return img && !img->is_live; }
 
+bool can_step_history(const ConstImagePtr &img, bool forward)
+{
+    if (!img || !(forward ? img->history.has_redo() : img->history.has_undo()))
+        return false;
+    return can_edit(img) || !(forward ? img->history.redo_changes_pixels() : img->history.undo_changes_pixels());
+}
+
 int premultiplying_alpha_slot(const Image &img)
 {
     const int g = img.active_group_index(Target_Primary);

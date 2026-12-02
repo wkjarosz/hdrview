@@ -13,20 +13,30 @@
 #include <functional>
 #include <vector>
 
-/// The tools and their shared state: the selected tool, the paint colors, and the measurements.
+/// The tools and their shared state: the selected tool, the paint colors, the measurements, and the tool palette.
 /**
     HDRViewApp owns one Toolbox, creates its tools, and passes the selected tool a ToolContext each frame. Toolbox
     itself does not depend on the application.
 */
 struct Toolbox
 {
+    /// Where and how the tool palette floats over the viewport.
+    struct Palette
+    {
+        bool shown    = true;  ///< Whether the palette is drawn at all
+        bool vertical = true;  ///< Whether it lists the tools top to bottom, rather than left to right
+        bool wide     = false; ///< Whether it is two buttons wide, with color wells twice the size
+        int  corner   = 0;     ///< The viewport corner it is anchored to: 0=TL, 1=TR, 2=BL, 3=BR
+        bool dragging = false; ///< Whether the user is dragging it, in which case we do not anchor it
+    };
+
     std::vector<ToolPtr> tools;                    ///< Indexed by MouseMode_
     MouseMode            mode = MouseMode_PanZoom; ///< The selected tool; change it only through select()
     /// Whether each tool is selected, for the radio group of actions that select them.
     bool                     selected[MouseMode_COUNT] = {true};
     PaintColors              colors;       ///< The foreground and background colors the tools paint with
     std::vector<Measurement> measurements; ///< The ruler's measurements, listed after the watched pixels
-    bool                     wide = false; ///< Whether the palette is two buttons wide, with wells twice the size
+    Palette                  palette;
 
     Tool &current() const { return *tools[size_t(mode)]; }
     Tool &operator[](MouseMode m) const { return *tools[size_t(m)]; }
@@ -36,9 +46,22 @@ struct Toolbox
     /// Call the selected tool's finish(), before something else changes the image.
     void finish();
 
-    /// Save the colors, the palette's width, and each tool's settings under its name, as user settings.
+    /// Save the colors, the palette's layout, and each tool's settings under its name, as user settings.
     void save(json &j) const;
     void load(const json &j);
+
+    /// Draw the tool palette in a corner of the viewport, if it is shown.
+    /**
+        The palette has a widen button in its title bar, the tools, and the color wells. The user can drag it to
+        another corner.
+
+        \param viewport_min  The viewport's top left corner, in window coordinates
+        \param viewport_size The viewport's size
+        \param button        Draws the button that selects a tool
+        \param tonemap       An image value as the viewport would show it, for the color wells
+    */
+    void draw_palette(float2 viewport_min, float2 viewport_size, const std::function<void(MouseMode)> &button,
+                      const std::function<float4(float4)> &tonemap);
 };
 
 /// Whether Space is held for panning, which overrides the selected tool.
@@ -46,14 +69,3 @@ struct Toolbox
     It is false if Space was pressed after the mouse button, so that a stroke or drag in progress continues.
 */
 bool space_pans();
-
-/// Draw the tool palette into the current window: the widen button in its title bar, the tools, and the color wells.
-/**
-    \param vertical Whether the palette lists its tools top to bottom
-    \param open     Whether the window's contents are visible, as returned by ImGui::Begin()
-    \param button   Draws the button that selects a tool
-    \param tonemap  An image value as the viewport would show it, for the color wells
-*/
-void draw_tool_palette_contents(Toolbox &box, bool vertical, bool open,
-                                const std::function<void(MouseMode)> &button,
-                                const std::function<float4(float4)> &tonemap);

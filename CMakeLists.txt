@@ -1868,7 +1868,6 @@ set(HDRVIEW_SOURCES
     src/edit/brush.cpp
     src/edit/tools/brush_tools.cpp
     src/edit/toolbox.cpp
-    src/edit/tools/color_wells.cpp
     src/edit/tools/eyedropper.cpp
     src/edit/tools/annotate.cpp
     src/edit/tools/ruler_tools.cpp

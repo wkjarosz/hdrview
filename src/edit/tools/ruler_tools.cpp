@@ -158,25 +158,19 @@ public:
     {
         ctx.icon(m_info.icon.c_str());
         // the controls go before the readout, since a narrow window clips the end of the bar
-        if (ctx.show_probes)
+        ImGui::Checkbox("Show in viewport", ctx.show_probes);
+        ImGui::Tooltip("Draw the measurements and the watched pixels over the image.");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(ctx.measurements->empty());
+        if (ImGui::Button("Clear"))
         {
-            ImGui::Checkbox("Show in viewport", ctx.show_probes);
-            ImGui::Tooltip("Draw the measurements and the watched pixels over the image.");
-            ImGui::SameLine();
+            finish();
+            ctx.measurements->clear();
+            m_readout.reset();
         }
-        if (ctx.measurements)
-        {
-            ImGui::BeginDisabled(ctx.measurements->empty());
-            if (ImGui::Button("Clear"))
-            {
-                finish();
-                ctx.measurements->clear();
-                m_readout.reset();
-            }
-            ImGui::EndDisabled();
-            ImGui::Tooltip("Remove every measurement.");
-            ImGui::SameLine();
-        }
+        ImGui::EndDisabled();
+        ImGui::Tooltip("Remove every measurement.");
+        ImGui::SameLine();
 
         ImGui::AlignTextToFramePadding();
         const bool live = m_dragging && is_valid(m_end_pixel);
@@ -204,8 +198,6 @@ public:
     {
         const bool begins = !m_dragging && ctx.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
         Ruler::update(ctx);
-        if (!ctx.measurements)
-            return;
         auto &list = *ctx.measurements;
 
         if (begins)
@@ -326,7 +318,7 @@ public:
             return apply(ctx);
 
         // we preview the shape with the code that applies it, during the drag and while it is pending
-        if (const auto edit = editable(ctx); edit && ctx.preview)
+        if (const auto edit = editable(ctx); edit)
             ctx.preview(preview(*edit, ctx));
         else if (!edit && !m_dragging)
             finish();
@@ -507,8 +499,9 @@ protected:
         modify_group(edit, m_info.name,
                      [&l](const float4 &c, int2 p)
                      {
-                         const float2 cover = shader::line_coverages(l.start, l.end, l.width, l.stroke, l.roundness, float2(p));
-                         float4       out   = c;
+                         const float2 cover =
+                             shader::line_coverages(l.start, l.end, l.width, l.stroke, l.roundness, float2(p));
+                         float4 out = c;
                          for (int k = 0; k < 4; ++k)
                              out[k] = shader::line_sample(c[k], k, cover.x, cover.y, l.stroke_color, l.color,
                                                           float(l.alpha_slot));

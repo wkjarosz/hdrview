@@ -78,8 +78,7 @@ struct ToolContext
     bool       *show_annotations = nullptr; ///< Whether the viewport draws the annotations
     VgTransform view; ///< The image's placement on screen, and the fonts for its vector overlay
     /// Whether the mouse is over the viewport this frame, not over a window or dialog, and not panning with Space.
-    bool  hovered = false;
-    float zoom    = 1.f; ///< How many screen pixels one image pixel covers.
+    bool hovered = false;
 
     std::function<float2(float2)> pixel_at_app_pos; ///< The image position at a window position.
     std::function<float2(float2)> app_pos_at_pixel; ///< The window position where an image position is drawn.
@@ -149,13 +148,33 @@ public:
         std::function<void(ToolContext &)>         run;
     };
 
+    /// A form of the tool, such as a shape the annotate tool draws, which the palette offers behind its button.
+    struct Variant
+    {
+        std::string icon, name;
+    };
+
     explicit Tool(Info info) : m_info(std::move(info)) {}
     virtual ~Tool() = default;
 
+    /// The tool's name, shortcut and tooltip, and the icon of its selected variant.
     const Info &info() const { return m_info; }
 
-    /// Whether a drag over the viewport pans the view, as for tools that do not handle drags.
-    virtual bool pans() const { return false; }
+    /// The tool's variants, or none for a tool with one form.
+    const std::vector<Variant> &variants() const { return m_variants; }
+    int                         variant() const { return m_variant; }
+    /// Select the variant \p v, whose icon the tool's button then shows.
+    void set_variant(int v)
+    {
+        m_variant   = v;
+        m_info.icon = m_variants[size_t(v)].icon;
+    }
+    /// Select the next variant, wrapping around; pressing the selected tool's key does this.
+    void next_variant()
+    {
+        if (!m_variants.empty())
+            set_variant((m_variant + 1) % int(m_variants.size()));
+    }
 
     /// Draw the tool's settings into the options bar, or return false to show the view's controls there instead.
     virtual bool draw_options(ToolContext &) { return false; }
@@ -173,16 +192,6 @@ public:
         return none;
     }
 
-    /// Draw the flyout behind the tool's palette button, the last item drawn; return true if the user picks an item.
-    /**
-        \p vertical is whether the palette lists its tools top to bottom. The palette selects the tool when this
-        returns true.
-    */
-    virtual bool draw_flyout(bool /*vertical*/) { return false; }
-
-    /// Called when the user selects the tool while it is already selected.
-    virtual void reselect() {}
-
     /// Finish whatever spans frames, such as a stroke, before something else changes the image or the tool.
     virtual void finish() {}
 
@@ -191,7 +200,9 @@ public:
     virtual void load(const json &) {}
 
 protected:
-    Info m_info;
+    Info                 m_info;
+    std::vector<Variant> m_variants;
+    int                  m_variant = 0;
 };
 
 using ToolPtr = std::unique_ptr<Tool>;
@@ -200,15 +211,12 @@ using ToolPtr = std::unique_ptr<Tool>;
 class LambdaTool final : public Tool
 {
 public:
-    LambdaTool(Info info, bool pans, std::function<void(ToolContext &)> update,
-               std::function<void(const ToolContext &)> draw, std::function<void()> reselect = {},
+    LambdaTool(Info info, std::function<void(ToolContext &)> update, std::function<void(const ToolContext &)> draw,
                std::function<void(ToolContext &)> options = {}) :
-        Tool(std::move(info)), m_pans(pans), m_update(std::move(update)), m_draw(std::move(draw)),
-        m_reselect(std::move(reselect)), m_options(std::move(options))
+        Tool(std::move(info)), m_update(std::move(update)), m_draw(std::move(draw)), m_options(std::move(options))
     {
     }
 
-    bool pans() const override { return m_pans; }
     bool draw_options(ToolContext &ctx) override
     {
         if (m_options)
@@ -225,16 +233,9 @@ public:
         if (m_draw)
             m_draw(ctx);
     }
-    void reselect() override
-    {
-        if (m_reselect)
-            m_reselect();
-    }
 
 private:
-    bool                                     m_pans;
     std::function<void(ToolContext &)>       m_update;
     std::function<void(const ToolContext &)> m_draw;
-    std::function<void()>                    m_reselect;
     std::function<void(ToolContext &)>       m_options;
 };

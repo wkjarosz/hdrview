@@ -20,6 +20,12 @@
 /// Whether \p img accepts edits: false while a renderer is streaming into it, whose next tile would overwrite them.
 bool can_edit(const ConstImagePtr &img);
 
+/// Whether we can undo one entry of \p img's history, or redo one if \p forward.
+/**
+    An entry that changes only annotations can be undone and redone even on an image that can_edit() rejects.
+*/
+bool can_step_history(const ConstImagePtr &img, bool forward);
+
 /// Compute a rectangle of one or more channels in parallel, then upload it; for the op of a modify_image().
 /**
     \p op fills the staging arrays for the rows [y0, y1) of the rectangle: one array per entry of

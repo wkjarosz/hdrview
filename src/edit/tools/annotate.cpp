@@ -43,6 +43,11 @@ static const char *annotation_shape_icon(Annotation::Shape shape)
 AnnotateTool::AnnotateTool() :
     Tool(Info{"Annotate", ICON_MY_SHAPE_RECT, ImGuiKey_A, "Draw shapes and text over the image."})
 {
+    for (int n = 0; n < int(Annotation::Shape::COUNT); ++n)
+    {
+        const auto shape = Annotation::Shape(n);
+        m_variants.push_back({annotation_shape_icon(shape), annotation_shape_name(shape)});
+    }
     m_style.smooth = true; // a new scribble is a smooth curve through the points the mouse passed
     // Each command acts on the active annotation and is available only while \p applies returns true, and only
     // while the annotation is unlocked unless \p when_locked. \p edit receives the list and the active
@@ -254,7 +259,7 @@ void AnnotateTool::draw(const ToolContext &ctx) const
 
     // what a click with the pen would do; target.point is the path point under the mouse
     const PathPen::Target target =
-        idle ? m_pen.target(img->annotations, editable, m_shape == Annotation::Shape::Path, xform) : PathPen::Target{};
+        idle ? m_pen.target(img->annotations, editable, shape() == Annotation::Shape::Path, xform) : PathPen::Target{};
 
     // We highlight the handle or path point that a click would grab, or the one being dragged, and show the move
     // cursor over it.
@@ -369,14 +374,6 @@ void AnnotateTool::history_stepped(const ImagePtr &img, const std::vector<Annota
     const int  i    = active(img);
     const bool path = i >= 0 && img->annotations[size_t(i)].shape == Annotation::Shape::Path;
     m_pen           = {path && m_pen.drawing};
-}
-
-void AnnotateTool::set_shape(Annotation::Shape shape)
-{
-    m_shape = shape;
-
-    // so the tool's palette button shows the chosen shape
-    m_info.icon = annotation_shape_icon(shape);
 }
 
 int AnnotateTool::active(const ConstImagePtr &img) const
@@ -638,7 +635,7 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
         // A click on empty space begins a new annotation; the user pans with the pan tool or by scrolling. On
         // release we remove a shape that was never dragged out, so clicking away clears the selection.
         Annotation a = m_style;
-        a.shape      = m_shape;
+        a.shape      = shape();
         a.points     = {pixel, pixel};
         a.closed     = false;
         // a path starts with one anchor, whose handles this drag pulls out; later clicks add anchors
@@ -1218,66 +1215,23 @@ void AnnotateTool::draw_shape_picker(bool named, bool labeled)
         ImGui::SameLine(0.f, style.ItemInnerSpacing.x);
     }
     ImGui::SetNextItemWidth(-FLT_MIN);
-    const std::string preview =
-        named ? fmt::format("{} {}", annotation_shape_icon(m_shape), annotation_shape_name(m_shape))
-              : annotation_shape_icon(m_shape);
+    const Variant    &current = m_variants[size_t(m_variant)];
+    const std::string preview = named ? fmt::format("{} {}", current.icon, current.name) : current.icon;
     if (ImGui::BeginCombo("##shape", preview.c_str()))
     {
-        for (int n = 0; n < int(Annotation::Shape::COUNT); ++n)
+        for (int n = 0; n < int(m_variants.size()); ++n)
         {
-            const auto shape = Annotation::Shape(n);
             // the list always shows names, even when the closed combo shows only the icon
-            const bool is_selected = shape == m_shape;
-            if (ImGui::Selectable(
-                    fmt::format("{} {}", annotation_shape_icon(shape), annotation_shape_name(shape)).c_str(),
-                    is_selected))
-                set_shape(shape);
+            const bool is_selected = n == m_variant;
+            if (ImGui::Selectable(fmt::format("{} {}", m_variants[size_t(n)].icon, m_variants[size_t(n)].name).c_str(),
+                                  is_selected))
+                set_variant(n);
             if (is_selected)
                 ImGui::SetItemDefaultFocus();
         }
         ImGui::EndCombo();
     }
     ImGui::SetItemTooltip("Which shape the annotate tool draws next.");
-}
-
-bool AnnotateTool::draw_flyout(bool vertical)
-{
-    // a triangle in the button's corner, the usual mark for a palette button with a flyout
-    const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
-    const float  s = 0.13f * (hi.x - lo.x), inset = 0.06f * (hi.x - lo.x);
-    const ImVec2 corner(hi.x - inset, hi.y - inset);
-    ImGui::GetWindowDrawList()->AddTriangleFilled(ImVec2(corner.x - s, corner.y), corner,
-                                                  ImVec2(corner.x, corner.y - s), ImGui::GetColorU32(ImGuiCol_Text));
-
-    // Holding the button for k_hold seconds, or right-clicking it, opens the shape popup instead of selecting
-    // the tool. The open popup then blocks the mouse release, so the button does not also register a click.
-    constexpr float k_hold = 0.35f;
-    if (!ImGui::IsPopupOpen("##AnnotationShapes") &&
-        ((ImGui::IsItemActive() && ImGui::GetIO().MouseDownDuration[ImGuiMouseButton_Left] > k_hold) ||
-         ImGui::IsItemClicked(ImGuiMouseButton_Right)))
-        ImGui::OpenPopup("##AnnotationShapes");
-
-    if (!ImGui::BeginPopup("##AnnotationShapes"))
-        return false;
-    bool chosen = false;
-    // shapes run across for a vertical palette, and down for a horizontal one
-    for (int n = 0; n < int(Annotation::Shape::COUNT); ++n)
-    {
-        const auto shape    = Annotation::Shape(n);
-        bool       selected = shape == m_shape;
-        if (n && vertical)
-            ImGui::SameLine();
-        if (ImGui::IconButton(fmt::format("{}##{}", annotation_shape_icon(shape), annotation_shape_name(shape)).c_str(),
-                              &selected))
-        {
-            set_shape(shape);
-            chosen = true;
-            ImGui::CloseCurrentPopup();
-        }
-        ImGui::SetItemTooltip("%s", annotation_shape_name(shape));
-    }
-    ImGui::EndPopup();
-    return chosen;
 }
 
 void AnnotateTool::draw_font_popup(const ToolContext &ctx, Annotation &a, const ImVec2 &frame_padding,
@@ -1390,8 +1344,7 @@ void AnnotateTool::draw_controls(const ToolContext &ctx, Annotation &a, float wi
     const float combo_pad = 2.f * style.FramePadding.x + arrow_w;
 
     float names_w = 0.f;
-    for (int n = 0; n < int(Annotation::Shape::COUNT); ++n)
-        names_w = std::max(names_w, ImGui::CalcTextSize(annotation_shape_name(Annotation::Shape(n))).x);
+    for (const Variant &v : m_variants) names_w = std::max(names_w, ImGui::CalcTextSize(v.name.c_str()).x);
 
     const float combo_narrow = ImGui::IconSize().x + combo_pad;
     const float combo_wide   = ImGui::IconSize().x + style.ItemInnerSpacing.x + names_w + combo_pad;

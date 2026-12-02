@@ -493,10 +493,6 @@ public:
 
     /// The tools, the selected one, and the paint colors and measurements they share.
     Toolbox &toolbox() { return m_toolbox; }
-    /// The tool the mouse is currently in.
-    MouseMode mouse_mode() const { return m_toolbox.mode; }
-    /// Switch to the given tool.
-    void set_mouse_mode(MouseMode m) { m_toolbox.select(m); }
 
     float     &gamma_live() { return m_gamma_live; }
     float     &gamma() { return m_gamma; }
@@ -717,7 +713,6 @@ private:
     void draw_vector_overlays() const;
     void draw_file_window();
     void draw_top_toolbar();
-    void draw_tool_palette();
     void draw_menus();
     void draw_status_bar();
     void draw_developer_windows();
@@ -1059,14 +1054,6 @@ private:
     bool  m_left_align_names     = false;
     int   m_file_list_mode       = 1;    // 0: images only; 1: list; 2: tree;
     float m_scroll_to_next_frame = -1.f; // <0: don't focus; >=0 center ratio to focus on next frame
-
-    //-----------------------------------------------------------------------------
-    // Floating tool palette (see draw_tool_palette())
-    //-----------------------------------------------------------------------------
-    bool m_show_tool_palette      = true;  ///< Whether the palette is drawn over the viewport at all
-    bool m_tool_palette_vertical  = true;  ///< Lay the buttons out as a column rather than a row
-    int  m_tool_palette_corner    = 0;     ///< Viewport corner it is anchored to: 0=TL, 1=TR, 2=BL, 3=BR
-    bool m_tool_palette_dragging  = false; ///< The user is dragging it, so don't re-anchor it this frame
 
     //-----------------------------------------------------------------------------
     // Popup dialogs

@@ -344,13 +344,13 @@ void HDRViewApp::handle_mouse_interaction()
             zoom_at_vp_pos(scroll.y / 4.f, vp_mouse_pos);
     }
 
-    // under a dialog or while Space is held, ctx.hovered is false and a drag pans the view, as for a tool whose
-    // pans() is true
+    // under a dialog or while Space is held, ctx.hovered is false and a drag pans the view, as under the pan and
+    // zoom tool
     update_tool();
     // the cursor for moving something: an open hand on macOS, four arrows elsewhere
     if (space_pans() && mouse_over_viewport())
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
-    if (navigate_only || space_pans() || m_toolbox.current().pans())
+    if (navigate_only || space_pans() || m_toolbox.mode == MouseMode_PanZoom)
     {
         if (may_drag && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
         {
