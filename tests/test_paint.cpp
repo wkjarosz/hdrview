@@ -95,7 +95,7 @@ TEST_CASE("A brush's mask is centered, symmetric about its center, and reaches n
     CHECK(b.mask().width() > b.mask().height());
 }
 
-TEST_CASE("A stroke paints where the brush covers, only inside the selection, and undo puts every sample back")
+TEST_CASE("A stroke paints where the brush covers, only inside the selection, and undo restores every sample")
 {
     for (int n : {1, 3, 4})
     {
@@ -151,7 +151,7 @@ TEST_CASE("A stroke paints where the brush covers, only inside the selection, an
     }
 }
 
-TEST_CASE("One pass of a brush lays down its flow whatever its size and spacing, and opacity caps what more add")
+TEST_CASE("One pass of a brush adds its flow at any size and spacing, and opacity caps further passes")
 {
     const int2   p{100, 50};
     const float4 color{10.f, 0.f, 0.f, 1.f};
@@ -210,7 +210,7 @@ TEST_CASE("One pass of a brush lays down its flow whatever its size and spacing,
     CHECK(covered(img) == doctest::Approx(0.8f));
 }
 
-TEST_CASE("A measurement's length is between its pixels, and its angle counterclockwise from pointing right")
+TEST_CASE("A measurement's length is the distance between its pixels, and its angle is counterclockwise from +x")
 {
     // a 3-4-5 triangle, and up on screen is toward smaller y
     CHECK(Measurement{int2{10, 20}, int2{13, 24}}.length() == doctest::Approx(5.f));
@@ -317,7 +317,7 @@ TEST_CASE("The eraser clears premultiplied pixels, or their alpha alone, and a c
     CHECK(!img->history.has_undo());
 }
 
-TEST_CASE("The clone stamp paints the pixels the image held when the stroke began, offset from where it paints")
+TEST_CASE("The clone stamp copies the pixels from before the stroke, at the source offset")
 {
     auto       img    = ramp_image(3);
     const auto before = samples(img);
@@ -357,7 +357,7 @@ TEST_CASE("The clone stamp paints the pixels the image held when the stroke bega
     CHECK(samples(edge) == samples(ramp_image(1)));
 }
 
-TEST_CASE("A smoothed stroke reaches every mouse position it was given, along a curve between them")
+TEST_CASE("A smoothed stroke passes through every mouse position, along a curve between them")
 {
     const int2     points[] = {{20, 20}, {60, 100}, {120, 40}, {170, 120}, {180, 30}};
     StrokeSettings s;
@@ -641,7 +641,7 @@ TEST_CASE("A rasterized shape covers its area when filled, its length times its 
     }
 }
 
-TEST_CASE("Rasterizing an annotation paints it within the selection and removes it, and undo brings both back")
+TEST_CASE("Rasterizing an annotation paints it within the selection and removes it, and undo restores both")
 {
     auto blank = [](int channels) { return test_image(int2{200, 150}, channels, [](int, int, int) { return 2.f; }); };
 
@@ -687,7 +687,7 @@ TEST_CASE("Rasterizing an annotation paints it within the selection and removes 
 }
 
 #ifdef HDRVIEW_BUILD_TREE_ASSETS_DIR
-TEST_CASE("Rasterized text sits in the box its size and alignment give it, and scales with its size")
+TEST_CASE("Rasterized text lies in the box set by its size and alignment, and scales with its size")
 {
     const std::string ttf = file_bytes(HDRVIEW_BUILD_TREE_ASSETS_DIR "/fonts/Roboto/Roboto-Regular.ttf");
     REQUIRE(!ttf.empty());

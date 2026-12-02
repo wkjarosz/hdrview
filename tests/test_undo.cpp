@@ -492,7 +492,7 @@ TEST_CASE("An edit of the color metadata undoes as one entry, however many frame
     CHECK(img->history.size() == 1);
 }
 
-TEST_CASE("An edit of the annotations is one entry, which steps with the others and leaves the image unmodified")
+TEST_CASE("An annotation edit is one undo entry among the others and leaves the image unmodified")
 {
     auto img = make_test_image();
 

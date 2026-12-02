@@ -466,7 +466,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
     // The pen adds an anchor per click, and a drag from an anchor pulls out its handles. Enter ends the path, and a
     // click on its first anchor closes it. We then move anchors, insert them by double-clicking the curve, and
     // delete them.
-    t           = IM_REGISTER_TEST(engine, "tools", "the pen draws a path an anchor at a time and edits it");
+    t           = IM_REGISTER_TEST(engine, "tools", "the pen draws a path one anchor at a time and edits it");
     t->TestFunc = [](ImGuiTestContext *ctx)
     {
         auto *app = hdrview();

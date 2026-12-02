@@ -103,7 +103,7 @@ TEST_CASE("Every shape flattens to a well-formed command stream")
     }
 }
 
-TEST_CASE("Every shape draws within the bounds it declares")
+TEST_CASE("Every shape draws within its bounds()")
 {
     // This ties bounds() to what is drawn. It catches argument-order mistakes that a command-level check
     // cannot see: Rect takes a corner and an extent, and Ellipse a center and radii. Swapping either puts
@@ -316,7 +316,7 @@ int2 held_side(int i)
 
 } // namespace
 
-TEST_CASE("Every shape is picked up within its tolerance and not beyond, unless it cannot be taken hold of")
+TEST_CASE("Every shape is hit within its tolerance and not beyond, unless it is hidden or locked")
 {
     // The slop and half the stroke width widen every shape, both in screen pixels, so a miss by the same few
     // pixels has the same result at any zoom. A stroke in image pixels widens the shape with the zoom. Later
@@ -427,7 +427,7 @@ TEST_CASE("Every handle can be grabbed anywhere it is drawn, at any zoom")
         }
 }
 
-TEST_CASE("A dragged handle follows the cursor, and the side it pivots about stays put")
+TEST_CASE("A dragged handle follows the cursor, and the opposite side stays fixed")
 {
     // Corners and endpoints follow both cursor coordinates; an edge midpoint follows only the one across its
     // edge and stays centered along it. A resize pivots about the side not being dragged, which stays put even
@@ -560,7 +560,7 @@ bool same(const Annotation &a, const Annotation &b)
 
 } // namespace
 
-TEST_CASE("Every shape survives a trip through a session file")
+TEST_CASE("Every shape reads back unchanged from a session file")
 {
     for (auto shape : all_shapes())
     {
@@ -587,7 +587,7 @@ TEST_CASE("Every shape survives a trip through a session file")
     }
 }
 
-TEST_CASE("Two annotations are equal only when every field a session keeps of them is")
+TEST_CASE("Two annotations are equal only when every field saved in a session is equal")
 {
     // With every field away from its default, removing any one key from the JSON must give an annotation that
     // compares unequal. The round trip above ties the keys to the fields, so this checks operator== on each.
@@ -616,7 +616,7 @@ TEST_CASE("Two annotations are equal only when every field a session keeps of th
     }
 }
 
-TEST_CASE("A session that says nothing about a field reads it as the default")
+TEST_CASE("A field missing from a session file reads as its default")
 {
     // An older session file may hold only the shape. Every missing field must read back as a new
     // annotation's default, not as whatever the variable held.
@@ -635,7 +635,7 @@ TEST_CASE("A session that says nothing about a field reads it as the default")
     CHECK(a.label.empty());
 }
 
-TEST_CASE("An unknown shape name reads as a shape rather than as nothing")
+TEST_CASE("An unknown shape name reads as the default shape")
 {
     // A session from a newer HDRView may name a shape this version lacks. Reading it as the default shape
     // preserves the rest of the annotation, instead of dropping it or reading past the table.
@@ -649,7 +649,7 @@ TEST_CASE("An unknown shape name reads as a shape rather than as nothing")
     CHECK(a.stroke_width == doctest::Approx(5.f));
 }
 
-TEST_CASE("Simplifying a scribble keeps its shape")
+TEST_CASE("Simplifying a scribble drops only points within the tolerance")
 {
     // We check distance, not point count: every dropped point must lie within the tolerance of what remains.
     auto distance_to_path = [](float2 p, const std::vector<float2> &path)
@@ -697,7 +697,7 @@ TEST_CASE("Simplifying a scribble keeps its shape")
     CHECK(simplify_polyline({float2{0.f, 0.f}, float2{1.f, 1.f}}, 10.f).size() == 2);
 }
 
-TEST_CASE("A scribble is picked up on its path, not merely inside its box")
+TEST_CASE("A scribble is hit on its path, not anywhere inside its box")
 {
     // The box test is only a first pass. A click in the gap between two strokes is inside the box but must
     // miss, or a scribble would capture every click inside its bounding box.
@@ -774,7 +774,7 @@ TEST_CASE("A smoothed scribble is a curve through the stroke that was drawn")
     }
 }
 
-TEST_CASE("Smoothing changes how a scribble is drawn, not what it is")
+TEST_CASE("Smoothing draws a scribble as cubics and leaves other shapes unchanged")
 {
     Annotation straight = sample(Annotation::Shape::Freehand);
     Annotation curved   = straight;
@@ -810,7 +810,7 @@ TEST_CASE("Smoothing changes how a scribble is drawn, not what it is")
     CHECK(count(bezier, VgCommand::Type::LineTo) == 0);
 }
 
-TEST_CASE("A smoothed scribble is picked up on the curve, not on the polyline")
+TEST_CASE("A smoothed scribble is hit on the curve, not on the polyline")
 {
     // Hit testing uses the same path as drawing, so a curve that bows away from the chord between two points
     // is hit where it is drawn, not where the polyline would be.
@@ -829,7 +829,7 @@ TEST_CASE("A smoothed scribble is picked up on the curve, not on the polyline")
     }
 }
 
-TEST_CASE("A text annotation is picked up over its glyphs, not just at its anchor")
+TEST_CASE("A text annotation is hit over its glyphs, not only at its anchor")
 {
     // The anchor is only where a string starts, so hit testing must measure the string. The measure here
     // stands in for a font, with a fixed box per character.
@@ -1115,7 +1115,7 @@ TEST_CASE("A path's anchors and handles are moved, added and removed without dis
     CHECK_FALSE(path_span_at(path, x.to_screen(float2{60.f, 20.f}), x, 4.f, span, t));
 }
 
-TEST_CASE("A scribble made a path draws the same curve, smoothed or not")
+TEST_CASE("A scribble converted to a path draws the same curve, smoothed or not")
 {
     for (bool smooth : {false, true})
     {
