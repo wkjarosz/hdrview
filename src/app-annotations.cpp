@@ -189,6 +189,83 @@ void HDRViewApp::draw_annotation_menu()
     ImGui::EndPopup();
 }
 
+HDRViewApp::PenTarget HDRViewApp::pen_target() const
+{
+    auto              img    = current_image();
+    const auto       &io     = ImGui::GetIO();
+    const auto       &pen    = m_annotation_path;
+    const int         active = active_annotation();
+    const VgTransform xform  = viewport_transform();
+    const float       radius = 0.3f * HelloImGui::EmSize(), slop = 0.25f * HelloImGui::EmSize();
+    PenTarget         target;
+
+    // with no path selected, a click clear of every annotation begins one when that is the shape being drawn
+    if (active < 0 || img->annotations[size_t(active)].shape != Annotation::Shape::Path)
+    {
+        if (m_annotation_shape == Annotation::Shape::Path &&
+            annotation_at(img->annotations, io.MousePos, xform, slop) < 0)
+            target.click = PenClick::AddAnchor;
+        return target;
+    }
+
+    const Annotation &a = img->annotations[size_t(active)];
+    if (pen.drawing)
+    {
+        const bool closes = path_anchor_count(a) >= 2 && path_point_at(a, io.MousePos, xform, radius, -1) == 1;
+        target.click      = closes ? PenClick::ClosePath : PenClick::AddAnchor;
+        return target;
+    }
+
+    // An anchor moves with its handles, with Alt has them pulled out of it afresh, and with Ctrl goes, while the
+    // path can spare it; a handle turns the one across from it, or with Alt moves alone. With Ctrl the curve
+    // takes a new anchor where it is clicked.
+    if (target.point = path_point_at(a, io.MousePos, xform, radius, pen.anchor); target.point >= 0)
+    {
+        if (target.point % 3 != 1)
+            target.click = io.KeyAlt ? PenClick::BreakHandle : PenClick::MoveHandle;
+        else if (io.KeyCtrl && path_anchor_count(a) > 2)
+            target.click = PenClick::RemoveAnchor;
+        else
+            target.click = io.KeyAlt ? PenClick::PullHandles : PenClick::MoveAnchor;
+    }
+    else if (io.KeyCtrl && path_span_at(a, io.MousePos, xform,
+                                        slop + 0.5f * a.stroke_width * stroke_width_scale(a, xform.scale),
+                                        target.span, target.t))
+        target.click = PenClick::InsertAnchor;
+    return target;
+}
+
+void HDRViewApp::draw_pen_cursor() const
+{
+    if (!current_image() || m_annotation_drag != AnnotationDrag::None)
+        return;
+
+    const char *mark = nullptr;
+    switch (pen_target().click)
+    {
+    case PenClick::AddAnchor:
+    case PenClick::InsertAnchor: mark = "+"; break;
+    case PenClick::RemoveAnchor: mark = "-"; break;
+    case PenClick::ClosePath: mark = "o"; break;
+    case PenClick::PullHandles:
+    case PenClick::BreakHandle: mark = "^"; break;
+    // a drag that moves what is under the mouse says so with the mouse's own cursor
+    case PenClick::MoveAnchor:
+    case PenClick::MoveHandle: ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll); break;
+    case PenClick::None: break;
+    }
+    if (!mark)
+        return;
+
+    // above and to the right of the tool's own icon, which sits below and to the right of the mouse
+    auto        *draw_list = ImGui::GetBackgroundDrawList();
+    const float2 at        = float2{ImGui::GetIO().MousePos} + float2{31.f, 7.f};
+    ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 18.f / 14.f);
+    ImGui::AddTextAligned(draw_list, at + float2{1.f, 1.f}, IM_COL32_BLACK, mark, {0.5f, 0.5f});
+    ImGui::AddTextAligned(draw_list, at, IM_COL32_WHITE, mark, {0.5f, 0.5f});
+    ImGui::PopFont();
+}
+
 bool HDRViewApp::handle_path_editing()
 {
     auto      img    = current_image();
@@ -251,7 +328,7 @@ bool HDRViewApp::handle_path_editing()
         else if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         {
             m_annotation_drag_start = a;
-            if (n >= 2 && path_point_at(a, io.MousePos, xform, radius, -1) == 1)
+            if (pen_target().click == PenClick::ClosePath)
             {
                 a.closed    = true;
                 pen.drawing = false;
@@ -287,18 +364,31 @@ bool HDRViewApp::handle_path_editing()
 
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
     {
-        // An anchor moves with its handles, or with Alt has them pulled out of it afresh; a handle turns the one
-        // across from it. Anything else is the path's as a whole, and lets go of the anchor.
-        if (const int hit = path_point_at(a, io.MousePos, xform, radius, pen.anchor); hit >= 0)
+        const PenTarget target = pen_target();
+        switch (target.click)
         {
+        case PenClick::RemoveAnchor:
+            remove_path_anchor(a, target.point / 3);
+            pen.anchor = -1;
+            record_annotation_edit(*img, "Delete anchor");
+            return true;
+        case PenClick::InsertAnchor:
+            pen.anchor = insert_path_anchor(a, target.span, target.t);
+            record_annotation_edit(*img, "Insert anchor");
+            return true;
+        case PenClick::MoveAnchor:
+        case PenClick::PullHandles:
+        case PenClick::MoveHandle:
+        case PenClick::BreakHandle:
             m_annotation_drag_start = a;
-            pen.point               = hit;
-            pen.anchor              = hit / 3;
-            pen.pulling             = hit % 3 == 1 && io.KeyAlt;
+            pen.point               = target.point;
+            pen.anchor              = target.point / 3;
+            pen.pulling             = target.click == PenClick::PullHandles;
             m_annotation_drag       = AnnotationDrag::PathPoint;
             return true;
+        // anything else is the path's as a whole, and lets go of the anchor
+        default: pen.anchor = -1; break;
         }
-        pen.anchor = -1;
     }
     return false;
 }

@@ -415,6 +415,20 @@ void HDRViewApp::draw_tool_decorations() const
 
     ImGui::PopFont();
 
+    // The selected tool's icon beside the mouse, as its palette button has it, so the annotate tool's is the
+    // shape it draws. Not for panning, which is what the mouse does anyway, nor for the inspector, whose own
+    // crosshair is drawn there.
+    if (const MouseMode mode = m_toolbox.mode;
+        mode != MouseMode_PanZoom && mode != MouseMode_ColorInspector && mouse_over_viewport() && !space_pans())
+    {
+        const std::string &icon = m_actions.at(mouse_mode_action_name(mode)).icon;
+        const float2       at   = float2{ImGui::GetIO().MousePos} + float2{18.f};
+        ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 18.f / 14.f);
+        ImGui::AddTextAligned(draw_list, at + float2{1.f}, IM_COL32_BLACK, icon, {0.5f, 0.5f});
+        ImGui::AddTextAligned(draw_list, at, IM_COL32_WHITE, icon, {0.5f, 0.5f});
+        ImGui::PopFont();
+    }
+
     // the context's callbacks could change the application, which draw() takes const so that it cannot
     m_toolbox.current().draw(const_cast<HDRViewApp *>(this)->tool_context());
 }

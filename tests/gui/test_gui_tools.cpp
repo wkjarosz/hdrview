@@ -597,6 +597,16 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK_EQ(img->annotations.size(), size_t(1));
         IM_CHECK_EQ(path_anchor_count(path), 3);
 
+        // with Ctrl a click on the curve puts an anchor there, and a click on an anchor takes it out
+        ctx->KeyDown(ImGuiMod_Ctrl);
+        click(0.5f * (a + c));
+        IM_CHECK_EQ(path_anchor_count(path), 4);
+        IM_CHECK_STR_EQ(img->history.undo_name().c_str(), "Insert anchor");
+        click(0.5f * (a + c));
+        ctx->KeyUp(ImGuiMod_Ctrl);
+        IM_CHECK_EQ(path_anchor_count(path), 3);
+        IM_CHECK_STR_EQ(img->history.undo_name().c_str(), "Delete anchor");
+
         // a path ended by Enter is left open, and one of a single anchor is not kept
         click(float2{0.1f, 0.9f});
         ctx->KeyPress(ImGuiKey_Enter);

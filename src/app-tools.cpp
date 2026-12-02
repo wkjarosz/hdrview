@@ -50,20 +50,6 @@ ToolContext HDRViewApp::tool_context()
 
 void HDRViewApp::create_tools()
 {
-    // an icon beside the mouse that says which tool it is in
-    auto indicator = [this](const char *icon)
-    {
-        return [this, icon](const ToolContext &)
-        {
-            auto         draw_list = ImGui::GetBackgroundDrawList();
-            const float2 pos       = ImGui::GetIO().MousePos;
-            ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 18.f / 14.f);
-            ImGui::AddTextAligned(draw_list, pos + int2{18} + int2{1, 1}, IM_COL32_BLACK, icon, {0.5f, 0.5f});
-            ImGui::AddTextAligned(draw_list, pos + int2{18}, IM_COL32_WHITE, icon, {0.5f, 0.5f});
-            ImGui::PopFont();
-        };
-    };
-
     m_toolbox.tools.resize(MouseMode_COUNT);
 
     m_toolbox.tools[MouseMode_PanZoom] = make_unique<LambdaTool>(
@@ -90,7 +76,7 @@ void HDRViewApp::create_tools()
             else if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
                 m_roi = m_roi_live;
         },
-        indicator(ICON_MY_SELECT));
+        nullptr);
 
     m_toolbox.tools[MouseMode_ColorInspector] = make_unique<LambdaTool>(
         Tool::Info{"Pixel/color inspector", ICON_MY_WATCHED_PIXEL, ImGuiKey_I,
@@ -158,7 +144,11 @@ void HDRViewApp::create_tools()
             if (ctx.hovered)
                 handle_annotate_tool();
         },
-        indicator(ICON_MY_ANNOTATE),
+        [this](const ToolContext &ctx)
+        {
+            if (ctx.hovered)
+                draw_pen_cursor();
+        },
         // The tool's own key cycles what it draws once it is the selected tool.
         [this]
         { set_annotation_shape(Annotation::Shape((int(m_annotation_shape) + 1) % int(Annotation::Shape::COUNT))); },

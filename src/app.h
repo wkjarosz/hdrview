@@ -1018,6 +1018,32 @@ private:
     void settle_annotations_for_history();
     /// Select the annotation an undo or a redo changed from \p before, and bring the pen in line with it.
     void after_history_step(const std::vector<Annotation> &before);
+    /// What a click with the pen would do where the mouse is.
+    enum class PenClick
+    {
+        None,
+        AddAnchor,    ///< Add an anchor to the path being drawn, or begin a path
+        ClosePath,    ///< Join the path being drawn to its first anchor
+        MoveAnchor,   ///< Drag an anchor, its handles with it
+        PullHandles,  ///< Drag an anchor's two handles out of it afresh
+        RemoveAnchor, ///< Take an anchor out of the path
+        MoveHandle,   ///< Drag a handle, the one across turning with it
+        BreakHandle,  ///< Drag a handle alone, which makes its anchor a corner
+        InsertAnchor  ///< Put an anchor on the curve
+    };
+    struct PenTarget
+    {
+        PenClick click = PenClick::None;
+        int      point = -1;  ///< The anchor or handle under the mouse, as an index into the path's points
+        int      span  = -1;  ///< The span under the mouse
+        float    t     = 0.f; ///< And how far along it
+    };
+    /// What a click would do, from where the mouse is and the modifiers held: what handle_path_editing() then
+    /// does, and what draw_pen_cursor() shows beforehand.
+    PenTarget pen_target() const;
+    /// A mark beside the mouse for what a click with the pen would do: a plus to add an anchor, a minus to take
+    /// one away, a ring to close the path, a caret to reshape an anchor's handles.
+    void draw_pen_cursor() const;
     /// The context menu of the selected annotation, which a right click on it or on its row opens.
     void draw_annotation_menu();
     /// Create, move and resize annotations; what the annotate tool does with the mouse.
