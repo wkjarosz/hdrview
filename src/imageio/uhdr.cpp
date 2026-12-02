@@ -366,7 +366,7 @@ vector<ImagePtr> load_uhdr_image(istream &is, string_view filename, const ImageL
 
     // otherwise, keep the gain map as its own channel group. Only the gain map: libuhdr applies the
     // map inside its own decoder and returns just the result, so unlike HDRView's own gain-map paths
-    // this one never has the base rendition in hand to keep.
+    // this one never has the base rendition to keep.
 
     const int num_components =
         gainmap->fmt == UHDR_IMG_FMT_32bppRGBA8888 ? 4 : (gainmap->fmt == UHDR_IMG_FMT_24bppRGB888 ? 3 : 1);

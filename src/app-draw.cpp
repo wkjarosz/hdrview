@@ -1,9 +1,12 @@
 #include "app.h"
 
+#include "edit/tools/annotate.h"
+
 #include "imgui_internal.h"
 
 #include "colormap.h"
 #include "common.h"
+#include "edit/tools.h"
 #include "fonts.h"
 #include "image.h"
 #include "log_throttle.h"
@@ -19,8 +22,8 @@ using namespace std;
 namespace
 {
 /// The display window of the image a reshaping edit's preview shows in place of the current one, or none.
-const Box2i *reshaped_window(const EditPreview *preview)
-{ return preview && preview->window ? &*preview->window : nullptr; }
+std::optional<Box2i> reshaped_window(const EditPreview *preview)
+{ return preview ? preview->window() : std::nullopt; }
 
 /// \p M padded into a 4x4, the form a 3x3 matrix uniform has to take.
 /**
@@ -83,9 +86,11 @@ void HDRViewApp::draw_pixel_grid() const
 
 void HDRViewApp::draw_pixel_info() const
 {
-    // not while an edit is previewed, when the stored values would contradict the colors shown
-    auto img = current_image();
-    if (!img || !m_draw_pixel_info || edit_preview())
+    // We hide this while an edit is previewed, since the stored values would contradict the colors shown. A tool's
+    // cursor preview covers little and moves with the mouse, so we keep the readout for it.
+    auto               img     = current_image();
+    const EditPreview *preview = edit_preview();
+    if (!img || !m_draw_pixel_info || (preview && !preview->cursor))
         return;
 
     // These numbers report the same pixel the status bar does, values and labels alike; see
@@ -181,7 +186,7 @@ void HDRViewApp::draw_image_border() const
     if (!cimg && !rimg)
         return;
 
-    if (const Box2i *window = reshaped_window(edit_preview()))
+    if (const auto window = reshaped_window(edit_preview()))
     {
         // a reshaping edit's preview shows the result's window, which is all of the current image the view shows
         const Box2f w{*window};
@@ -324,64 +329,36 @@ void HDRViewApp::draw_tool_decorations() const
             ImGui::DrawCrosshairs(draw_list, app_pos_at_pixel(m_watched_pixels[i].pixel + 0.5f),
                                   fmt::format(" {}", i + 1));
         ImGui::PopFont();
-    }
-
-    ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 18.f / 14.f);
-
-    // Before the handles, so the corners of a text annotation's box sit on top of the box itself.
-    draw_text_editing();
-
-    // The handles of the annotation being worked on, drawn over everything so they can be picked up even
-    // where the shape runs under another. White on black reads over any image. Only under the annotate
-    // tool, since that is the only place a click does anything with them.
-    // Not while one is being drawn: the shape under the cursor already says what is happening, and a box
-    // around a scribble is a shape the scribble is not.
-    if (const int active = active_annotation(); active >= 0 && m_draw_annotations &&
-                                                m_mouse_mode == MouseMode_Annotate &&
-                                                m_annotation_drag != AnnotationDrag::Creating)
-    {
-        const auto  xform  = viewport_transform();
-        const float radius = 0.3f * HelloImGui::EmSize();
-        const auto &a      = current_image()->annotations[size_t(active)];
-
-        // The one a press would take hold of, lit so the handle says so before it is pressed; during a
-        // resize it is whichever the drag is already holding.
-        const int hot = m_annotation_drag == AnnotationDrag::Resizing
-                            ? m_annotation_drag_handle
-                            : handle_at(a, ImGui::GetIO().MousePos, xform, radius);
-
-        float2    handles[Annotation::MaxHandles];
-        const int count = annotation_handles(a, handles, &xform);
-        for (int i = 0; i < count; ++i)
+        // in the same font as the measurement the ruler is dragging
+        for (int i = 0; i < (int)m_toolbox.measurements.size(); ++i)
         {
-            const float2 at = xform.to_screen(handles[i]);
-            const float  r  = i == hot ? radius * 1.35f : radius;
-            draw_list->AddRectFilled(at - r, at + r,
-                                     i == hot ? ImGui::GetColorU32(ImGuiCol_ButtonActive) : IM_COL32_WHITE);
-            draw_list->AddRect(at - r, at + r, IM_COL32_BLACK);
+            const Measurement &m = m_toolbox.measurements[i];
+            draw_measurement(draw_list, m, app_pos_at_pixel(float2(m.start) + 0.5f),
+                             app_pos_at_pixel(float2(m.end) + 0.5f), fmt::format(" {}", i + 1));
         }
     }
 
-    float2 pos = ImGui::GetIO().MousePos;
-    if (m_mouse_mode == MouseMode_RectangularSelection)
+    // tool_context() is not const, because the context's callbacks can change the application
+    const ToolContext ctx = const_cast<HDRViewApp *>(this)->tool_context();
+
+    // for any selected tool, since the user types annotation text in the Annotations panel
+    annotate_tool(m_toolbox).draw_text_editing(ctx);
+
+    // We draw the selected tool's icon beside the mouse, as on its palette button, where the annotate tool's icon is
+    // the shape it draws. We skip pan and zoom, which is the default, and the inspector, which draws its own crosshair
+    // there.
+    if (const MouseMode mode = m_toolbox.mode;
+        mode != MouseMode_PanZoom && mode != MouseMode_ColorInspector && ctx.hovered)
     {
-        // draw selection indicator
-        ImGui::AddTextAligned(draw_list, pos + int2{18} + int2{1, 1}, IM_COL32_BLACK, ICON_MY_SELECT, {0.5f, 0.5f});
-        ImGui::AddTextAligned(draw_list, pos + int2{18}, IM_COL32_WHITE, ICON_MY_SELECT, {0.5f, 0.5f});
-    }
-    else if (m_mouse_mode == MouseMode_ColorInspector)
-    {
-        // draw pixel watcher indicator
-        ImGui::DrawCrosshairs(draw_list, pos + int2{18}, " +");
-    }
-    else if (m_mouse_mode == MouseMode_Annotate)
-    {
-        // draw annotate indicator
-        ImGui::AddTextAligned(draw_list, pos + int2{18} + int2{1, 1}, IM_COL32_BLACK, ICON_MY_ANNOTATE, {0.5f, 0.5f});
-        ImGui::AddTextAligned(draw_list, pos + int2{18}, IM_COL32_WHITE, ICON_MY_ANNOTATE, {0.5f, 0.5f});
+        const std::string &icon = m_toolbox.current().info().icon;
+        const float2       at   = float2{ImGui::GetIO().MousePos} + float2{18.f};
+        ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 18.f / 14.f);
+        ImGui::AddTextAligned(draw_list, at + float2{1.f}, IM_COL32_BLACK, icon, {0.5f, 0.5f});
+        ImGui::AddTextAligned(draw_list, at, IM_COL32_WHITE, icon, {0.5f, 0.5f});
+        ImGui::PopFont();
     }
 
-    ImGui::PopFont();
+    m_toolbox.current().draw(ctx);
 }
 
 void HDRViewApp::draw_image() const
@@ -480,7 +457,7 @@ void HDRViewApp::draw_image() const
         set_if_present("fsp.edit_i0", edit.i0);
 
         // a reshaping edit's preview lays the quad over the window the result will have, as the view will show it
-        if (const Box2i *window = reshaped_window(preview))
+        if (const auto window = reshaped_window(preview))
         {
             const Box2f  w{*window};
             const float2 lo = vp_pos_at_pixel(w.min, w), hi = vp_pos_at_pixel(w.max, w);
@@ -595,7 +572,7 @@ void HDRViewApp::draw_background()
 
         // A reshaping preview shows the result, where overlays placed by the current image's pixels would be
         // misplaced; the border outlines the result instead.
-        const bool reshaped = reshaped_window(edit_preview()) != nullptr;
+        const bool reshaped = reshaped_window(edit_preview()).has_value();
         draw_pixel_info();
         if (!reshaped)
             draw_pixel_grid();

@@ -14,7 +14,10 @@ Box2f display_window_of(const ConstImagePtr &img) { return img ? Box2f{img->disp
 
 /// The display window of the image \p preview shows: a reshaping edit's result, or else \p img.
 Box2f previewed_window(const EditPreview &preview, const ConstImagePtr &img)
-{ return preview.window ? Box2f{*preview.window} : display_window_of(img); }
+{
+    const auto window = preview.window();
+    return window ? Box2f{*window} : display_window_of(img);
+}
 } // namespace
 
 /**
@@ -287,6 +290,17 @@ void HDRViewApp::handle_mouse_interaction()
     if (!current_image())
         return;
 
+    // let the selected tool respond to this frame's input
+    auto update_tool = [this]
+    {
+        // A dialog may edit the image, so we first finish what the tool has in progress. We do not for a menu or
+        // popup: the tool's own options open them, and an action chosen from one finishes the tool if it edits.
+        if (ImGui::GetTopMostPopupModal())
+            m_toolbox.finish();
+        ToolContext ctx = tool_context();
+        m_toolbox.current().update(ctx);
+    };
+
     // A save or edit dialog is modal but lets the viewport be panned and zoomed around it: where the mouse is over the
     // viewport and no window (under a modal, only it and its popups can be hovered), and for a drag only if it began
     // there. The dialog is the one shown last frame, since this runs before this frame's dialogs.
@@ -304,9 +318,12 @@ void HDRViewApp::handle_mouse_interaction()
         }
         else if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
             m_dragging_around_dialog = m_steering_preview = false;
-        if (!around && !m_dragging_around_dialog)
-            return;
         navigate_only = true;
+        if (!around && !m_dragging_around_dialog)
+        {
+            update_tool();
+            return;
+        }
         // a drag of one of the dialog's own widgets, carried out over the viewport, is the widget's
         may_drag   = m_dragging_around_dialog;
         may_scroll = around && (m_dragging_around_dialog || !ImGui::IsMouseDown(ImGuiMouseButton_Left));
@@ -327,35 +344,13 @@ void HDRViewApp::handle_mouse_interaction()
             zoom_at_vp_pos(scroll.y / 4.f, vp_mouse_pos);
     }
 
-    const MouseMode mouse_mode = navigate_only ? MouseMode(MouseMode_PanZoom) : m_mouse_mode;
-    if (mouse_mode == MouseMode_RectangularSelection)
-    {
-        // set m_roi based on dragged region
-        if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-            m_roi_live = Box2i{int2{0}};
-        else if (ImGui::IsMouseDragging(ImGuiMouseButton_Left))
-        {
-            m_roi_live.make_empty();
-            m_roi_live.enclose(int2{pixel_at_app_pos(io.MouseClickedPos[0])});
-            m_roi_live.enclose(int2{pixel_at_app_pos(io.MousePos)});
-        }
-        else if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
-            m_roi = m_roi_live;
-    }
-    else if (mouse_mode == MouseMode_Annotate)
-        handle_annotate_tool();
-    else if (mouse_mode == MouseMode_ColorInspector)
-    {
-        if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-            // add watched pixel
-            m_watched_pixels.emplace_back(WatchedPixel{int2{pixel_at_app_pos(io.MousePos)}});
-        else if (ImGui::IsMouseDragging(ImGuiMouseButton_Left))
-        {
-            if (m_watched_pixels.size())
-                m_watched_pixels.back().pixel = int2{pixel_at_app_pos(io.MousePos)};
-        }
-    }
-    else
+    // under a dialog or while Space is held, ctx.hovered is false and a drag pans the view, as under the pan and
+    // zoom tool
+    update_tool();
+    // the cursor for moving something: an open hand on macOS, four arrows elsewhere
+    if ((space_pans() || m_toolbox.mode == MouseMode_PanZoom) && mouse_over_viewport())
+        ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
+    if (navigate_only || space_pans() || m_toolbox.mode == MouseMode_PanZoom)
     {
         if (may_drag && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
         {
@@ -366,8 +361,10 @@ void HDRViewApp::handle_mouse_interaction()
             if (m_steering_preview && !ImGui::IsKeyDown(ImGuiMod_Alt) && m_active_touches < 2)
                 if (const auto from = preview_uv(vp_mouse_pos - delta), to = preview_uv(vp_mouse_pos); from && to)
                 {
+                    // a tool's preview, such as a gradient's, has no command for a drag to modify
                     const EditPreview *p = edit_preview();
-                    steered = p->command->drag_preview(*from, *to, previewed_window(*p, current_image()).size());
+                    steered              = p && p->command &&
+                              p->command->drag_preview(*from, *to, previewed_window(*p, current_image()).size());
                 }
 
             // A second finger means a pinch, while the first still drives a synthesized left-drag, so

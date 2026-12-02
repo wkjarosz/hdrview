@@ -132,13 +132,22 @@ inline const char *target_name(Target_ t)
 }
 
 using MouseMode = int;
-/// The tools the mouse can be in, in the order the Tools menu and the tool palette iterate them.
+/// The tools the mouse can be in, in the order the Tools menu and the tool palette list them; see edit/tool.h.
 enum MouseMode_ : MouseMode
 {
     MouseMode_PanZoom = 0,
     MouseMode_RectangularSelection,
+    // the ones that leave the pixels alone
     MouseMode_ColorInspector,
+    MouseMode_Ruler,
     MouseMode_Annotate,
+    MouseMode_Eyedropper,
+    // and the ones that edit them
+    MouseMode_Brush,
+    MouseMode_CloneStamp,
+    MouseMode_Eraser,
+    MouseMode_Line,
+    MouseMode_Gradient,
 
     MouseMode_COUNT
 };

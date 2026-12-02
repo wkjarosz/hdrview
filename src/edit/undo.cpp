@@ -8,18 +8,24 @@
 
 #include "image.h"
 
-ChannelRectUndo::ChannelRectUndo(const Image &img, std::vector<int> channels, const Box2i &bounds, std::string name) :
-    m_name(std::move(name)), m_bounds(bounds), m_channels(std::move(channels))
+#include <algorithm>
+#include <cctype>
+
+ChannelRectsUndo::ChannelRectsUndo(const Image &img, std::vector<int> channels, const Box2i &bounds,
+                                   std::string name) : m_name(std::move(name)), m_channels(std::move(channels))
 {
     // boxes here are half-open, so clipping to nothing collapses a dimension to zero extent
-    m_bounds.intersect(img.data_window);
-    const int2 extent = m_bounds.size();
+    Box2i clipped = bounds;
+    clipped.intersect(img.data_window);
+    const int2 extent = clipped.size();
     if (extent.x <= 0 || extent.y <= 0)
         return;
 
-    const int2 offset = m_bounds.min - img.data_window.min;
+    // channels are indexed from their own top-left corner, not from the image's origin
+    const int2 offset = clipped.min - img.data_window.min;
 
-    m_pixels.reserve(m_channels.size());
+    Rect rect{Box2i{offset, offset + extent}, {}};
+    rect.pixels.reserve(m_channels.size());
     for (int c : m_channels)
     {
         const Channel &channel = img.channels[size_t(c)];
@@ -28,41 +34,39 @@ ChannelRectUndo::ChannelRectUndo(const Image &img, std::vector<int> channels, co
         for (int y = 0; y < extent.y; ++y)
             for (int x = 0; x < extent.x; ++x) saved(x, y) = channel(offset.x + x, offset.y + y);
 
-        m_pixels.push_back(std::move(saved));
+        rect.pixels.push_back(std::move(saved));
     }
+    m_rects.push_back(std::move(rect));
 }
 
-void ChannelRectUndo::swap(Image &img)
+void ChannelRectsUndo::swap(Image &img)
 {
-    const int2 extent = m_bounds.size();
-    if (extent.x <= 0 || extent.y <= 0)
-        return;
-
-    // channels are indexed from their own top-left corner, not from the image's origin
-    const int2  offset = m_bounds.min - img.data_window.min;
-    const Box2i local{offset, offset + extent};
-
-    for (size_t i = 0; i < m_channels.size(); ++i)
+    for (Rect &rect : m_rects)
     {
-        Channel &channel = img.channels[size_t(m_channels[i])];
+        const int2 extent = rect.box.size();
+        for (size_t i = 0; i < m_channels.size(); ++i)
+        {
+            Channel &channel = img.channels[size_t(m_channels[i])];
 
-        // read what is there now before overwriting it, so this entry ends up holding the other direction
-        Array2Df displaced{extent};
-        for (int y = 0; y < extent.y; ++y)
-            for (int x = 0; x < extent.x; ++x) displaced(x, y) = channel(offset.x + x, offset.y + y);
+            // we save the current pixels before overwriting them, so this entry then stores the reverse edit
+            Array2Df displaced{extent};
+            for (int y = 0; y < extent.y; ++y)
+                for (int x = 0; x < extent.x; ++x) displaced(x, y) = channel(rect.box.min.x + x, rect.box.min.y + y);
 
-        channel.upload_tile(local, m_pixels[i].data());
-        m_pixels[i] = std::move(displaced);
+            channel.upload_tile(rect.box, rect.pixels[i].data());
+            rect.pixels[i] = std::move(displaced);
+        }
     }
 
     // statistics and histograms are cached against this; see Image::content_version
     ++img.content_version;
 }
 
-size_t ChannelRectUndo::memory_usage() const
+size_t ChannelRectsUndo::memory_usage() const
 {
     size_t total = 0;
-    for (const auto &p : m_pixels) total += size_t(p.num_elements()) * sizeof(float);
+    for (const auto &r : m_rects)
+        for (const auto &p : r.pixels) total += size_t(p.num_elements()) * sizeof(float);
     return total;
 }
 
@@ -140,6 +144,97 @@ void ColorMetadataEdit::end(Image &img, bool editing)
             "Color space", [before = *m_edit_start](Image &i) { before.apply_to(i); },
             [after = now](Image &i) { after.apply_to(i); }));
     m_edit_start.reset();
+}
+
+void AnnotationsUndo::undo(Image &img)
+{
+    if (m_pixels)
+        m_pixels->undo(img);
+    img.annotations = img.annotations_recorded.emplace(m_before);
+}
+
+void AnnotationsUndo::redo(Image &img)
+{
+    if (m_pixels)
+        m_pixels->redo(img);
+    img.annotations = img.annotations_recorded.emplace(m_after);
+}
+
+size_t AnnotationsUndo::memory_usage() const
+{
+    size_t total = m_pixels ? m_pixels->memory_usage() : 0;
+    for (const auto *list : {&m_before, &m_after})
+        for (const auto &a : *list) total += sizeof(Annotation) + a.points.size() * sizeof(float2) + a.text.size();
+    return total;
+}
+
+/// The undo name for the edit that changed the annotations from \p before to \p after.
+static std::string describe_annotation_edit(const std::vector<Annotation> &before,
+                                            const std::vector<Annotation> &after)
+{
+    if (after.size() != before.size())
+        return after.size() > before.size() ? "Add annotation" : "Delete annotation";
+    if (std::is_permutation(before.begin(), before.end(), after.begin()))
+        return "Reorder annotations";
+
+    const int changed = changed_annotation(before, after);
+    if (changed < 0)
+        return "Edit annotations";
+    const Annotation &was = before[size_t(changed)], &is = after[size_t(changed)];
+    if (was.shape != is.shape)
+        return "Convert annotation to path";
+    // the shape's display name, lowercased for use mid-phrase
+    std::string shape = annotation_shape_name(is.shape);
+    shape[0]          = char(std::tolower(static_cast<unsigned char>(shape[0])));
+    return "Edit " + shape;
+}
+
+int changed_annotation(const std::vector<Annotation> &before, const std::vector<Annotation> &after)
+{
+    // an addition: the first index where the lists differ, if they match after it
+    if (after.size() == before.size() + 1)
+    {
+        size_t i = 0;
+        while (i < before.size() && after[i] == before[i]) ++i;
+        return std::equal(before.begin() + i, before.end(), after.begin() + i + 1) ? int(i) : -1;
+    }
+    if (after.size() != before.size())
+        return -1;
+    int changed = -1;
+    for (size_t i = 0; i < after.size(); ++i)
+        if (after[i] != before[i])
+        {
+            if (changed >= 0)
+                return -1;
+            changed = int(i);
+        }
+    return changed;
+}
+
+bool record_annotation_edit(Image &img, const std::string &name)
+{
+    if (!img.annotations_recorded)
+    {
+        img.annotations_recorded = img.annotations;
+        return false;
+    }
+    if (*img.annotations_recorded == img.annotations)
+        return false;
+    img.history.add(std::make_unique<AnnotationsUndo>(
+        name.empty() ? describe_annotation_edit(*img.annotations_recorded, img.annotations) : name,
+        *img.annotations_recorded, img.annotations));
+    img.annotations_recorded = img.annotations;
+    return true;
+}
+
+bool CommandHistory::is_modified() const
+{
+    if (m_saved_state < 0 || m_saved_state > size())
+        return true;
+    for (int i = std::min(m_saved_state, m_current_state); i < std::max(m_saved_state, m_current_state); ++i)
+        if (m_entries[size_t(i)]->changes_pixels())
+            return true;
+    return false;
 }
 
 void CommandHistory::add(UndoPtr entry)

@@ -20,6 +20,24 @@
 /// Whether \p img accepts edits: false while a renderer is streaming into it, whose next tile would overwrite them.
 bool can_edit(const ConstImagePtr &img);
 
+/// Whether we can undo one entry of \p img's history, or redo one if \p forward.
+/**
+    An entry that changes only annotations can be undone and redone even on an image that can_edit() rejects.
+*/
+bool can_step_history(const ConstImagePtr &img, bool forward);
+
+/// Compute a rectangle of one or more channels in parallel, then upload it; for the op of a modify_image().
+/**
+    \p op fills the staging arrays for the rows [y0, y1) of the rectangle: one array per entry of
+    \p channels, each sized to the rectangle and indexed from its corner. We write to the image only after
+    every row is staged, so \p op may read the pixels it replaces. \p bounds is in image coordinates.
+*/
+void write_rect(Image &image, const std::vector<int> &channels, const Box2i &bounds,
+                const std::function<void(int y0, int y1, std::vector<Array2Df> &staging)> &op);
+
+/// The index of the alpha channel in \p img's visible group if it premultiplies the others, or -1.
+int premultiplying_alpha_slot(const Image &img);
+
 /// The groups of \p img an edit acts on: the selected ones, or \p pointed_at alone when it is outside them.
 /**
     An image the Images panel has never had a say over falls back to the group on screen.

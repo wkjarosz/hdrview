@@ -101,12 +101,21 @@ bool   IconButton(const char *icon, bool *v = nullptr, const ImVec2 &size = ImVe
 // ImGuiCol_FrameBg for a toggled-on look, without affecting the return value.
 bool FlatButton(const char *label, bool active = false, const ImVec2 &size = ImVec2(0, 0));
 
+/// What a ColorSwatch() shows and offers beyond the color it edits.
+struct ColorSwatchOptions
+{
+    ImGuiColorEditFlags   picker_flags = ImGuiColorEditFlags_AlphaBar;
+    const ImVec4         *shown        = nullptr; ///< The color the swatch is drawn in, when not the one it edits
+    const char           *tooltip      = nullptr; ///< Shown instead of Dear ImGui's readout of the color
+    std::function<void()> popup_extra;            ///< Draws extra widgets below the picker
+};
+
 /// A square color swatch of a stated size, opening a picker when clicked.
 /**
     ColorEdit4's own swatch is always one frame tall, which is too big to pair two of them into a control
     that lines up with the widgets beside it.
 */
-bool ColorSwatch(const char *id, float4 &color, float size);
+bool ColorSwatch(const char *id, float4 &color, float size, const ColorSwatchOptions &options = {});
 
 /// Stroke and fill as one control, the way an illustration tool shows them.
 /**

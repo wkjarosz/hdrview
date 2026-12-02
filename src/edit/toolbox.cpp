@@ -1,0 +1,322 @@
+//
+// Copyright (C) Wojciech Jarosz. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can
+// be found in the LICENSE.txt file.
+//
+
+#include "edit/toolbox.h"
+
+#include "imgui_ext.h"
+#include "imgui_internal.h"
+
+#include <cfloat>
+#include <cmath>
+#include <hello_imgui/hello_imgui.h>
+#include <spdlog/fmt/fmt.h>
+
+void Toolbox::select(MouseMode m)
+{
+    if (m != mode)
+        finish();
+    mode = m;
+    for (int i = 0; i < MouseMode_COUNT; ++i) selected[i] = (i == m);
+}
+
+void Toolbox::finish()
+{
+    if (!tools.empty())
+        current().finish();
+}
+
+void Toolbox::save(json &j) const
+{
+    j["show tool palette"]     = palette.shown;
+    j["tool palette vertical"] = palette.vertical;
+    j["tool palette wide"]     = palette.wide;
+    j["tool palette corner"]   = palette.corner;
+    j["paint colors"]          = {{"foreground", colors.foreground},
+                                  {"background", colors.background},
+                                  {"foreground exposure", colors.foreground_exposure},
+                                  {"background exposure", colors.background_exposure}};
+    // only the tools that have settings
+    for (const auto &tool : tools)
+        if (json settings; tool->save(settings), !settings.is_null())
+            j["tools"][tool->info().name] = std::move(settings);
+}
+
+void Toolbox::load(const json &j)
+{
+    palette.shown    = j.value<bool>("show tool palette", palette.shown);
+    palette.vertical = j.value<bool>("tool palette vertical", palette.vertical);
+    palette.wide     = j.value<bool>("tool palette wide", palette.wide);
+    palette.corner   = std::clamp(j.value<int>("tool palette corner", palette.corner), 0, 3);
+    if (const auto c = j.find("paint colors"); c != j.end() && c->is_object())
+    {
+        colors.foreground          = c->value<float4>("foreground", colors.foreground);
+        colors.background          = c->value<float4>("background", colors.background);
+        colors.foreground_exposure = c->value<float>("foreground exposure", colors.foreground_exposure);
+        colors.background_exposure = c->value<float>("background exposure", colors.background_exposure);
+    }
+    if (const auto saved = j.find("tools"); saved != j.end() && saved->is_object())
+        for (const auto &tool : tools)
+            if (const auto it = saved->find(tool->info().name); it != saved->end() && it->is_object())
+                tool->load(*it);
+}
+
+bool space_pans()
+{
+    const auto &io = ImGui::GetIO();
+    return ImGui::IsKeyDown(ImGuiKey_Space) && !io.WantTextInput &&
+           ImGui::GetKeyData(ImGuiKey_Space)->DownDuration >= io.MouseDownDuration[ImGuiMouseButton_Left];
+}
+
+bool tool_shortcut(ImGuiKeyChord chord, ImGuiInputFlags flags)
+{
+    if (ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel))
+        return false;
+    return ImGui::Shortcut(chord, flags | ImGuiInputFlags_RouteGlobal, ImHashStr("HDRView tool"));
+}
+
+namespace
+{
+/// Draw the foreground and background color wells as one control \p size wide, each opening an HDR color picker.
+/**
+    Each well shows its color as the viewport would, through \p tonemap. \p swap_button adds a button that swaps
+    the two colors, in the corner the wells leave free.
+*/
+void draw_color_wells(PaintColors &colors, const std::function<float4(float4)> &tonemap, float size, bool swap_button)
+{
+    // Each well is two thirds of the control wide, and they overlap by half a well, as in ImGui::StrokeFillSwatches().
+    const float  sw  = std::floor(size * 2.f / 3.f);
+    const float2 pos = ImGui::GetCursorScreenPos();
+
+    auto well = [&tonemap, sw](const char *id, const char *name, float2 at, float4 &color, float &exposure)
+    {
+        // the color as the viewport would show it, with its exposure applied
+        const float4 t = tonemap(float4{float3{color.x, color.y, color.z} * std::pow(2.f, exposure), 1.f});
+        const ImVec4 shown(t.x, t.y, t.z, color.w);
+
+        ImGui::ColorSwatchOptions options;
+        options.picker_flags =
+            ImGuiColorEditFlags_Float | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoSidePreview;
+        options.shown       = &shown;
+        options.tooltip     = name;
+        options.popup_extra = [&exposure]
+        {
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            ImGui::SliderFloat("##exposure", &exposure, -9.f, 9.f, "Exposure: %+5.2f");
+            ImGui::Tooltip("The color is multiplied by 2^exposure, so that it can be brighter than 1.");
+        };
+        ImGui::SetCursorScreenPos(at);
+        ImGui::ColorSwatch(id, color, sw, options);
+    };
+
+    ImGui::BeginGroup();
+    // the background first, so that the foreground is drawn over its corner and gets the clicks there
+    ImGui::SetNextItemAllowOverlap();
+    well("background", "Background color", pos + float2{size - sw}, colors.background, colors.background_exposure);
+    well("foreground", "Foreground color", pos, colors.foreground, colors.foreground_exposure);
+
+    // the swap button, in the corner the wells leave free
+    if (swap_button)
+    {
+        const float corner = size - sw;
+        ImGui::SetCursorScreenPos(pos + float2{sw, 0.f});
+        if (ImGui::InvisibleButton("##swap", ImVec2(corner, corner)))
+            colors.swap();
+
+        // a quarter-circle arc from above the background well to beside the foreground one, an arrowhead at each end
+        ImDrawList  *dl    = ImGui::GetWindowDrawList();
+        const ImU32  col   = ImGui::GetColorU32(ImGui::IsItemHovered() ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+        const float  head  = 0.13f * corner;
+        const float  r     = 0.3f * corner;
+        const float2 c     = pos + float2{sw + 0.4f * corner, 0.6f * corner};
+        const float2 up    = c + float2{0.f, -r}, right = c + float2{r, 0.f};
+        dl->PathArcTo(c, r, -1.5707963f, 0.f);
+        dl->PathStroke(col, std::max(1.f, 0.08f * corner));
+        dl->AddTriangleFilled(up + float2{-head, 0.f}, up + float2{0.f, -head}, up + float2{0.f, head}, col);
+        // both triangles have the same winding, since the antialiased fill's size depends on it
+        dl->AddTriangleFilled(right + float2{0.f, head}, right + float2{-head, 0.f}, right + float2{head, 0.f}, col);
+        ImGui::Tooltip("Swap the foreground and background colors (X).");
+    }
+
+    ImGui::SetCursorScreenPos(pos);
+    ImGui::Dummy(ImVec2(size, size));
+    ImGui::EndGroup();
+}
+
+/// Draw the flyout of \p tool's variants behind its palette button, the last item drawn.
+/**
+    \p vertical is whether the palette lists its tools top to bottom; the variants run across it. Returns true if
+    the user picks a variant, which also selects it.
+*/
+bool draw_flyout(Tool &tool, bool vertical)
+{
+    // a triangle in the button's corner, the usual mark for a palette button with a flyout
+    const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+    const float  s = 0.13f * (hi.x - lo.x), inset = 0.06f * (hi.x - lo.x);
+    const ImVec2 corner(hi.x - inset, hi.y - inset);
+    ImGui::GetWindowDrawList()->AddTriangleFilled(ImVec2(corner.x - s, corner.y), corner,
+                                                  ImVec2(corner.x, corner.y - s), ImGui::GetColorU32(ImGuiCol_Text));
+
+    // Holding the button for k_hold seconds, or right-clicking it, opens the popup instead of selecting the tool.
+    // The open popup then blocks the mouse release, so the button does not also register a click.
+    constexpr float k_hold = 0.35f;
+    const auto     &name   = tool.info().name;
+    if (!ImGui::IsPopupOpen(name.c_str()) &&
+        ((ImGui::IsItemActive() && ImGui::GetIO().MouseDownDuration[ImGuiMouseButton_Left] > k_hold) ||
+         ImGui::IsItemClicked(ImGuiMouseButton_Right)))
+        ImGui::OpenPopup(name.c_str());
+
+    if (!ImGui::BeginPopup(name.c_str()))
+        return false;
+    bool chosen = false;
+    for (int n = 0; n < int(tool.variants().size()); ++n)
+    {
+        const auto &v        = tool.variants()[size_t(n)];
+        bool        selected = n == tool.variant();
+        if (n && vertical)
+            ImGui::SameLine();
+        if (ImGui::IconButton(fmt::format("{}##{}", v.icon, v.name).c_str(), &selected))
+        {
+            tool.set_variant(n);
+            chosen = true;
+            ImGui::CloseCurrentPopup();
+        }
+        ImGui::SetItemTooltip("%s", v.name.c_str());
+    }
+    ImGui::EndPopup();
+    return chosen;
+}
+
+/// Draw the button at the start of the current window's title bar that widens or narrows the palette.
+void draw_widen_button(bool &wide, bool vertical)
+{
+    // It shows two chevrons pointing the way the palette would grow or shrink. We build it from Dear ImGui's
+    // internals, as Dear ImGui builds its collapse button, because an ordinary item cannot go in a title bar.
+    ImGuiWindow *w   = ImGui::GetCurrentWindow();
+    const ImRect bar = w->TitleBarRect();
+    const float  r   = 0.5f * bar.GetHeight();
+    const ImVec2 c(bar.Min.x + ImGui::GetStyle().FramePadding.x + 0.6f * r, bar.Min.y + r);
+    const ImRect bb(c.x - r, bar.Min.y, c.x + r, bar.Max.y);
+    const ImGuiID id = w->GetID("#WIDEN");
+
+    ImGui::PushClipRect(bar.Min, bar.Max, false);
+    bool hovered = false, held = false;
+    if (ImGui::ItemAdd(bb, id) && ImGui::ButtonBehavior(bb, id, &hovered, &held))
+        wide = !wide;
+    if (hovered || held)
+        w->DrawList->AddCircleFilled(c, 0.8f * r,
+                                     ImGui::GetColorU32(held ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered));
+
+    // the chevrons point across the palette: outward to widen it, inward to narrow it
+    const float  sign = wide ? -1.f : 1.f, s = 0.3f * r;
+    const ImVec2 out = vertical ? ImVec2(sign, 0.f) : ImVec2(0.f, sign), side(out.y, out.x);
+    for (float at : {-0.5f, 0.5f})
+    {
+        const ImVec2 tip(c.x + out.x * s * (at + 0.5f), c.y + out.y * s * (at + 0.5f));
+        const ImVec2 points[3] = {ImVec2(tip.x - (out.x + side.x) * s, tip.y - (out.y + side.y) * s), tip,
+                                  ImVec2(tip.x - (out.x - side.x) * s, tip.y - (out.y - side.y) * s)};
+        w->DrawList->AddPolyline(points, 3, ImGui::GetColorU32(ImGuiCol_Text), 1.5f);
+    }
+    ImGui::PopClipRect();
+    if (hovered)
+        ImGui::SetTooltip(wide ? "Narrow the palette to one button across."
+                               : "Widen the palette to two buttons across.");
+}
+} // namespace
+
+void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std::function<void(MouseMode)> &button,
+                           const std::function<float4(float4)> &tonemap)
+{
+    if (!palette.shown)
+        return;
+
+    // We anchor the palette to a corner of the viewport, not the whole window, so that it floats over the image
+    // and not over the docked windows. While the user drags it, Dear ImGui owns its position; on release, we snap
+    // it to the nearest corner.
+    const float2 pivot{(palette.corner & 1) ? 1.f : 0.f, (palette.corner & 2) ? 1.f : 0.f};
+    const float2 margin{HelloImGui::EmSize(0.5f)};
+    const float2 anchor = viewport_min + margin + pivot * la::max(viewport_size - 2.f * margin, float2{0.f});
+    if (!palette.dragging)
+        ImGui::SetNextWindowPos(anchor, ImGuiCond_Always, pivot);
+
+    // Whole pixels: ImGui truncates the layout cursor to integers as it stacks items, so fractional padding
+    // drifts out of step with the auto-fit size and leaves the bottom edge tighter than the top.
+    const float pad = ImTrunc(HelloImGui::EmSize(0.3f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
+
+    // opaque, since the palette is over image content of any brightness
+    ImGui::SetNextWindowBgAlpha(1.f);
+
+    // The title bar's height follows the font's, so we pad the smaller font to keep the bar one standard frame tall.
+    const float bar_height = ImGui::GetFrameHeight();
+    ImGui::PushFont(nullptr, 0.75f * ImGui::GetStyle().FontSizeBase);
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
+                        ImVec2(ImGui::GetStyle().FramePadding.x, 0.5f * (bar_height - ImGui::GetFontSize())));
+
+    // The stock title bar is the drag handle, and the "##" name hides its text. NoCollapse removes its arrow to
+    // make room for the widen button. AlwaysAutoResize fits the window to its buttons. NoDocking is required
+    // because the app runs in ProvideFullScreenDockSpace mode, whose dockspace would otherwise absorb the window.
+    // NoSavedSettings prevents a stale position in imgui.ini from overriding the anchoring above.
+    const bool open = ImGui::Begin("##ToolPalette", nullptr,
+                                   ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoResize |
+                                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
+                                       ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                                       ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_AlwaysAutoResize |
+                                       ImGuiWindowFlags_NoCollapse);
+    ImGui::PopStyleVar(2);
+    ImGui::PopFont();
+
+    draw_widen_button(palette.wide, palette.vertical);
+    if (open)
+    {
+        // The gap is a whole number of pixels because ImGui truncates the layout cursor to integers, so a
+        // fractional gap drifts out of step with the auto-fit size. ItemSpacing sets the gap down a column, and
+        // SameLine() across a row.
+        const float gap = ImTrunc(ImGui::GetStyle().ItemInnerSpacing.x);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, gap));
+
+        // The tool buttons run along the palette, one or two across. The color wells follow, as wide as the palette.
+        const int across = palette.wide ? 2 : 1;
+        const int along  = (MouseMode_COUNT + across - 1) / across;
+        ImGui::BeginGroup();
+        for (int i = 0; i < MouseMode_COUNT; ++i)
+        {
+            if (i % (palette.vertical ? across : along))
+                ImGui::SameLine(0.f, gap);
+            button(i);
+            if (!(*this)[i].variants().empty() && draw_flyout((*this)[i], palette.vertical))
+                select(i);
+        }
+        ImGui::EndGroup();
+        if (!palette.vertical)
+            ImGui::SameLine(0.f, gap);
+        // in a wide palette, a swap button fills the corner the two wells leave free
+        draw_color_wells(colors, tonemap, across * ImGui::IconButtonSize().y + (across - 1) * gap, palette.wide);
+        ImGui::PopStyleVar();
+
+        if (ImGui::BeginPopupContextWindow())
+        {
+            if (ImGui::MenuItem("Vertical", nullptr, palette.vertical))
+                palette.vertical = true;
+            if (ImGui::MenuItem("Horizontal", nullptr, !palette.vertical))
+                palette.vertical = false;
+            ImGui::EndPopup();
+        }
+    }
+
+    // A drag of the title bar has Dear ImGui move the window itself, so we ask which window it moves: the title
+    // bar is an item of its own, which defeats the usual tests for a press on the background. We test outside the
+    // open block, so that the drop still registers on a frame the window is collapsed or clipped away.
+    if (ImGui::GetCurrentContext()->MovingWindow == ImGui::GetCurrentWindow())
+        palette.dragging = true;
+    else if (palette.dragging)
+    {
+        palette.dragging    = false;
+        const float2 center = float2{ImGui::GetWindowPos()} + 0.5f * float2{ImGui::GetWindowSize()};
+        const float2 rel    = center - viewport_min;
+        palette.corner      = (rel.x > 0.5f * viewport_size.x ? 1 : 0) | (rel.y > 0.5f * viewport_size.y ? 2 : 0);
+    }
+    ImGui::End();
+}

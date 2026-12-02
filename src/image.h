@@ -395,6 +395,8 @@ public:
     bool        visible{true};        ///< Whether this group is visible in the GUI
 
     float4x4 colors() const;
+    /// The group's indices into Image::channels, one per channel.
+    std::vector<int> channel_indices() const { return {&channels.x, &channels.x + num_channels}; }
 };
 
 /// True for the group types whose last channel is an alpha channel.
@@ -599,6 +601,11 @@ public:
         retained shapes the user draws and edits. See annotations.h.
     */
     std::vector<Annotation> annotations;
+    /// The annotations as last recorded in the history, or std::nullopt before the first record.
+    /**
+        record_annotation_edit() (edit/undo.h) records any difference from this list as an undo entry.
+    */
+    std::optional<std::vector<Annotation>> annotations_recorded;
 
     /// This image's undo history; each image is its own document, so closing one takes its history with it.
     /**
@@ -612,6 +619,13 @@ public:
         pixels must bump it.
     */
     int content_version = 0;
+
+    /// While set, no statistics computation starts, and the cached statistics remain in use.
+    /**
+        A paint stroke sets this from its first stamp to its end. The stroke rewrites pixels every frame, so a pass
+        over the image would be canceled before it finished.
+    */
+    bool stats_paused = false;
 
     //
     // Layers, groups, and the layer node tree are built from the loaded channels in finalize().

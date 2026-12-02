@@ -1,4 +1,5 @@
 #include "app.h"
+#include "edit/tools.h"
 
 #include "clipboard/clipboard.h"
 #include "colorspace.h"
@@ -165,92 +166,6 @@ void HDRViewApp::enable_gui_test_engine(void (*register_tests)(ImGuiTestEngine *
     };
 }
 #endif
-
-void HDRViewApp::draw_tool_palette()
-{
-    if (!m_show_tool_palette)
-        return;
-
-    // Anchor to a corner of the central dockspace node, not the whole window, so the palette floats over the
-    // image and never over the docked panels. calculate_viewport() has already run this frame, from the
-    // CustomBackground callback, so the rect below is current.
-    const float2 pivot{(m_tool_palette_corner & 1) ? 1.f : 0.f, (m_tool_palette_corner & 2) ? 1.f : 0.f};
-    const float2 margin{EmSize(0.5f)};
-    const float2 anchor = m_viewport_min + margin + pivot * max(m_viewport_size - 2.f * margin, float2{0.f});
-
-    // While the palette is being dragged ImGui owns its position; we take it back on release and snap it to
-    // whichever corner it landed nearest.
-    if (!m_tool_palette_dragging)
-        ImGui::SetNextWindowPos(anchor, ImGuiCond_Always, pivot);
-
-    // Whole pixels: ImGui truncates the layout cursor to integers as it stacks items, so fractional padding
-    // drifts out of step with the auto-fit size and leaves the bottom edge tighter than the top.
-    const float gap = ImTrunc(ImGui::GetStyle().ItemInnerSpacing.x);
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(ImTrunc(EmSize(0.3f)), ImTrunc(EmSize(0.3f))));
-
-    // Opaque: the palette sits over image content of arbitrary brightness.
-    ImGui::SetNextWindowBgAlpha(1.f);
-
-    // ImGui owns the collapsed state from here on; seed it from ours once, and read it back below.
-    ImGui::SetNextWindowCollapsed(m_tool_palette_collapsed, ImGuiCond_Once);
-
-    // ImGui sizes the title bar's collapse arrow from the current font, which has no style var of its own,
-    // so shrink the font to shrink the arrow; padding makes up the difference, keeping the bar a standard
-    // frame tall and the arrow centered within it.
-    const float bar_height = ImGui::GetFrameHeight();
-    ImGui::PushFont(nullptr, 0.75f * ImGui::GetStyle().FontSizeBase);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-                        ImVec2(ImGui::GetStyle().FramePadding.x, 0.5f * (bar_height - ImGui::GetFontSize())));
-
-    // The stock title bar supplies the drag handle and the collapse arrow, and a "##" name suppresses its
-    // text. AlwaysAutoResize keeps this a compact box hugging its buttons; NoDocking is required, since the
-    // app runs in ProvideFullScreenDockSpace mode and the dockspace would otherwise swallow the window;
-    // NoSavedSettings keeps a stale position in imgui.ini from fighting the anchoring above.
-    bool open = ImGui::Begin("##ToolPalette", nullptr,
-                             ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar |
-                                 ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings |
-                                 ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNavFocus |
-                                 ImGuiWindowFlags_AlwaysAutoResize);
-    ImGui::PopStyleVar(2);
-    ImGui::PopFont();
-    m_tool_palette_collapsed = ImGui::IsWindowCollapsed();
-    if (open)
-    {
-        // The same gap between buttons whichever way they run; ItemSpacing supplies it down a column.
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, gap));
-        for (int i = 0; i < MouseMode_COUNT; ++i)
-        {
-            if (!m_tool_palette_vertical && i)
-                ImGui::SameLine(0.f, gap);
-            ImGui::IconButton(action(mouse_mode_action_name(i)));
-        }
-        ImGui::PopStyleVar();
-
-        if (ImGui::BeginPopupContextWindow())
-        {
-            if (ImGui::MenuItem("Vertical", nullptr, m_tool_palette_vertical))
-                m_tool_palette_vertical = true;
-            if (ImGui::MenuItem("Horizontal", nullptr, !m_tool_palette_vertical))
-                m_tool_palette_vertical = false;
-            ImGui::EndPopup();
-        }
-    }
-
-    // Dragging the title bar has ImGui move the window itself, so ask it which window that is: the title bar
-    // is an item of its own and defeats the usual "pressed the background" tests. Outside the open block, so
-    // the drop still registers on a frame the window is collapsed or clipped away.
-    if (ImGuiContext *g = ImGui::GetCurrentContext(); g->MovingWindow == ImGui::GetCurrentWindow())
-        m_tool_palette_dragging = true;
-    else if (m_tool_palette_dragging)
-    {
-        m_tool_palette_dragging = false;
-
-        float2 center         = float2{ImGui::GetWindowPos()} + 0.5f * float2{ImGui::GetWindowSize()};
-        float2 rel            = center - m_viewport_min;
-        m_tool_palette_corner = (rel.x > 0.5f * m_viewport_size.x ? 1 : 0) | (rel.y > 0.5f * m_viewport_size.y ? 2 : 0);
-    }
-    ImGui::End();
-}
 
 void HDRViewApp::draw_tweak_window()
 {
@@ -683,10 +598,10 @@ void HDRViewApp::draw_statistics_window()
         ImGui::PE::End();
     }
 
-    ImGui::SeparatorText("Watched pixels");
+    ImGui::SeparatorText("Watched pixels and measurements");
 
     ImGui::PushStyleVarY(ImGuiStyleVar_FramePadding, 0.f);
-    ImGui::Checkbox("Show " ICON_MY_WATCHED_PIXEL "s in viewport", &m_draw_watched_pixels);
+    ImGui::Checkbox("Show " ICON_MY_WATCHED_PIXEL "s and " ICON_MY_RULER "s in viewport", &m_draw_watched_pixels);
     ImGui::PopStyleVar();
     if (ImGui::PE::Begin("WatchedPixelsPE", ImGuiTableFlags_Resizable | ImGuiTableFlags_NoBordersInBodyUntilResize))
     {
@@ -721,6 +636,54 @@ void HDRViewApp::draw_statistics_window()
         }
         if (pe_delete_idx >= 0)
             m_watched_pixels.erase(m_watched_pixels.begin() + pe_delete_idx);
+
+        // The ruler's measurements: length and angle on the row, with the two draggable ends below it.
+        pe_delete_idx = -1;
+        for (int i = 0; i < (int)m_toolbox.measurements.size(); ++i)
+        {
+            Measurement &m = m_toolbox.measurements[i];
+            ImGui::PushID("Measurement");
+            ImGui::PushID(i);
+            const bool open = ImGui::PE::TreeNode(fmt::format("{}{}", ICON_MY_RULER, i + 1).c_str(),
+                                                  ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanFullWidth |
+                                                      ImGuiTreeNodeFlags_SpanAllColumns |
+                                                      ImGuiTreeNodeFlags_AllowOverlap);
+            ImGui::TableNextColumn();
+            const ImVec2 row_pos = ImGui::GetCursorScreenPos();
+            const float  spacing = ImGui::GetStyle().ItemInnerSpacing.x;
+            const float  sz      = ImGui::GetFontSize();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted(fmt::format("{:.2f} px, {:.2f}°", m.length(), m.angle()).c_str());
+            // a delete button, placed where a watched pixel's row has its own
+            if (ImGui::CloseButton(ImGui::GetID("##delete"), ImVec2{row_pos.x + ImGui::PE::ColumnWidth(1) - sz,
+                                                                    row_pos.y + ImGui::GetStyle().FramePadding.y}))
+                pe_delete_idx = i;
+            ImGui::SetItemTooltip("Remove this measurement.");
+
+            if (open)
+            {
+                ImGui::PushStyleVarY(ImGuiStyleVar_FramePadding, 0.f);
+                for (auto [label, end] : {std::pair{"Start", &m.start}, std::pair{"End", &m.end}})
+                    ImGui::PE::Entry(label,
+                                     [&, end = end]
+                                     {
+                                         const float w =
+                                             ImMax((ImGui::PE::ColumnWidth(1) - 2.f * spacing - sz) * 0.5f, 1.f);
+                                         ImGui::SetNextItemWidth(w);
+                                         ImGui::DragInt("##x", &end->x, 1.f, 0, 0, "X: %d");
+                                         ImGui::SameLine(0.f, spacing);
+                                         ImGui::SetNextItemWidth(w);
+                                         ImGui::DragInt("##y", &end->y, 1.f, 0, 0, "Y: %d");
+                                         return false;
+                                     });
+                ImGui::PopStyleVar();
+                ImGui::PE::TreePop();
+            }
+            ImGui::PopID();
+            ImGui::PopID();
+        }
+        if (pe_delete_idx >= 0)
+            m_toolbox.measurements.erase(m_toolbox.measurements.begin() + pe_delete_idx);
 
         ImGui::PE::PopLabelFont();
         ImGui::PE::End();

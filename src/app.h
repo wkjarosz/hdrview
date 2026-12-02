@@ -14,6 +14,7 @@
 #include "edit/filters.h"
 #include "edit/preview.h"
 #include "edit/subject.h"
+#include "edit/toolbox.h"
 #include "edit/undo.h"
 #include "imageio/image_loader.h"
 #include "imgui_ext.h"
@@ -361,6 +362,8 @@ public:
     float2 app_pos_at_pixel(float2 pixel) const { return app_pos_at_vp_pos(vp_pos_at_pixel(pixel)); }
     /// Calculates the image pixel coordinates at the given app position.
     float2 pixel_at_app_pos(float2 app_pos) const { return pixel_at_vp_pos(vp_pos_at_app_pos(app_pos)); }
+    /// The pixel containing an app position, floored so that positions left of or above the origin are not pixel 0.
+    int2 pixel_index_at_app_pos(float2 app_pos) const { return int2{la::floor(pixel_at_app_pos(app_pos))}; }
     /// Convert from vp_pos to app_pos (just a translation); inverse of vp_pos_at_app_pos()
     float2 app_pos_at_vp_pos(float2 vp_pos) const { return vp_pos + m_viewport_min; }
     /// Convert from vp_pos to app_pos (just a translation); inverse of app_pos_at_vp_pos()
@@ -404,14 +407,16 @@ public:
     /// The most recently hovered image pixel while the mouse was over the viewport.
     /**
         Held once the mouse moves elsewhere so hover-driven widgets stay interactable while it travels to
-        them. nullopt if the viewport has never been hovered this session, and while an edit is previewed, when the
-        stored values under the cursor are not what is shown.
+        them. It is nullopt if the viewport has never been hovered this session, and while an edit dialog shows a
+        preview, since the stored values under the cursor then differ from what is shown.
     */
     optional<int2> last_hovered_pixel()
     {
         if (mouse_over_viewport())
-            m_last_hovered_pixel = int2{pixel_at_app_pos(ImGui::GetIO().MousePos)};
-        return edit_preview() ? std::nullopt : m_last_hovered_pixel;
+            m_last_hovered_pixel = pixel_index_at_app_pos(ImGui::GetIO().MousePos);
+        // only a dialog's preview has a command; a tool's preview comes and goes with the mouse, so we keep the readout
+        const EditPreview *preview = edit_preview();
+        return preview && preview->command ? std::nullopt : m_last_hovered_pixel;
     }
     //-----------------------------------------------------------------------------
 
@@ -486,14 +491,8 @@ public:
 
     ImGui::Action &action(const string &name) { return m_actions[name]; }
 
-    /// The tool the mouse is currently in.
-    MouseMode mouse_mode() const { return m_mouse_mode; }
-    /// Switch to the given tool.
-    /**
-        The only way to set the mode: it also updates the m_mouse_mode_enabled array the tool actions
-        expose as their selected state.
-    */
-    void set_mouse_mode(MouseMode m);
+    /// The tools, the selected one, and the paint colors and measurements they share.
+    Toolbox &toolbox() { return m_toolbox; }
 
     float     &gamma_live() { return m_gamma_live; }
     float     &gamma() { return m_gamma; }
@@ -693,12 +692,6 @@ private:
     void draw_background();
     void draw_statistics_window();
     void draw_history_window();
-    void draw_annotations_window();
-    /// The one row of controls the annotations panel edits an annotation, or the next one's look, through.
-    void draw_annotation_controls(Annotation &a);
-    void draw_shape_picker(bool named, bool labeled);
-    /// Face and size for a text annotation, in a popup off its row's font button.
-    void draw_font_popup(Annotation &a, const ImVec2 &frame_padding, float item_spacing_x);
     void draw_about_dialog(bool &);
     void draw_command_palette(bool &);
     /// The save dialog, Save as... for SaveMode_Data and Export rendition... for SaveMode_Rendition.
@@ -716,13 +709,10 @@ private:
     void draw_image() const;
     void draw_image_border() const;
     void draw_tool_decorations() const;
-    /// The box, caret and selection of the text annotation being edited, drawn over the image.
-    void draw_text_editing() const;
     /// Draws the current and reference images' vector overlays, if either has one.
     void draw_vector_overlays() const;
     void draw_file_window();
     void draw_top_toolbar();
-    void draw_tool_palette();
     void draw_menus();
     void draw_status_bar();
     void draw_developer_windows();
@@ -993,63 +983,17 @@ private:
     int            m_edit_preview_frame = -2; ///< the last frame an edit dialog asked for it, or k_preview_held
     optional<int2> m_last_hovered_pixel;      ///< see last_hovered_pixel()
 
-    /// Index of the annotation being worked on, or -1 when none on the current image is.
-    int  active_annotation() const;
-    void set_active_annotation(int index);
-    /// Everything a drag was doing is undone, and the annotation put back as it was.
-    void cancel_annotation_drag();
-    /// Create, move and resize annotations; called from handle_mouse_interaction() for the annotate tool.
-    void handle_annotate_tool();
     /// Where the image is on screen and how big, as both the overlay and hit testing need it.
     VgTransform viewport_transform() const;
 
-    MouseMode m_mouse_mode = MouseMode_PanZoom;
-    /// Selected state of each tool action, kept in sync with m_mouse_mode by set_mouse_mode().
-    /**
-        The tool actions point their Action::p_selected at these.
-    */
-    bool m_mouse_mode_enabled[MouseMode_COUNT] = {true, false, false, false};
+    Toolbox m_toolbox;
 
-    /// Choose the shape the annotate tool draws; the tool's own icon follows it.
-    void set_annotation_shape(Annotation::Shape shape);
-
-    /// Which shape the annotate tool draws, and the look every new annotation starts with.
-    Annotation::Shape m_annotation_shape = Annotation::Shape::Rect;
-    Annotation        m_annotation_style;
-
-    /// The annotation being worked on, and the image whose list that index refers to.
-    /**
-        The two travel together because an index alone means nothing once the current image changes;
-        active_annotation() hands back -1 unless they still agree. Called active because selected already
-        means the rectangular ROI and the channel-group selection both.
-    */
-    ImagePtr m_active_annotation_on;
-    int      m_active_annotation = -1;
-
-    /// What a drag with the annotate tool is doing to the active annotation.
-    enum class AnnotationDrag
-    {
-        None,
-        Creating,
-        Moving,
-        Resizing
-    };
-    /// Set when the viewport asks for a text annotation to be typed into, with the caret at the end of it.
-    bool m_annotation_edit_text = false;
-
-    /// Row the annotations panel is renaming in place, or -1, and the name being typed into it.
-    int         m_annotation_renaming = -1;
-    char        m_annotation_rename[128]{};
-    std::string m_annotation_rename_was;    ///< What it said before, so Escape can put it back
-    ImGuiID     m_annotation_rename_id = 0; ///< The field holding it, so the viewport can show its caret
-
-    /// Row the annotations panel is dragging to reorder, or -1. See draw_annotations_window().
-    int m_annotation_row_drag = -1;
-
-    AnnotationDrag m_annotation_drag        = AnnotationDrag::None;
-    int            m_annotation_drag_handle = -1;
-    Annotation     m_annotation_drag_start; ///< As it was at mouse-down, so Escape can put it back
-    float2         m_annotation_grab{0.f};  ///< Where in the image the drag began, for a move
+    /// Create every tool: LambdaTools over state held here, and the tools from edit/tools.h.
+    void create_tools();
+    /// Show \p preview in the viewport this frame and the next, building the preview shader if needed.
+    void post_edit_preview(const EditPreview &preview);
+    /// The application state the selected tool can access this frame.
+    ToolContext tool_context();
 
     HelloImGui::DockableWindow *m_log_window = nullptr; ///< Pointer to log window, captured when constructed
     /// The Highlights panel, which while open stands in for the toolbar's highlights popup.
@@ -1110,15 +1054,6 @@ private:
     bool  m_left_align_names     = false;
     int   m_file_list_mode       = 1;    // 0: images only; 1: list; 2: tree;
     float m_scroll_to_next_frame = -1.f; // <0: don't focus; >=0 center ratio to focus on next frame
-
-    //-----------------------------------------------------------------------------
-    // Floating tool palette (see draw_tool_palette())
-    //-----------------------------------------------------------------------------
-    bool m_show_tool_palette      = true;  ///< Whether the palette is drawn over the viewport at all
-    bool m_tool_palette_collapsed = false; ///< Folded down to a single button showing the active tool
-    bool m_tool_palette_vertical  = true;  ///< Lay the buttons out as a column rather than a row
-    int  m_tool_palette_corner    = 0;     ///< Viewport corner it is anchored to: 0=TL, 1=TR, 2=BL, 3=BR
-    bool m_tool_palette_dragging  = false; ///< The user is dragging it, so don't re-anchor it this frame
 
     //-----------------------------------------------------------------------------
     // Popup dialogs

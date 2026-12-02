@@ -1,0 +1,632 @@
+//
+// Copyright (C) Wojciech Jarosz. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can
+// be found in the LICENSE.txt file.
+//
+
+#include "common.h"
+
+#include "edit/edit_ops.h"
+#include "edit/tools.h"
+#include "fonts.h"
+#include "image.h"
+#include "imgui_ext.h"
+#include "shared/edits.h"
+
+#include <hello_imgui/hello_imgui.h>
+#include <limits>
+#include <optional>
+
+std::optional<EditContext> edit_within(const ToolContext &ctx, Box2i reach)
+{
+    EditContext edit            = ctx.edit;
+    edit.subject.scope          = EditSubject::Scope_CurrentGroup;
+    edit.subject.selection_only = true;
+    // an empty selection means "no selection", not "select nothing"
+    if (edit.roi.has_volume())
+        reach.intersect(edit.roi);
+    if (!reach.has_volume())
+        return std::nullopt;
+    edit.roi = reach;
+    return edit;
+}
+
+void draw_measurement(ImDrawList *draw_list, const Measurement &m, float2 start, float2 end,
+                      const std::string &label)
+{
+    draw_list->AddLine(start, end, IM_COL32_BLACK, 2.f);
+    draw_list->AddLine(start, end, IM_COL32_WHITE, 1.f);
+    ImGui::DrawCrosshairs(draw_list, start);
+    ImGui::DrawCrosshairs(draw_list, end, label);
+
+    // the readout on a white rounded rectangle at the line's middle, if the line leaves room for both ends
+    const std::string text = fmt::format("{:.1f} px, {:.1f}°", m.length(), m.angle());
+    const float2      size{ImGui::CalcTextSize(text.c_str())};
+    const float       pad = 0.3f * ImGui::GetFontSize();
+    const float       len = length(end - start);
+    if (len < size.x + 2.f * pad + 3.f * ImGui::GetFontSize())
+        return;
+    const float2 mid = 0.5f * (start + end), corner = mid - 0.5f * size;
+    const int    first = draw_list->VtxBuffer.Size;
+    draw_list->AddRectFilled(corner - pad, corner + size + pad, IM_COL32_WHITE, 2.f * pad);
+    draw_list->AddText(corner, IM_COL32_BLACK, text.c_str());
+
+    // we draw the readout level, then rotate its vertices about the middle onto the line, keeping the text upright
+    float2 u = (end - start) / len;
+    if (u.x < 0.f)
+        u = -u;
+    for (int i = first; i < draw_list->VtxBuffer.Size; ++i)
+    {
+        const float2 p{float2{draw_list->VtxBuffer[i].pos} - mid};
+        draw_list->VtxBuffer[i].pos = mid + float2{p.x * u.x - p.y * u.y, p.x * u.y + p.y * u.x};
+    }
+}
+
+namespace
+{
+
+constexpr int k_invalid = std::numeric_limits<int>::lowest();
+
+/// The base of the tools below: a drag from one pixel to another, which they measure or draw along.
+class Ruler : public Tool
+{
+public:
+    explicit Ruler(Info info) : Tool(std::move(info)) {}
+
+    void update(ToolContext &ctx) override
+    {
+        m_released = false;
+        if (m_image.lock() != ctx.edit.image)
+        {
+            m_dragging    = false;
+            m_start_pixel = m_end_pixel = int2{k_invalid};
+            m_image                     = ctx.edit.image;
+        }
+
+        if (!m_dragging)
+        {
+            if (!ctx.hovered || !ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+                return;
+            m_dragging    = true;
+            m_start_pixel = ctx.mouse_pixel();
+            m_end_pixel.x = k_invalid;
+            return;
+        }
+
+        if (tool_shortcut(ImGuiKey_Escape))
+        {
+            finish();
+            return;
+        }
+
+        m_end_pixel = ctx.mouse_pixel();
+        if (ImGui::GetIO().KeyShift)
+        {
+            auto to           = m_end_pixel - m_start_pixel;
+            int  axis         = abs(to.y) < abs(to.x);
+            m_end_pixel[axis] = m_start_pixel[axis];
+        }
+
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+        {
+            m_dragging = false;
+            m_released = true;
+        }
+    }
+
+    /// Cancel a drag in progress, so that it cannot become an edit after something else has changed the image.
+    void finish() override
+    {
+        if (m_dragging)
+        {
+            m_dragging    = false;
+            m_end_pixel.x = k_invalid;
+        }
+    }
+
+    void draw(const ToolContext &ctx) const override
+    {
+        if (!is_valid(m_start_pixel))
+            return;
+
+        auto         draw_list = ImGui::GetBackgroundDrawList();
+        const float2 start_pos = ctx.app_pos_at_pixel(float2(m_start_pixel) + 0.5f);
+        if (is_valid(m_end_pixel))
+            draw_measurement(draw_list, {m_start_pixel, m_end_pixel}, start_pos,
+                             ctx.app_pos_at_pixel(float2(m_end_pixel) + 0.5f));
+        else
+            ImGui::DrawCrosshairs(draw_list, start_pos);
+    }
+
+protected:
+    static bool is_valid(const int2 &p) { return p.x != k_invalid; }
+
+    int2 m_start_pixel{k_invalid}, m_end_pixel{k_invalid};
+    bool m_dragging = false;
+    bool m_released = false; ///< Whether this frame's update() ended a drag, with both ends valid
+
+    std::weak_ptr<const Image> m_image; ///< The image the ends are on
+};
+
+/// Measures distances and angles: each drag adds a measurement, and a drag begun on an end moves that end.
+class RulerTool final : public Ruler
+{
+public:
+    RulerTool() : Ruler({"Ruler", ICON_MY_RULER, ImGuiMod_Alt | ImGuiKey_R, "Measure distances and angles."}) {}
+
+    bool draw_options(ToolContext &ctx) override
+    {
+        ctx.icon(m_info.icon.c_str());
+        // the controls go before the readout, since a narrow window clips the end of the bar
+        ImGui::Checkbox("Show in viewport", ctx.show_probes);
+        ImGui::Tooltip("Draw the measurements and the watched pixels over the image.");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(ctx.measurements->empty());
+        if (ImGui::Button("Clear"))
+        {
+            finish();
+            ctx.measurements->clear();
+            m_readout.reset();
+        }
+        ImGui::EndDisabled();
+        ImGui::Tooltip("Remove every measurement.");
+        ImGui::SameLine();
+
+        ImGui::AlignTextToFramePadding();
+        const bool live = m_dragging && is_valid(m_end_pixel);
+        if (!live && !m_readout)
+        {
+            ImGui::TextUnformatted("Drag over the image to measure, or drag an end of a measurement to move it. Shift "
+                                   "keeps the line horizontal or vertical.");
+            return true;
+        }
+
+        // while an end is moved, we show the measurement from the list, whose ends are in the right order
+        const bool        moving = live && m_grab && m_grab->index < m_grab->list->size();
+        const Measurement m      = moving ? (*m_grab->list)[m_grab->index]
+                                   : live ? Measurement{m_start_pixel, m_end_pixel}
+                                          : *m_readout;
+        const int2        d = m.end - m.start;
+        ImGui::TextUnformatted(fmt::format("Start: ({}, {})   End: ({}, {})   Δ: ({}, {})   Distance: {:.2f} px   "
+                                           "Angle: {:.2f}°",
+                                           m.start.x, m.start.y, m.end.x, m.end.y, d.x, d.y, m.length(), m.angle())
+                                   .c_str());
+        return true;
+    }
+
+    void update(ToolContext &ctx) override
+    {
+        const bool begins = !m_dragging && ctx.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+        Ruler::update(ctx);
+        auto &list = *ctx.measurements;
+
+        if (begins)
+        {
+            // a drag begun on an end of a measurement moves that end, so the ruler starts at the other end
+            m_grab.reset();
+            for (size_t i = 0; i < list.size() && !m_grab; ++i)
+                for (bool start : {false, true})
+                    if (ctx.mouse_near(start ? list[i].start : list[i].end))
+                    {
+                        m_grab        = Grab{&list, i, start, list[i]};
+                        m_start_pixel = start ? list[i].end : list[i].start;
+                        break;
+                    }
+            return;
+        }
+
+        if (!is_valid(m_end_pixel) || (!m_dragging && !m_released))
+            return;
+
+        const bool grabbed = m_grab && m_grab->index < list.size();
+        if (grabbed)
+            list[m_grab->index] = m_grab->start ? Measurement{m_end_pixel, m_start_pixel}
+                                                : Measurement{m_start_pixel, m_end_pixel};
+        if (!m_released)
+            return;
+
+        // the measurement is now in the list, and we reset the ruler for the next one
+        if (grabbed)
+            m_readout = list[m_grab->index];
+        else if (m_start_pixel != m_end_pixel)
+            list.push_back(*(m_readout = Measurement{m_start_pixel, m_end_pixel}));
+        m_grab.reset();
+        m_start_pixel = m_end_pixel = int2{k_invalid};
+    }
+
+    /// Draw nothing while an end is moved, since its measurement is drawn with the others in the list.
+    void draw(const ToolContext &ctx) const override
+    {
+        if (!m_grab)
+            Ruler::draw(ctx);
+    }
+
+    /// Return an end being moved to its original position.
+    void finish() override
+    {
+        if (m_dragging && m_grab && m_grab->index < m_grab->list->size())
+            (*m_grab->list)[m_grab->index] = m_grab->original;
+        m_grab.reset();
+        Ruler::finish();
+    }
+
+private:
+    /// The measurement end that the drag in progress moves.
+    struct Grab
+    {
+        std::vector<Measurement> *list;
+        size_t                    index;
+        bool                      start; ///< Whether it is the measurement's start, not its end
+        Measurement               original;
+    };
+    std::optional<Grab>        m_grab;
+    std::optional<Measurement> m_readout; ///< The last measurement taken, which the options bar shows
+};
+
+/// A tool that paints a shape between the ends of a drag, previewed by the image shader before it is applied.
+/**
+    After the drag, the shape stays pending: the user can drag its ends and change its settings, and the preview
+    updates. Apply or Enter applies it as one edit. Cancel, Escape and finish() discard it. With Auto-apply on,
+    releasing the mouse applies it at once.
+*/
+class LaidTool : public Ruler
+{
+public:
+    using Ruler::Ruler;
+
+    void update(ToolContext &ctx) override
+    {
+        const bool was_waiting = waiting();
+        const int2 from = m_start_pixel, to = m_end_pixel;
+        const bool begins = !m_dragging && ctx.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left);
+        if (was_waiting)
+        {
+            // we request all three every frame, even if an earlier one was pressed, to keep their routes
+            const bool cancel = tool_shortcut(ImGuiKey_Escape);
+            const bool enter  = tool_shortcut(ImGuiKey_Enter), keypad = tool_shortcut(ImGuiKey_KeypadEnter);
+            if (cancel)
+                return finish();
+            if (enter || keypad)
+                return apply(ctx);
+        }
+
+        Ruler::update(ctx);
+
+        // A drag begun on an end of the pending shape moves that end. Ruler::update() moves only m_end_pixel, so to
+        // move the start we swap the two ends until the drag is over.
+        m_began = false;
+        if (begins)
+        {
+            m_moves_start = false;
+            m_began       = true;
+            for (bool start : {false, true})
+                if (was_waiting && ctx.mouse_near(start ? from : to))
+                {
+                    m_moves_start = start;
+                    m_began       = false;
+                    m_start_pixel = start ? to : from;
+                    m_end_pixel   = start ? from : to;
+                    break;
+                }
+        }
+        if (m_released && m_moves_start)
+        {
+            std::swap(m_start_pixel, m_end_pixel);
+            m_moves_start = false;
+        }
+        if (m_released && m_auto_apply)
+            return apply(ctx);
+
+        // we preview the shape with the code that applies it, during the drag and while it is pending
+        if (const auto edit = editable(ctx); edit)
+            ctx.preview(preview(*edit, ctx));
+        else if (!edit && !m_dragging)
+            finish();
+    }
+
+    /// Discard a shape that was not applied.
+    void finish() override
+    {
+        m_dragging    = false;
+        m_moves_start = false;
+        m_start_pixel = m_end_pixel = int2{k_invalid};
+    }
+
+    /// Draw a handle at each end, in the color painted there.
+    void draw(const ToolContext &ctx) const override
+    {
+        if (!is_valid(m_end_pixel))
+            return;
+
+        auto        draw_list = ImGui::GetBackgroundDrawList();
+        const float r         = 0.4f * HelloImGui::EmSize();
+        for (bool end : {false, true})
+        {
+            const float2 at = ctx.app_pos_at_pixel(float2(end ? to_pixel() : from_pixel()) + 0.5f);
+            draw_list->AddCircleFilled(at, r, ctx.shown_color(end_color(ctx, end)));
+            draw_list->AddCircle(at, r, IM_COL32_BLACK, 0, 2.f);
+            draw_list->AddCircle(at, r, IM_COL32_WHITE, 0, 1.f);
+        }
+    }
+
+    void save(json &j) const override { j["auto apply"] = m_auto_apply; }
+    void load(const json &j) override { m_auto_apply = j.value("auto apply", m_auto_apply); }
+
+protected:
+    /// The preview of what lay() would paint in \p edit.
+    virtual EditPreview preview(const EditContext &edit, const ToolContext &ctx) const = 0;
+    /// Paint the shape in \p edit, as one undo entry.
+    virtual void lay(const EditContext &edit, const ToolContext &ctx) = 0;
+    /// The bounds of every pixel the shape may change.
+    virtual Box2i reach(const ToolContext &ctx) const = 0;
+    /// The color painted at the start, or at the end.
+    virtual float4 end_color(const ToolContext &ctx, bool end) const = 0;
+
+    /// The shape's start and end, whichever end the drag in progress moves.
+    int2 from_pixel() const { return m_moves_start ? m_end_pixel : m_start_pixel; }
+    int2 to_pixel() const { return m_moves_start ? m_start_pixel : m_end_pixel; }
+
+    /// Draw the Auto-apply checkbox, and the Apply and Cancel buttons it disables, at the end of the options bar.
+    void draw_apply_options(ToolContext &ctx)
+    {
+        // turning Auto-apply on also applies a pending shape
+        const bool turned_on = ImGui::Checkbox("Auto-apply", &m_auto_apply) && m_auto_apply;
+        ImGui::Tooltip("Lay it down as the mouse is released. Otherwise it waits, its ends draggable and its settings "
+                       "and colors adjustable, until it is applied.");
+        ImGui::SameLine();
+        ImGui::BeginDisabled(m_auto_apply || !waiting());
+        const bool apply_it = ImGui::Button("Apply");
+        ImGui::Tooltip("Lay it down (Enter).");
+        ImGui::SameLine();
+        const bool cancel = ImGui::Button("Cancel");
+        ImGui::Tooltip("Put it away without laying it down (Escape).");
+        ImGui::EndDisabled();
+        if (apply_it || turned_on)
+            apply(ctx);
+        else if (cancel)
+            finish();
+    }
+
+    bool m_began = false; ///< Whether this frame's update() began a new drag, not a drag of an end
+
+private:
+    /// Whether a shape has been dragged out and is pending.
+    bool waiting() const
+    {
+        return !m_dragging && is_valid(m_start_pixel) && is_valid(m_end_pixel) && m_start_pixel != m_end_pixel;
+    }
+
+    /// The context to paint the shape in, or nullopt if there is nothing to paint.
+    std::optional<EditContext> editable(const ToolContext &ctx) const
+    {
+        if (!is_valid(m_start_pixel) || !is_valid(m_end_pixel) || m_start_pixel == m_end_pixel ||
+            !can_edit(ctx.edit.image))
+            return std::nullopt;
+        return edit_within(ctx, reach(ctx));
+    }
+
+    void apply(const ToolContext &ctx)
+    {
+        if (const auto edit = editable(ctx); edit && waiting())
+            lay(*edit, ctx);
+        finish();
+    }
+
+    bool m_auto_apply  = false;
+    bool m_moves_start = false; ///< Whether the drag in progress moves the start, with the ruler's ends swapped
+};
+
+class LineTool final : public LaidTool
+{
+public:
+    LineTool() : LaidTool({"Line tool", ICON_MY_LINE, ImGuiKey_U, "Draw lines."}) {}
+
+    bool draw_options(ToolContext &ctx) override
+    {
+        ctx.icon(m_info.icon.c_str());
+        ImGui::SetNextItemWidth(HelloImGui::EmSize(7));
+        ImGui::SliderFloat("##LineWidth", &m_width, 1.f, 50.f, "Width: %.1f px", ImGuiSliderFlags_AlwaysClamp);
+        ImGui::Tooltip("Decrease ([) or increase (]) the line width. The line takes the foreground color, or the "
+                       "background color when Alt is held as it is begun.");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(HelloImGui::EmSize(7));
+        ImGui::SliderFloat("##LineStroke", &m_stroke, 0.f, 50.f, m_stroke > 0.f ? "Stroke: %.1f px" : "No stroke",
+                           ImGuiSliderFlags_AlwaysClamp);
+        ImGui::Tooltip("How wide a stroke runs around the line, in the other of the two colors.");
+        ImGui::SameLine();
+        percent_slider("##LineCaps", "Round caps:", m_roundness,
+                       "How round the line's ends are, from square, stopping where the line does, to a half circle "
+                       "past it.");
+        draw_apply_options(ctx);
+        return true;
+    }
+
+    void update(ToolContext &ctx) override
+    {
+        m_width = std::clamp(bracket_step(m_width), 1.f, 50.f);
+
+        LaidTool::update(ctx);
+        if (m_began)
+            m_background = ImGui::GetIO().KeyAlt;
+    }
+
+    void save(json &j) const override
+    {
+        LaidTool::save(j);
+        j["width"]         = m_width;
+        j["stroke"]        = m_stroke;
+        j["cap roundness"] = m_roundness;
+    }
+    void load(const json &j) override
+    {
+        LaidTool::load(j);
+        m_width     = std::clamp(j.value("width", m_width), 1.f, 50.f);
+        m_stroke    = std::clamp(j.value("stroke", m_stroke), 0.f, 50.f);
+        m_roundness = std::clamp(j.value("cap roundness", m_roundness), 0.f, 1.f);
+    }
+
+protected:
+    LineEdit line(const ToolContext &ctx) const
+    {
+        LineEdit l;
+        l.start        = float2(from_pixel());
+        l.end          = float2(to_pixel());
+        l.width        = m_width;
+        l.stroke       = m_stroke;
+        l.roundness    = m_roundness;
+        l.color        = ctx.colors->exposed(m_background);
+        l.stroke_color = ctx.colors->exposed(!m_background);
+        l.alpha_slot   = premultiplying_alpha_slot(*ctx.edit.image);
+        return l;
+    }
+
+    EditPreview preview(const EditContext &edit, const ToolContext &ctx) const override
+    {
+        return make_line_preview(edit, line(ctx));
+    }
+
+    void lay(const EditContext &edit, const ToolContext &ctx) override
+    {
+        const LineEdit l = line(ctx);
+        // we compute every slot, as the gradient does; modify_group() stores only the group's channels
+        modify_group(edit, m_info.name,
+                     [&l](const float4 &c, int2 p)
+                     {
+                         const float2 cover =
+                             shader::line_coverages(l.start, l.end, l.width, l.stroke, l.roundness, float2(p));
+                         float4 out = c;
+                         for (int k = 0; k < 4; ++k)
+                             out[k] = shader::line_sample(c[k], k, cover.x, cover.y, l.stroke_color, l.color,
+                                                          float(l.alpha_slot));
+                         return out;
+                     });
+    }
+
+    Box2i reach(const ToolContext &) const override
+    {
+        Box2i box;
+        box.enclose(m_start_pixel);
+        box.enclose(m_end_pixel);
+        // Along and across the line, each corner of a square end lies within d = width/2 + stroke + 0.5 of the
+        // endpoint, where 0.5 is the half pixel line_coverage() adds. In x and y, the corner lies within sqrt(2) d.
+        const int margin = int(std::ceil(1.4143f * (0.5f * m_width + m_stroke + 0.5f))) + 1;
+        box.min -= margin;
+        box.max += margin + 1;
+        return box;
+    }
+
+    float4 end_color(const ToolContext &ctx, bool) const override { return ctx.colors->exposed(m_background); }
+
+private:
+    float m_width      = 2.f;
+    float m_stroke     = 0.f;   ///< How wide a stroke runs around the line, or 0 for none
+    float m_roundness  = 0.f;   ///< From 0 for square ends to 1 for round ones
+    bool  m_background = false; ///< Whether Alt was down as the drag began, for the background color
+};
+
+class GradientTool final : public LaidTool
+{
+public:
+    GradientTool() : LaidTool({"Gradient tool", ICON_MY_GRADIENT, ImGuiMod_Alt | ImGuiKey_G, "Draw gradients."}) {}
+
+    bool draw_options(ToolContext &ctx) override
+    {
+        ctx.icon(m_info.icon.c_str());
+        ImGui::SetNextItemWidth(HelloImGui::EmSize(8));
+        ImGui::Combo("##GradientType", &m_type, "Linear gradient\0Radial gradient\0Angle gradient\0");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(HelloImGui::EmSize(8));
+        ImGui::Combo("##GradientFalloff", &m_falloff, "Linear\0Smoothstep\0");
+        ImGui::Tooltip("Set how the color values should interpolate between each other.");
+        ImGui::SameLine();
+
+        percent_slider("##GradientOpacity", "Opacity:", m_opacity, "How much the gradient covers the image.");
+        ImGui::Checkbox("Clamp to endpoints", &m_clamp);
+        ImGui::SameLine();
+        draw_apply_options(ctx);
+        return true;
+    }
+
+    /// Draw the gradient's line under the end handles.
+    void draw(const ToolContext &ctx) const override
+    {
+        if (!is_valid(m_end_pixel))
+            return;
+        auto         draw_list = ImGui::GetBackgroundDrawList();
+        const float2 a         = ctx.app_pos_at_pixel(float2(m_start_pixel) + 0.5f),
+                     b         = ctx.app_pos_at_pixel(float2(m_end_pixel) + 0.5f);
+        draw_list->AddLine(a, b, IM_COL32_BLACK, 2.f);
+        draw_list->AddLine(a, b, IM_COL32_WHITE, 1.f);
+        LaidTool::draw(ctx);
+    }
+
+    void save(json &j) const override
+    {
+        LaidTool::save(j);
+        j["falloff"]            = m_falloff;
+        j["type"]               = m_type;
+        j["opacity"]            = m_opacity;
+        j["clamp to endpoints"] = m_clamp;
+    }
+
+    void load(const json &j) override
+    {
+        LaidTool::load(j);
+        m_falloff = std::clamp(j.value("falloff", 0), 0, 1);
+        m_type    = std::clamp(j.value("type", 0), 0, shader::GRADIENT_ANGLE);
+        m_opacity = std::clamp(j.value("opacity", 1.f), 0.f, 1.f);
+        m_clamp   = j.value("clamp to endpoints", true);
+    }
+
+protected:
+    GradientEdit gradient(const ToolContext &ctx) const
+    {
+        GradientEdit g;
+        g.type       = m_type;
+        g.clamped    = m_clamp;
+        g.smooth     = m_falloff != 0;
+        g.start      = float2(from_pixel());
+        g.end        = float2(to_pixel());
+        g.from       = ctx.colors->exposed(false);
+        g.to         = ctx.colors->exposed(true);
+        g.opacity    = m_opacity;
+        g.alpha_slot = premultiplying_alpha_slot(*ctx.edit.image);
+        return g;
+    }
+
+    EditPreview preview(const EditContext &edit, const ToolContext &ctx) const override
+    {
+        return make_gradient_preview(edit, gradient(ctx));
+    }
+
+    void lay(const EditContext &edit, const ToolContext &ctx) override
+    {
+        const GradientEdit g = gradient(ctx);
+        modify_group(edit, m_info.name,
+                     [&g](const float4 &c, int2 p)
+                     {
+                         const float t =
+                             shader::gradient_factor(g.type, g.clamped, g.smooth, g.start, g.end, float2(p));
+                         float4 out = c;
+                         for (int k = 0; k < 4; ++k)
+                             out[k] = shader::gradient_sample(c[k], k, t, g.from, g.to, g.opacity, float(g.alpha_slot));
+                         return out;
+                     });
+    }
+
+    Box2i reach(const ToolContext &ctx) const override { return ctx.edit.image->data_window; }
+
+    float4 end_color(const ToolContext &ctx, bool end) const override { return ctx.colors->exposed(end); }
+
+private:
+    int   m_type    = shader::GRADIENT_LINEAR; ///< One of the GRADIENT_ constants in src/shared/edits.h
+    int   m_falloff = 0;
+    float m_opacity = 1.f;
+    bool  m_clamp   = true;
+};
+
+} // namespace
+
+ToolPtr make_ruler_tool() { return std::make_unique<RulerTool>(); }
+ToolPtr make_line_tool() { return std::make_unique<LineTool>(); }
+ToolPtr make_gradient_tool() { return std::make_unique<GradientTool>(); }

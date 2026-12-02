@@ -987,8 +987,9 @@ void RegisterTests_Edit(ImGuiTestEngine *engine)
         // samples is the logic-level suite's
         auto shown = []
         {
-            const EditPreview *p = hdrview()->edit_preview();
-            return p ? p->edit : PointEdit{};
+            const EditPreview *p     = hdrview()->edit_preview();
+            const PointEdit   *point = p ? std::get_if<PointEdit>(&p->edit) : nullptr;
+            return point ? *point : PointEdit{};
         };
 
         menu_click(ctx, edit_menu_item("Brightness/contrast..."));
@@ -1050,8 +1051,9 @@ void RegisterTests_Edit(ImGuiTestEngine *engine)
         ctx->ItemInputValue("Offset x, y/$$1", 0.0f);
         ctx->Yield(2);
         const EditPreview *preview = app->edit_preview();
-        IM_CHECK(preview && preview->shift);
-        IM_CHECK(preview->shift->offset == float2(3.f, 0.f));
+        const ShiftEdit   *shift   = preview ? std::get_if<ShiftEdit>(&preview->edit) : nullptr;
+        IM_CHECK(shift);
+        IM_CHECK(shift->offset == float2(3.f, 0.f));
         int4 slots{-1};
         for (int k = 0; k < std::min(4, img->groups[img->selected_group].num_channels); ++k) slots[k] = k;
         IM_CHECK(preview->slots == slots);
@@ -1064,12 +1066,13 @@ void RegisterTests_Edit(ImGuiTestEngine *engine)
         IM_CHECK(on.has_value());
         drag(ctx, *on, float2{19.f, 8.f});
         preview = app->edit_preview();
-        IM_CHECK(preview && preview->shift);
-        IM_CHECK(la::length(preview->shift->offset - float2{3.f + 19.f / 2.5f, 8.f / 2.5f}) < 1e-3f);
+        shift   = preview ? std::get_if<ShiftEdit>(&preview->edit) : nullptr;
+        IM_CHECK(shift);
+        IM_CHECK(la::length(shift->offset - float2{3.f + 19.f / 2.5f, 8.f / 2.5f}) < 1e-3f);
 
         // The borders, linked to start with, where y follows x and cannot be set itself; unlinked, y starts where it
         // followed x to and each is set on its own; and linked again, y takes x's.
-        auto borders  = [app] { return app->edit_preview()->shift->borders; };
+        auto borders  = [app] { return std::get<ShiftEdit>(app->edit_preview()->edit).borders; };
         auto disabled = [ctx](const char *ref)
         { return (ctx->ItemInfo(ref).ItemFlags & ImGuiItemFlags_Disabled) != 0; };
         // linked and repeating to start with, set whatever an earlier opening left
@@ -1100,15 +1103,17 @@ void RegisterTests_Edit(ImGuiTestEngine *engine)
     // what the view shows of a remap's preview: the remap, and the corners of the result's window, in the viewport
     auto shown_remap = []
     {
-        const EditPreview *p = hdrview()->edit_preview();
-        return p && p->remap ? std::optional<EnvmapRemap>{*p->remap} : std::nullopt;
+        const EditPreview *p     = hdrview()->edit_preview();
+        const EnvmapRemap *remap = p ? std::get_if<EnvmapRemap>(&p->edit) : nullptr;
+        return remap ? std::optional<EnvmapRemap>{*remap} : std::nullopt;
     };
     auto shown_corners = []
     {
         const EditPreview *p = hdrview()->edit_preview();
-        if (!p || !p->window)
+        const auto window = p ? p->window() : std::nullopt;
+        if (!window)
             return std::pair{float2{NAN}, float2{NAN}};
-        const Box2f w{*p->window};
+        const Box2f w{*window};
         return std::pair{hdrview()->vp_pos_at_pixel(w.min, w), hdrview()->vp_pos_at_pixel(w.max, w)};
     };
     auto open_remap = [](ImGuiTestContext *ctx)

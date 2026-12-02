@@ -1,0 +1,131 @@
+//
+// Copyright (C) Wojciech Jarosz. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can
+// be found in the LICENSE.txt file.
+//
+
+/** \file app-tools.cpp
+    \author Wojciech Jarosz
+
+    This file builds the ToolContext and creates every tool: LambdaTools over state in HDRViewApp, and the tools
+    from edit/tools.h and edit/tools/annotate.h.
+*/
+
+#include "app.h"
+
+#include "edit/tools.h"
+#include "edit/tools/annotate.h"
+#include "fonts.h"
+#include "image.h"
+#include "imgui_ext.h"
+
+#include <hello_imgui/hello_imgui.h>
+
+using namespace std;
+
+ToolContext HDRViewApp::tool_context()
+{
+    ToolContext ctx;
+    ctx.edit             = edit_context(current_image());
+    ctx.colors           = &m_toolbox.colors;
+    ctx.measurements     = &m_toolbox.measurements;
+    ctx.show_probes      = &m_draw_watched_pixels;
+    ctx.show_annotations = &m_draw_annotations;
+    ctx.view             = viewport_transform();
+    ctx.hovered          = mouse_over_viewport() && !space_pans();
+    ctx.pixel_at_app_pos = [this](float2 p) { return pixel_at_app_pos(p); };
+    ctx.app_pos_at_pixel = [this](float2 p) { return app_pos_at_pixel(p); };
+    ctx.tonemap          = [this](float4 v) { return tonemap_value(v); };
+    ctx.preview          = [this](const EditPreview &p) { post_edit_preview(p); };
+    ctx.icon             = [this](const char *icon)
+    {
+        ImGui::AlignTextToFramePadding();
+        ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 16.f / 14.f);
+        ImGui::TextUnformatted(icon);
+        ImGui::PopFont();
+        ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
+    };
+    return ctx;
+}
+
+void HDRViewApp::create_tools()
+{
+    m_toolbox.tools.resize(MouseMode_COUNT);
+
+    m_toolbox.tools[MouseMode_PanZoom] = make_unique<LambdaTool>(
+        Tool::Info{"Pan and zoom", ICON_MY_PAN_ZOOM_TOOL, ImGuiKey_P, "Pan around or zoom into the image."}, nullptr,
+        nullptr);
+
+    m_toolbox.tools[MouseMode_RectangularSelection] = make_unique<LambdaTool>(
+        Tool::Info{"Rectangular select", ICON_MY_SELECT, ImGuiKey_M, "Make a selection in the shape of a rectangle."},
+        [this](ToolContext &ctx)
+        {
+            if (!ctx.hovered)
+                return;
+            auto &io = ImGui::GetIO();
+            // set m_roi based on dragged region
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+                m_roi_live = Box2i{int2{0}};
+            else if (ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+            {
+                m_roi_live.make_empty();
+                m_roi_live.enclose(pixel_index_at_app_pos(io.MouseClickedPos[0]));
+                m_roi_live.enclose(pixel_index_at_app_pos(io.MousePos));
+            }
+            else if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+                m_roi = m_roi_live;
+        },
+        nullptr);
+
+    m_toolbox.tools[MouseMode_ColorInspector] = make_unique<LambdaTool>(
+        Tool::Info{"Pixel/color inspector", ICON_MY_WATCHED_PIXEL, ImGuiKey_I,
+                   "Inspect the pixel under the mouse; double-click to keep watching one."},
+        // a drag moves the watched pixel it began on, or the newest one if it began on none
+        [this, grabbed = size_t(0)](ToolContext &ctx) mutable
+        {
+            if (!ctx.hovered)
+                return;
+            if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                m_watched_pixels.emplace_back(WatchedPixel{ctx.mouse_pixel()});
+            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            {
+                grabbed = m_watched_pixels.size() - 1;
+                for (size_t i = 0; i < m_watched_pixels.size(); ++i)
+                    if (ctx.mouse_near(m_watched_pixels[i].pixel))
+                        grabbed = i;
+            }
+            else if (ImGui::IsMouseDragging(ImGuiMouseButton_Left) && grabbed < m_watched_pixels.size())
+                m_watched_pixels[grabbed].pixel = ctx.mouse_pixel();
+        },
+        [this](const ToolContext &)
+        {
+            ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 18.f / 14.f);
+            ImGui::DrawCrosshairs(ImGui::GetBackgroundDrawList(), float2{ImGui::GetIO().MousePos} + int2{18}, " +");
+            ImGui::PopFont();
+        },
+        // the controls go before the text, as in the ruler's options, since a narrow window clips the end of the bar
+        [this](ToolContext &ctx)
+        {
+            ctx.icon(ICON_MY_WATCHED_PIXEL);
+            ImGui::Checkbox("Show in viewport", &m_draw_watched_pixels);
+            ImGui::Tooltip("Draw the watched pixels and the measurements over the image.");
+            ImGui::SameLine();
+            ImGui::BeginDisabled(m_watched_pixels.empty());
+            if (ImGui::Button("Clear"))
+                m_watched_pixels.clear();
+            ImGui::EndDisabled();
+            ImGui::Tooltip("Stop watching every pixel.");
+            ImGui::SameLine();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextUnformatted("Double-click to watch a pixel, or drag a watched pixel to move it.");
+        });
+
+    m_toolbox.tools[MouseMode_Annotate]   = make_unique<AnnotateTool>();
+    m_toolbox.tools[MouseMode_Eyedropper] = make_eyedropper_tool();
+    m_toolbox.tools[MouseMode_Brush]      = make_brush_tool();
+    m_toolbox.tools[MouseMode_Eraser]     = make_eraser_tool();
+    m_toolbox.tools[MouseMode_CloneStamp] = make_clone_stamp_tool();
+    m_toolbox.tools[MouseMode_Line]       = make_line_tool();
+    m_toolbox.tools[MouseMode_Gradient]   = make_gradient_tool();
+    m_toolbox.tools[MouseMode_Ruler]      = make_ruler_tool();
+}

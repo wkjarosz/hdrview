@@ -9,6 +9,7 @@
 #include "edit/edit_ops.h"
 #include "edit/envmap.h"
 #include "edit/filters.h"
+#include "edit/tools/annotate.h"
 #include "fonts.h"
 #include "image.h"
 #include "imageio/exr.h"
@@ -360,6 +361,8 @@ void HDRViewApp::open_clipboard_image()
 
 void HDRViewApp::invoke_edit_command(EditCommand &cmd)
 {
+    m_toolbox.finish();
+
     const auto run = [this, c = &cmd]
     {
         if (c->info().has_dialog || (c->info().may_ask && c->asks(edit_context())))
@@ -393,6 +396,32 @@ bool HDRViewApp::edit_command_enabled(const EditCommand &cmd)
     if (cmd.info().reads_clipboard && clipboard_holds_image())
         return true;
     return cmd.enabled(edit_context());
+}
+
+void HDRViewApp::post_edit_preview(const EditPreview &preview)
+{
+    m_edit_preview       = preview;
+    m_edit_preview_frame = ImGui::GetFrameCount();
+    // We build the preview shader in the background from startup where the driver allows it, and here otherwise,
+    // which can take seconds. Until it is ready, the viewer's shader draws the image and the dialog shows a notice.
+    if (!m_preview_shader && !m_preview_shader_failed)
+        try
+        {
+            if (!m_preview_build)
+                m_preview_build = make_image_shader(renderpass(), true);
+            if (m_preview_build->ready())
+            {
+                finish_image_shader(*m_preview_build);
+                m_preview_shader = std::move(m_preview_build);
+                set_image_textures();
+            }
+        }
+        catch (const std::exception &e)
+        {
+            m_preview_shader_failed = true;
+            m_preview_build.reset();
+            spdlog::error("Edit previews are unavailable: the shader that draws them failed:\n\t{}.", e.what());
+        }
 }
 
 const EditPreview *HDRViewApp::edit_preview() const
@@ -472,29 +501,7 @@ void HDRViewApp::draw_edit_command_dialog(EditCommand &cmd, bool &open)
             if (ctx.previewing)
                 if (auto p = make_edit_preview(cmd, ctx))
                 {
-                    m_edit_preview       = *p;
-                    m_edit_preview_frame = ImGui::GetFrameCount();
-                    // The shader that draws it, built in the background since startup where the driver can, and here
-                    // otherwise, which can take seconds. Until it is done the viewer's draws, and the dialog says so.
-                    if (!m_preview_shader && !m_preview_shader_failed)
-                        try
-                        {
-                            if (!m_preview_build)
-                                m_preview_build = make_image_shader(renderpass(), true);
-                            if (m_preview_build->ready())
-                            {
-                                finish_image_shader(*m_preview_build);
-                                m_preview_shader = std::move(m_preview_build);
-                                set_image_textures();
-                            }
-                        }
-                        catch (const std::exception &e)
-                        {
-                            m_preview_shader_failed = true;
-                            m_preview_build.reset();
-                            spdlog::error("Edit previews are unavailable: the shader that draws them failed:\n\t{}.",
-                                          e.what());
-                        }
+                    post_edit_preview(*p);
                     if (!m_preview_shader && !m_preview_shader_failed)
                     {
                         ImGui::TextDisabled("Preparing preview...");
@@ -539,23 +546,36 @@ void HDRViewApp::after_modify(const ImagePtr &img)
 
 bool HDRViewApp::step_selected_histories(bool forward)
 {
+    // We first finish any tool action or drag in progress and record any pending annotation edit, so that the
+    // history holds every edit before we step it.
+    m_toolbox.finish();
+    AnnotateTool &annotate = annotate_tool(m_toolbox);
+    annotate.settle();
+    auto current = current_image();
+    if (current)
+        record_annotation_edit(*current);
+    const auto before = current ? current->annotations : std::vector<Annotation>{};
+
     // one image's own history, stepped one entry; false when it had nothing to step
     auto step = [this, forward](const ImagePtr &img)
     {
-        if (!can_edit(img) || (forward ? !img->history.has_redo() : !img->history.has_undo()))
+        if (!can_step_history(img, forward))
             return false;
 
-        img->cancel_stats();
+        // an entry that changes only annotations leaves the pixels and their statistics unchanged
+        const bool pixels = forward ? img->history.redo_changes_pixels() : img->history.undo_changes_pixels();
+        if (pixels)
+            img->cancel_stats();
 
         if (!(forward ? img->history.redo(*img) : img->history.undo(*img)))
             return false;
 
-        after_modify(img);
+        if (pixels)
+            after_modify(img);
         return true;
     };
 
     // every selected image steps, but the answer is the current image's
-    auto current = current_image();
     bool stepped = false;
     for (const auto &img : selected_images())
     {
@@ -563,6 +583,8 @@ bool HDRViewApp::step_selected_histories(bool forward)
         if (img == current)
             stepped = ok;
     }
+
+    annotate.history_stepped(current, before);
     return stepped;
 }
 
@@ -572,6 +594,8 @@ bool HDRViewApp::redo() { return step_selected_histories(true); }
 
 void HDRViewApp::close_image(int index)
 {
+    m_toolbox.finish();
+
     if (!is_valid(index))
         index = current_image_index();
 
@@ -866,7 +890,7 @@ void HDRViewApp::drain_running_filter()
                 image.channels[size_t(channels[i])].upload_tile(Box2i{offset, offset + extent}, results[i].data());
         },
         [&channels, &bounds](const Image &image, const string &n) -> UndoPtr
-        { return std::make_unique<ChannelRectUndo>(image, channels, bounds, n); });
+        { return std::make_unique<ChannelRectsUndo>(image, channels, bounds, n); });
 
     start_next_filter();
 }

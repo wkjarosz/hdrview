@@ -109,15 +109,34 @@ public:
     ImDrawList *path() { return m_draw_list; }
 
     /// Finish the subpath under construction, if it has enough points to draw.
+    /**
+        As NanoVG does, we drop each point that repeats the one before it, and the last point of a closed subpath
+        if it repeats the first. AddPolyline cannot compute a normal for a zero-length segment, so the stroke
+        would widen at that join.
+    */
     void flush(bool closed)
     {
-        if (m_draw_list->_Path.Size >= 2)
+        auto      &path = m_draw_list->_Path;
+        const auto same = [](ImVec2 a, ImVec2 b)
+        {
+            const float dx = a.x - b.x, dy = a.y - b.y;
+            return dx * dx + dy * dy < 1e-4f; // within 0.01 screen pixels, NanoVG's tolerance
+        };
+        int n = 0;
+        for (int i = 0; i < path.Size; ++i)
+            if (n == 0 || !same(path[i], path[n - 1]))
+                path[n++] = path[i];
+        if (closed && n > 2 && same(path[n - 1], path[0]))
+            --n;
+        path.Size = n;
+
+        if (path.Size >= 2)
         {
             m_subpaths.push_back({});
-            m_subpaths.back().points = m_draw_list->_Path;
+            m_subpaths.back().points = path;
             m_subpaths.back().closed = closed;
         }
-        m_draw_list->_Path.Size = 0;
+        path.Size = 0;
     }
 
     /// A shape that is a closed subpath all by itself (a rect, a circle): ends whatever preceded it too.

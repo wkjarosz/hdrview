@@ -669,6 +669,9 @@ PixelStats *Channel::get_stats() { return m_stats.get(); }
 
 void Channel::update_stats(int c, ConstImagePtr img1, ConstImagePtr img2)
 {
+    if (img1->stats_paused)
+        return;
+
     PixelStats::Settings desired_settings{hdrview()->exposure(),
                                           hdrview()->histogram_x_scale(),
                                           hdrview()->histogram_y_scale(),
@@ -799,7 +802,7 @@ void ChromaticityBins::calculate(const Image &img, const Settings &desired, std:
 
 const ChromaticityBins *Image::chromaticity_bins(const Box2i &roi)
 {
-    if (!is_valid_group(selected_group))
+    if (!is_valid_group(selected_group) || stats_paused)
         return m_chromaticity_bins.get();
 
     const ChannelGroup        &group = groups[selected_group];

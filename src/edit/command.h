@@ -75,6 +75,42 @@ struct BumpEdit
     int2   borders{0}; ///< The BorderMode across and down
 };
 
+/// A gradient over the shown group, as the image shader previews it; see gradient_sample() in src/shared/edits.h.
+struct GradientEdit
+{
+    int    type    = 0;          ///< One of the GRADIENT_ constants in src/shared/edits.h
+    bool   clamped = true;       ///< Whether the colors stop changing past the start and the end
+    bool   smooth  = false;      ///< Whether to ease between the colors with smootherstep rather than linearly
+    float2 start{0.f}, end{0.f}; ///< In image coordinates
+    float4 from{0.f}, to{0.f};   ///< The colors at the start and at the end, straight
+    float  opacity    = 1.f;
+    int    alpha_slot = -1; ///< Which of the group's channels is an alpha premultiplying the others, or -1
+};
+
+/// One stamp of a brush over the shown group, as the image shader previews it; see brush_sample().
+struct BrushEdit
+{
+    int    mode = 0;    ///< One of the BRUSH_ constants in src/shared/edits.h
+    float2 center{0.f}; ///< In image coordinates
+    float  size = 0.f, hardness = 0.f, roundness = 1.f, angle = 0.f; ///< As in brush_opacity()
+    float4 color{0.f};                                                ///< The color BRUSH_PAINT applies, straight
+    float  opacity    = 1.f;
+    int    alpha_slot = -1; ///< Which of the group's channels is an alpha premultiplying the others, or -1
+    int2   clone_offset{0}; ///< The offset BRUSH_CLONE reads from, relative to the pixel it writes
+};
+
+/// A line over the shown group, as the image shader previews it; see line_coverage().
+struct LineEdit
+{
+    float2 start{0.f}, end{0.f}; ///< In image coordinates
+    float  width = 1.f;          ///< In pixels
+    float  stroke = 0.f;         ///< The width of the stroke around the line, in pixels, or 0 for none
+    float  roundness = 0.f;      ///< From 0 for square ends to 1 for round ones
+    float4 color{0.f};           ///< Straight
+    float4 stroke_color{0.f};    ///< Straight
+    int    alpha_slot = -1;      ///< Which of the group's channels is an alpha premultiplying the others, or -1
+};
+
 /// An irradiance map, as the image shader previews it: see irradiance_envmap() in edit/envmap.h.
 struct IrradianceEdit
 {

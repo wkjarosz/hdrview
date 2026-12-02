@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "annotations.h"
 #include "array2d.h"
 #include "box.h"
 #include "colorspace.h"
@@ -36,6 +37,13 @@ public:
 
     /// Bytes of pixel data this entry holds, which CommandHistory uses to bound itself.
     virtual size_t memory_usage() const { return 0; }
+
+    /// Whether this entry changes the image's pixels or windows; only an annotation-only entry does not.
+    /**
+        An annotation-only entry leaves the pixels as the file has them, so it can be undone or redone on an image
+        whose pixels cannot be edited.
+    */
+    virtual bool changes_pixels() const { return true; }
 };
 
 using UndoPtr = std::unique_ptr<UndoEntry>;
@@ -61,14 +69,20 @@ private:
     std::function<void(Image &)> m_undo, m_redo;
 };
 
-/// A rectangle of some channels, saved before an edit overwrote it.
+/// Rectangles of some channels, saved before an edit overwrote them.
 /**
-    Construct from the pre-edit image; undo and redo both swap the stored pixels with the image's, so only
-    that rectangle reaches the GPU.
+    An edit command saves one rectangle, and a paint stroke saves the tiles it touched. Undo and redo both swap
+    the stored pixels with the image's, so only those rectangles are uploaded to the GPU.
 */
-class ChannelRectUndo : public UndoEntry
+class ChannelRectsUndo : public UndoEntry
 {
 public:
+    struct Rect
+    {
+        Box2i                 box;    ///< In channel-local coordinates
+        std::vector<Array2Df> pixels; ///< One per channel, sized to box
+    };
+
     /**
         Snapshot \p bounds of the given channels of \p img.
 
@@ -77,7 +91,17 @@ public:
         \param bounds   Rectangle in image (not channel-local) coordinates; clipped to the data window
         \param name     Shown beside "Undo"/"Redo"
     */
-    ChannelRectUndo(const Image &img, std::vector<int> channels, const Box2i &bounds, std::string name);
+    ChannelRectsUndo(const Image &img, std::vector<int> channels, const Box2i &bounds, std::string name);
+
+    /**
+        \param channels Indices into Image::channels
+        \param rects    Pixels to restore, saved before the image was overwritten
+        \param name     Shown beside "Undo"/"Redo"
+    */
+    ChannelRectsUndo(std::vector<int> channels, std::vector<Rect> rects, std::string name) :
+        m_name(std::move(name)), m_channels(std::move(channels)), m_rects(std::move(rects))
+    {
+    }
 
     void        undo(Image &img) override { swap(img); }
     void        redo(Image &img) override { swap(img); }
@@ -88,10 +112,9 @@ private:
     /// Exchange the stored pixels with the image's, leaving this entry holding what it just replaced.
     void swap(Image &img);
 
-    std::string           m_name;
-    Box2i                 m_bounds; ///< In image coordinates
-    std::vector<int>      m_channels;
-    std::vector<Array2Df> m_pixels; ///< One per entry of m_channels, sized to m_bounds
+    std::string       m_name;
+    std::vector<int>  m_channels;
+    std::vector<Rect> m_rects;
 };
 
 /// An image's whole channel list and windows, for cropping, resizing, and anything that adds or removes one.
@@ -142,7 +165,7 @@ struct ColorMetadata
 class ColorMetadataUndo : public UndoEntry
 {
 public:
-    /// As ChannelRectUndo, and \p img's color metadata alongside.
+    /// As ChannelRectsUndo, and \p img's color metadata alongside.
     ColorMetadataUndo(const Image &img, std::vector<int> channels, const Box2i &bounds, std::string name);
 
     void        undo(Image &img) override { swap(img); }
@@ -153,7 +176,7 @@ public:
 private:
     void swap(Image &img);
 
-    ChannelRectUndo m_pixels;
+    ChannelRectsUndo m_pixels;
     ColorMetadata   m_metadata;
 };
 
@@ -179,6 +202,47 @@ private:
 /// Builds the entry that reverses an edit, from the image as it was before it; see modify_image().
 using UndoFactory = std::function<UndoPtr(const Image &, const std::string &)>;
 
+/// An edit of an image's annotations: the list before and after the edit, and the pixels if it painted any.
+/**
+    We store the whole list each way because it is small, and so we do not have to match annotations between the
+    two. Rasterizing an annotation is the only such edit that also changes pixels.
+*/
+class AnnotationsUndo : public UndoEntry
+{
+public:
+    AnnotationsUndo(std::string name, std::vector<Annotation> before, std::vector<Annotation> after,
+                    UndoPtr pixels = nullptr) :
+        m_name(std::move(name)), m_before(std::move(before)), m_after(std::move(after)), m_pixels(std::move(pixels))
+    {
+    }
+
+    void        undo(Image &img) override;
+    void        redo(Image &img) override;
+    std::string name() const override { return m_name; }
+    size_t      memory_usage() const override;
+    bool        changes_pixels() const override { return m_pixels != nullptr; }
+
+private:
+    std::string             m_name;
+    std::vector<Annotation> m_before, m_after;
+    UndoPtr                 m_pixels;
+};
+
+/// Index in \p after of the one annotation that differs from \p before, changed or added; else -1.
+/**
+    After an undo or redo, we select this annotation: one the step restored, or one it returned to its previous
+    state.
+*/
+int changed_annotation(const std::vector<Annotation> &before, const std::vector<Annotation> &after);
+
+/// Record any change to \p img's annotations since the last call as one undo entry; return whether there was one.
+/**
+    We call this only between edits, so that a drag becomes one entry, not one per frame. The entry takes \p name,
+    or a name that describes the change when \p name is empty. The first call on an image only stores its
+    current annotations.
+*/
+bool record_annotation_edit(Image &img, const std::string &name = "");
+
 /// Saves the whole channel list and the windows, for the edits that reshape the image.
 UndoPtr structure_undo(const Image &img, const std::string &name);
 
@@ -192,7 +256,8 @@ public:
     /// \param already_modified True for an image that differs from its file before any edit
     explicit CommandHistory(bool already_modified = false) : m_saved_state(already_modified ? -1 : 0) {}
 
-    bool is_modified() const { return m_current_state != m_saved_state; }
+    /// Whether the pixels differ from the file's; annotation-only entries do not count, as files lack annotations.
+    bool is_modified() const;
     void mark_saved() { m_saved_state = m_current_state; }
 
     int  size() const { return int(m_entries.size()); }
@@ -201,6 +266,9 @@ public:
 
     /// Name of the entry "Undo" would apply, or "" if there is none.
     std::string undo_name() const { return has_undo() ? m_entries[size_t(m_current_state - 1)]->name() : ""; }
+    /// Whether the entry that "Undo" or "Redo" would apply changes pixels; false if there is none.
+    bool undo_changes_pixels() const { return has_undo() && m_entries[size_t(m_current_state - 1)]->changes_pixels(); }
+    bool redo_changes_pixels() const { return has_redo() && m_entries[size_t(m_current_state)]->changes_pixels(); }
     /// Name of the entry "Redo" would apply, or "" if there is none.
     std::string redo_name() const { return has_redo() ? m_entries[size_t(m_current_state)]->name() : ""; }
 

@@ -86,7 +86,7 @@ struct TestEditContext : EditContext
                         img.channels[size_t(channels[i])].upload_tile(local, results[i].data());
                 },
                 [&](const Image &img, const std::string &n) -> UndoPtr
-                { return std::make_unique<ChannelRectUndo>(img, channels, bounds, n); });
+                { return std::make_unique<ChannelRectsUndo>(img, channels, bounds, n); });
         };
 
         resample_image_async = [this](const std::string &name, int2 size, const ChannelResampler &op, EditExtent extent)

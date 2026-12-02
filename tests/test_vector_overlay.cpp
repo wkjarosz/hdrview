@@ -121,6 +121,35 @@ TEST_CASE("A path can be filled and then stroked, as NanoVG allows")
     CHECK(fill_then_stroke.list.VtxBuffer.Size > fill_only.list.VtxBuffer.Size);
 }
 
+TEST_CASE("A repeated point, or a closed path's return to its start, draws as if it were absent")
+{
+    // A closed path's last curve ends on its first point, and a renderer may repeat a point. We stroke with
+    // antialiasing, as the viewport does, since only that stroke joins its segments.
+    const auto stroke = [](std::vector<std::vector<float>> points)
+    {
+        std::vector<VgCommand> program{
+            cmd(VgCommand::Type::BeginPath),
+            cmd(VgCommand::Type::StrokeWidth, {6.f, float(VgCommand::ScaleKind_Absolute)}),
+            cmd(VgCommand::Type::MoveTo, points.front()),
+        };
+        for (size_t i = 1; i < points.size(); ++i) program.push_back(cmd(VgCommand::Type::LineTo, points[i]));
+        program.push_back(cmd(VgCommand::Type::ClosePath));
+        program.push_back(cmd(VgCommand::Type::Stroke));
+
+        TestDrawList d;
+        d.list.Flags |= ImDrawListFlags_AntiAliasedLines;
+        draw_vector_overlay(&d.list, program, identity_transform(), IM_COL32_WHITE);
+        std::vector<std::pair<float, float>> vertices;
+        for (const auto &v : d.list.VtxBuffer) vertices.emplace_back(v.pos.x, v.pos.y);
+        return vertices;
+    };
+
+    const auto square = stroke({{0.f, 0.f}, {100.f, 0.f}, {100.f, 100.f}, {0.f, 100.f}});
+    REQUIRE(!square.empty());
+    CHECK(stroke({{0.f, 0.f}, {100.f, 0.f}, {100.f, 100.f}, {0.f, 100.f}, {0.f, 0.f}}) == square);
+    CHECK(stroke({{0.f, 0.f}, {100.f, 0.f}, {100.f, 100.f}, {100.f, 100.f}, {0.f, 100.f}}) == square);
+}
+
 TEST_CASE("Save and Restore bracket changes to the drawing state")
 {
     // Restore has to put back the width Save captured, or the second line comes out thick

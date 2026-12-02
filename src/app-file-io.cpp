@@ -740,7 +740,7 @@ void HDRViewApp::load_images(const vector<string> &filenames)
             continue;
         }
 
-        // A .zip might be a session bundle, which background_load() checks for once it has the bytes in hand.
+        // A .zip might be a session bundle, which background_load() checks for once it has the bytes.
         load_image(filenames[i], std::nullopt, i == 0, opts);
     }
 }

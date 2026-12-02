@@ -16,15 +16,6 @@
 using std::function;
 using std::string;
 
-namespace
-{
-
-/// Compute a rectangle of one or more channels in parallel, then upload it.
-/**
-    \p op fills the staging arrays for the rows [y0, y1) of the rectangle: one array per entry of
-    \p channels, each sized to the rectangle and indexed from its corner. Nothing reaches the image until
-    every row is staged, so an op may read the pixels it is replacing.
-*/
 void write_rect(Image &image, const std::vector<int> &channels, const Box2i &bounds,
                 const function<void(int y0, int y1, std::vector<Array2Df> &staging)> &op)
 {
@@ -43,9 +34,24 @@ void write_rect(Image &image, const std::vector<int> &channels, const Box2i &bou
         image.channels[size_t(channels[i])].upload_tile(Box2i{offset, offset + extent}, staging[i].data());
 }
 
-} // namespace
-
 bool can_edit(const ConstImagePtr &img) { return img && !img->is_live; }
+
+bool can_step_history(const ConstImagePtr &img, bool forward)
+{
+    if (!img || !(forward ? img->history.has_redo() : img->history.has_undo()))
+        return false;
+    return can_edit(img) || !(forward ? img->history.redo_changes_pixels() : img->history.undo_changes_pixels());
+}
+
+int premultiplying_alpha_slot(const Image &img)
+{
+    const int g = img.active_group_index(Target_Primary);
+    if (!img.is_valid_group(g))
+        return -1;
+    const ChannelGroup &group = img.groups[size_t(g)];
+    // the samples in memory are premultiplied whenever alpha means transparency
+    return img.alpha_is_transparency() && group_has_alpha(group.type) ? group.num_channels - 1 : -1;
+}
 
 std::vector<int> target_groups(const ConstImagePtr &img, int pointed_at)
 {
@@ -149,7 +155,7 @@ bool modify_pixels(const EditContext &ctx, const string &name, const function<fl
             }
         },
         [&channels, &bounds](const Image &image, const string &n) -> UndoPtr
-        { return std::make_unique<ChannelRectUndo>(image, channels, bounds, n); });
+        { return std::make_unique<ChannelRectsUndo>(image, channels, bounds, n); });
 }
 
 namespace
@@ -175,9 +181,8 @@ bool modify_groups(const EditContext &ctx, const string &name, const std::vector
 
             for (int g : groups)
             {
-                const int        n = image.groups[size_t(g)].num_channels;
-                std::vector<int> group_channels;
-                for (int k = 0; k < n; ++k) group_channels.push_back(image.groups[size_t(g)].channels[k]);
+                const std::vector<int> group_channels = image.groups[size_t(g)].channel_indices();
+                const int              n              = int(group_channels.size());
 
                 write_rect(image, group_channels, bounds,
                            [&](int y0, int y1, std::vector<Array2Df> &staging)
@@ -207,7 +212,7 @@ bool modify_groups(const EditContext &ctx, const string &name, const std::vector
             // the pixels and what they mean changed together, so they are taken back together
             if (retag)
                 return std::make_unique<ColorMetadataUndo>(image, channels, bounds, n);
-            return std::make_unique<ChannelRectUndo>(image, channels, bounds, n);
+            return std::make_unique<ChannelRectsUndo>(image, channels, bounds, n);
         });
 }
 
@@ -234,11 +239,9 @@ bool modify_group(const EditContext &ctx, const string &name, const function<flo
     if (!ctx.image || !ctx.image->is_valid_group(ctx.image->selected_group))
         return false;
 
-    const int           g     = ctx.image->selected_group;
-    const ChannelGroup &group = ctx.image->groups[size_t(g)];
-    std::vector<int>    channels;
-    for (int c = 0; c < group.num_channels; ++c) channels.push_back(group.channels[c]);
-    return modify_groups(ctx, name, {g}, channels, [&op](const float4 &v, int2 p, int) { return op(v, p); }, {});
+    const int g = ctx.image->selected_group;
+    return modify_groups(ctx, name, {g}, ctx.image->groups[size_t(g)].channel_indices(),
+                         [&op](const float4 &v, int2 p, int) { return op(v, p); }, {});
 }
 
 bool apply_point_edit(const EditContext &ctx, const string &name, const PointEdit &edit,
