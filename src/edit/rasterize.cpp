@@ -139,7 +139,8 @@ float outside_rect(const SubPath &sp, float2 p)
 CoverageMask stroke_coverage(const vector<SubPath> &paths, float width, const Box2i &clip)
 {
     const float  half = 0.5f * width;
-    CoverageMask mask{reach_of(paths, half + 1.f, clip)};
+    CoverageMask mask;
+    mask.box = reach_of(paths, half + 1.f, clip);
     if (!mask.box.has_volume())
         return mask;
 
@@ -165,7 +166,8 @@ CoverageMask stroke_coverage(const vector<SubPath> &paths, float width, const Bo
 /// The coverage from filling each of \p paths separately, as the overlay fills them.
 CoverageMask fill_coverage(const vector<SubPath> &paths, const Box2i &clip)
 {
-    CoverageMask mask{reach_of(paths, 1.f, clip)};
+    CoverageMask mask;
+    mask.box = reach_of(paths, 1.f, clip);
     if (!mask.box.has_volume())
         return mask;
 
@@ -297,8 +299,9 @@ CoverageMask text_coverage(const Face &face, const std::string &text, float size
 
     // glyphs with a slant or a swash extend past their box by a fraction of their size
     const float pad = std::ceil(0.25f * size) + 1.f;
-    CoverageMask mask{Box2i{int2{int(std::floor(at.x - pad)), int(std::floor(at.y - pad))},
-                            int2{int(std::ceil(at.x + extent.x + pad)), int(std::ceil(at.y + extent.y + pad))}}};
+    CoverageMask mask;
+    mask.box = Box2i{int2{int(std::floor(at.x - pad)), int(std::floor(at.y - pad))},
+                     int2{int(std::ceil(at.x + extent.x + pad)), int(std::ceil(at.y + extent.y + pad))}};
     mask.box.intersect(clip);
     if (!mask.box.has_volume())
         return mask;

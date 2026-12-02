@@ -109,9 +109,6 @@ struct LineEdit
     float4 color{0.f};           ///< Straight
     float4 stroke_color{0.f};    ///< Straight
     int    alpha_slot = -1;      ///< Which of the group's channels is an alpha premultiplying the others, or -1
-
-    /// The coverage of the pixel centered at \p p by the stroke and by the fill, in that order.
-    float2 coverage(float2 p) const;
 };
 
 /// An irradiance map, as the image shader previews it: see irradiance_envmap() in edit/envmap.h.

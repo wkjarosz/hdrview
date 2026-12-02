@@ -333,17 +333,12 @@ vec4 edit_preview(vec4 value, vec2 uv, bool in_img)
 
     if (fsp.edit_op == EDIT_LINE)
     {
-        vec2  pixel     = floor(uv * vec2(shown_size()));
-        vec2  a         = fsp.edit_p0.xy;
-        vec2  b         = fsp.edit_p0.zw;
-        float roundness = fsp.edit_p1.w;
-        float fill      = line_coverage(a, b, fsp.edit_p1.z, 0.0, roundness, pixel);
-        // nothing where there is no stroke: the line grown by none would cover what the fill does
-        float stroke = fsp.edit_p1.y > 0.0 ? line_coverage(a, b, fsp.edit_p1.z, fsp.edit_p1.y, roundness, pixel) : 0.0;
-        vec4  laid   = value;
+        vec2 pixel = floor(uv * vec2(shown_size()));
+        vec2 cover = line_coverages(fsp.edit_p0.xy, fsp.edit_p0.zw, fsp.edit_p1.z, fsp.edit_p1.y, fsp.edit_p1.w, pixel);
+        vec4 laid  = value;
         for (int k = 0; k < 4; ++k)
             if (fsp.edit_slots[k] >= 0)
-                laid[k] = line_sample(value[k], fsp.edit_slots[k], stroke, fill, fsp.edit_m0[1], fsp.edit_m0[0],
+                laid[k] = line_sample(value[k], fsp.edit_slots[k], cover.x, cover.y, fsp.edit_m0[1], fsp.edit_m0[0],
                                       fsp.edit_p1.x);
         return laid;
     }

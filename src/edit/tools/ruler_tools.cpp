@@ -507,7 +507,7 @@ protected:
         modify_group(edit, m_info.name,
                      [&l](const float4 &c, int2 p)
                      {
-                         const float2 cover = l.coverage(float2(p));
+                         const float2 cover = shader::line_coverages(l.start, l.end, l.width, l.stroke, l.roundness, float2(p));
                          float4       out   = c;
                          for (int k = 0; k < 4; ++k)
                              out[k] = shader::line_sample(c[k], k, cover.x, cover.y, l.stroke_color, l.color,

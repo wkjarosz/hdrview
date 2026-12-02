@@ -11,33 +11,32 @@
 
 #include <memory>
 #include <optional>
+#include <variant>
 
 /// What an edit dialog's preview has the viewport show of the image it would edit.
 /**
     The image shader applies it to the image's samples as they are drawn; see edit_preview() in
-    assets/shaders/image-shader.sglsl. Built by make_edit_preview(), so that it covers what applying the command would.
+    assets/shaders/image-shader.sglsl. We build one with make_edit_preview() for a command's dialog, or with
+    make_gradient_preview(), make_brush_preview() or make_line_preview() for a tool.
 */
 struct EditPreview
 {
-    PointEdit edit;          ///< A point-wise edit, or EDIT_NONE
-    int4      slots{-1};     ///< For each shader slot, which of the subject's channels it shows, or -1 for none
-    bool      color = false; ///< Whether the group shown is one a color op reaches
-    float4    rect{0.f};     ///< The subject's rectangle in the shown textures' uv: min, then max
+    using Edit = std::variant<PointEdit, EnvmapRemap, IrradianceEdit, ShiftEdit, BumpEdit, GradientEdit, BrushEdit,
+                              LineEdit>;
 
-    std::optional<float3x3>       M_to_sRGB; ///< What the image shows its samples through once the edit retags them
-    std::optional<EnvmapRemap>    remap;     ///< A remap of the whole image, in place of a point-wise edit
-    std::optional<ShiftEdit>      shift;     ///< A shift of the subject's channels, in place of a point-wise edit
-    /// A bump map's normals in place of the shown group, if the subject has it
-    std::optional<BumpEdit>       bump;
-    std::optional<IrradianceEdit> irradiance; ///< An irradiance map of the whole image, in place of a point-wise edit
-    std::optional<GradientEdit>   gradient;   ///< A gradient over the shown group, in place of a point-wise edit
-    std::optional<BrushEdit>      brush;      ///< A brush's stamp over the shown group, in place of a point-wise edit
-    std::optional<LineEdit>       line;       ///< A line over the shown group, in place of a point-wise edit
+    Edit   edit;          ///< A point-wise edit (EDIT_NONE for none), or one the shader applies in its place
+    int4   slots{-1};     ///< For each shader slot, which of the subject's channels it shows, or -1 for none
+    bool   color = false; ///< Whether the group shown is one a color op reaches
+    float4 rect{0.f};     ///< The subject's rectangle in the shown textures' uv: min, then max
+
+    std::optional<float3x3> M_to_sRGB; ///< What the image shows its samples through once the edit retags them
     /// Whether this is a tool's cursor, which moves with the mouse and leaves the pixel readouts visible.
-    bool                          cursor = false;
-    std::optional<Box2i>          window; ///< The display window of the image shown in place of this one, if reshaped
-    EditCommand                  *command = nullptr; ///< The command previewed, which a drag may modify
-    std::weak_ptr<const Image>    image;             ///< The image previewed, which the preview shows over alone
+    bool                       cursor = false;
+    EditCommand               *command = nullptr; ///< The command previewed, which a drag may modify
+    std::weak_ptr<const Image> image;             ///< The image previewed, which the preview shows over alone
+
+    /// The display window of a remap's or an irradiance map's result, which the view shows instead of the image.
+    std::optional<Box2i> window() const;
 };
 
 /// The preview of \p cmd as applying it in \p ctx would change its image, or none for a command that has none.
@@ -52,13 +51,13 @@ std::optional<EditPreview> make_edit_preview(EditCommand &cmd, const EditContext
 /**
     The preview has no command; the gradient tool shows it during a drag.
 */
-EditPreview make_gradient_preview(const EditContext &ctx, const GradientEdit &gradient);
+EditPreview make_gradient_preview(const EditContext &ctx, GradientEdit gradient);
 
 /// The preview of one stamp of \p brush over the shown group of \p ctx's image, within its selection.
-EditPreview make_brush_preview(const EditContext &ctx, const BrushEdit &brush);
+EditPreview make_brush_preview(const EditContext &ctx, BrushEdit brush);
 
 /// The preview of \p line over the shown group of \p ctx's image, within its selection.
-EditPreview make_line_preview(const EditContext &ctx, const LineEdit &line);
+EditPreview make_line_preview(const EditContext &ctx, LineEdit line);
 
 /// A preview's edit as the image shader's edit_ uniforms hold it: one op, and the slots edits.h lists for it.
 struct ShaderEdit
@@ -69,5 +68,5 @@ struct ShaderEdit
     int4     i0{0}; ///< The op's integer parameters, for an op that has any
 };
 
-/// The edit the image shader dispatches on for \p preview, with a shift, bump map, remap or irradiance map packed in.
+/// The edit the image shader dispatches on for \p preview, with the edit's parameters packed in.
 ShaderEdit shader_edit(const EditPreview &preview);

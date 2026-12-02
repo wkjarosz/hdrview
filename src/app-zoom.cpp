@@ -14,7 +14,10 @@ Box2f display_window_of(const ConstImagePtr &img) { return img ? Box2f{img->disp
 
 /// The display window of the image \p preview shows: a reshaping edit's result, or else \p img.
 Box2f previewed_window(const EditPreview &preview, const ConstImagePtr &img)
-{ return preview.window ? Box2f{*preview.window} : display_window_of(img); }
+{
+    const auto window = preview.window();
+    return window ? Box2f{*window} : display_window_of(img);
+}
 } // namespace
 
 /**

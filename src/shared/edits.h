@@ -484,9 +484,20 @@ SHARED_FN float line_coverage(vec2 a, vec2 b, float width, float grow, float rou
     return clamp(0.5f - outside, 0.0f, 1.0f);
 }
 
+/// The coverage of the pixel centered at \p p by a line's stroke and by its fill, in that order.
+/**
+    The stroke is the line grown by \p stroke on all sides. We return a stroke coverage of 0 when \p stroke is 0,
+    because line_coverage() of the line grown by 0 equals the fill's coverage.
+*/
+SHARED_FN vec2 line_coverages(vec2 a, vec2 b, float width, float stroke, float roundness, vec2 p)
+{
+    return vec2(stroke > 0.0f ? line_coverage(a, b, width, stroke, roundness, p) : 0.0f,
+                line_coverage(a, b, width, 0.0f, roundness, p));
+}
+
 /// Sample \p v of the subject's channel \p slot, with a line's stroke and then its fill composited over it.
 /**
-    \p stroke_cover and \p fill_cover are line_coverage() of the line grown by its stroke and of the line itself.
+    \p stroke_cover and \p fill_cover are line_coverages() of the line.
     The colors have straight alpha, and we composite them as EDIT_FILL_BLEND does; \p alpha_slot is that op's p1.x.
 */
 SHARED_FN float line_sample(float v, int slot, float stroke_cover, float fill_cover, vec4 stroke, vec4 fill,

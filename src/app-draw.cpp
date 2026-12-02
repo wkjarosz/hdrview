@@ -22,8 +22,8 @@ using namespace std;
 namespace
 {
 /// The display window of the image a reshaping edit's preview shows in place of the current one, or none.
-const Box2i *reshaped_window(const EditPreview *preview)
-{ return preview && preview->window ? &*preview->window : nullptr; }
+std::optional<Box2i> reshaped_window(const EditPreview *preview)
+{ return preview ? preview->window() : std::nullopt; }
 
 /// \p M padded into a 4x4, the form a 3x3 matrix uniform has to take.
 /**
@@ -186,7 +186,7 @@ void HDRViewApp::draw_image_border() const
     if (!cimg && !rimg)
         return;
 
-    if (const Box2i *window = reshaped_window(edit_preview()))
+    if (const auto window = reshaped_window(edit_preview()))
     {
         // a reshaping edit's preview shows the result's window, which is all of the current image the view shows
         const Box2f w{*window};
@@ -457,7 +457,7 @@ void HDRViewApp::draw_image() const
         set_if_present("fsp.edit_i0", edit.i0);
 
         // a reshaping edit's preview lays the quad over the window the result will have, as the view will show it
-        if (const Box2i *window = reshaped_window(preview))
+        if (const auto window = reshaped_window(preview))
         {
             const Box2f  w{*window};
             const float2 lo = vp_pos_at_pixel(w.min, w), hi = vp_pos_at_pixel(w.max, w);
@@ -572,7 +572,7 @@ void HDRViewApp::draw_background()
 
         // A reshaping preview shows the result, where overlays placed by the current image's pixels would be
         // misplaced; the border outlines the result instead.
-        const bool reshaped = reshaped_window(edit_preview()) != nullptr;
+        const bool reshaped = reshaped_window(edit_preview()).has_value();
         draw_pixel_info();
         if (!reshaped)
             draw_pixel_grid();
