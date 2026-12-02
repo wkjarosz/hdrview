@@ -1,5 +1,5 @@
 /** \file constants.h
-    The enum values the image shader branches on, listed once for both languages; see shim.h for the dialect.
+    This file lists the enum values the image shader switches on, once for both languages; see shim.h.
 
     In GLSL each entry defines an int constant and the enum types stand for int. In C++, where fwd.h defines
     the enums, each entry instead asserts that fwd.h agrees, so moving an enumerator there without moving it
@@ -54,7 +54,7 @@ SHARED_ENUM_VALUE(BackgroundMode_Dark_Checker, 2)
 SHARED_ENUM_VALUE(BackgroundMode_Light_Checker, 3)
 SHARED_ENUM_VALUE(BackgroundMode_Custom_Color, 4)
 
-/// The smallest alpha divided by when undoing a premultiply, so that an alpha of 0 leaves a color finite.
+/// The smallest alpha we divide by when undoing a premultiply, so that an alpha of 0 gives a finite color.
 /**
     The technical introduction to OpenEXR recommends "a power of two" that is "less than half of the smallest
     positive 16-bit floating-point value"; that value is the denormal 2^-24, so this is 2^-26.

@@ -1,9 +1,9 @@
 /** \file shim.h
-    The dialect that the headers in src/shared/ are written in, which reads the same as C++ and as GLSL 4.50.
+    The headers in src/shared/ use a dialect that is valid as both C++ and GLSL 4.50.
 
     A shared header is @include'd into a shader's @block, which sokol-shdc cross-compiles to every shader
-    language HDRView targets, and #include'd by C++, where its functions land in namespace `shader`. Its code
-    keeps to what the two languages agree on:
+    language HDRView targets, and #include'd by C++, where its functions are in namespace `shader`. The code
+    uses only what the two languages share:
     - float only, with literals written 1.0f, so C++ does not promote to double;
     - mul(M, v) for a matrix product, since linalg's operator* is component-wise where GLSL's is not;
     - components as .x/.y/.z/.w and vectors built by constructors, since linalg has no .rgb or swizzles;
@@ -74,15 +74,15 @@ using std::sqrt;
 #define log10(x)    (log(x) * 0.43429448190325182f)
 #define atan2(y, x) atan(y, x)
 
-// |a| with the sign of b; unlike C's, it reads -0 as positive, which shading languages cannot tell from +0. Defined
-// under another name, since Metal has a copysign() of its own, which SPIRV-Cross's output would collide with.
+// |a| with the sign of b; unlike C's, it treats -0 as positive, since shading languages cannot distinguish it from
+// +0. It has another name because Metal has its own copysign(), which would collide with SPIRV-Cross's output.
 float shim_copysign(float a, float b) { return b < 0.0f ? -abs(a) : abs(a); }
 #define copysign(a, b) shim_copysign(a, b)
 
 #endif
 
 SHARED_BEGIN
-/// \p x modulo \p n, in [0, n) whatever the sign of \p x, which GLSL's % does not promise.
+/// \p x modulo \p n, in [0, n) whatever the sign of \p x, which GLSL's % does not guarantee.
 SHARED_FN int floor_mod(int x, int n) { return x - n * int(floor(float(x) / float(n))); }
 SHARED_END
 

@@ -1,10 +1,10 @@
 /** \file resample.h
-    Reading an image between its samples and past its edges, as the Shift and Bump to normal map edits do on the CPU
-    and the image shader's previews of them do on the GPU, compiled from this one source. See shim.h for the dialect
-    it is written in.
+    This file reads an image between its samples and past its edges, for the Shift and Bump to normal map edits on
+    the CPU and the image shader's previews of them on the GPU, from one source. See shim.h for the dialect.
 
-    The two differ only in where the samples come from, so the includer supplies that before including this file:
-    - `ResampleValue`, what one sample read gives: one channel's float on the CPU, the four shown channels' vec4 on
+    The two versions differ only in where the samples come from, which the includer defines before including this
+    file:
+    - `ResampleValue`, the result of one sample read: one channel's float on the CPU, the four shown channels' vec4 on
       the GPU;
     - `struct ResampleSource`, with at least the field `ivec2 size`, the image's size;
     - `ResampleValue resample_fetch(ResampleSource src, ivec2 p)`, the sample \p p, which is always inside the image.
@@ -22,17 +22,17 @@
 SHARED_BEGIN
 
 // clang-format off
-SHARED_CONST int BORDER_BLACK  = 0; ///< Nothing outside; samples read there are zero
-SHARED_CONST int BORDER_EDGE   = 1; ///< The nearest sample inside, extended outward
+SHARED_CONST int BORDER_BLACK  = 0; ///< Samples outside are zero
+SHARED_CONST int BORDER_EDGE   = 1; ///< The nearest edge sample
 SHARED_CONST int BORDER_REPEAT = 2; ///< The image tiles
-SHARED_CONST int BORDER_MIRROR = 3; ///< The image tiles, reflected each time, so no seam appears at the join
+SHARED_CONST int BORDER_MIRROR = 3; ///< The image tiles with every other copy reflected, which avoids seams
 
 SHARED_CONST int SAMPLER_NEAREST  = 0;
 SHARED_CONST int SAMPLER_BILINEAR = 1;
 SHARED_CONST int SAMPLER_BICUBIC  = 2;
 // clang-format on
 
-/// Where \p p lands once border mode \p mode has been applied to an image \p extent samples across, or -1 for nothing.
+/// The coordinate border mode \p mode maps \p p to in an image \p extent samples across, or -1 for a zero sample.
 SHARED_FN int resample_wrap(int p, int extent, int mode)
 {
     if (p >= 0 && p < extent)
@@ -59,7 +59,7 @@ SHARED_FN float resample_cubic_weight(float d)
                      : ((A * x - 5.0f * A) * x + 8.0f * A) * x - 4.0f * A;
 }
 
-/// Sample (\p x, \p y) of \p src read through border modes \p mx and \p my; zero where they say there is nothing.
+/// Sample (\p x, \p y) of \p src read through border modes \p mx and \p my, or zero where they give no sample.
 SHARED_FN ResampleValue resample_bordered(ResampleSource src, int x, int y, int mx, int my)
 {
     int u = resample_wrap(x, src.size.x, mx), v = resample_wrap(y, src.size.y, my);
@@ -68,7 +68,7 @@ SHARED_FN ResampleValue resample_bordered(ResampleSource src, int x, int y, int 
     return resample_fetch(src, ivec2(u, v));
 }
 
-/// Value of \p src at \p s, in units of samples with sample (i, j) at (i, j), reconstructed by \p interp.
+/// The value of \p src at \p s, in units of samples with sample (i, j) at (i, j), reconstructed by \p interp.
 SHARED_FN ResampleValue resample_at(ResampleSource src, vec2 s, int interp, int mx, int my)
 {
     if (interp == SAMPLER_NEAREST)
@@ -100,15 +100,15 @@ SHARED_FN ResampleValue resample_at(ResampleSource src, vec2 s, int interp, int 
     return total != 0.0f ? value / total : value;
 }
 
-/// What sample \p p of \p src holds once the image is moved by \p d, read past its edges as \p mx and \p my say.
+/// The value at sample \p p of \p src after moving the image by \p d, with border modes \p mx and \p my.
 /**
-    Positive offsets move the image right and down. A whole-sample offset reads the sample exactly, whichever
-    \p interp, so shifting one way and back returns what was there, and no non-finite neighbor leaks in through a
-    weight of zero.
+    Positive offsets move the image right and down. A whole-sample offset reads the sample exactly for any \p interp,
+    so shifting one way and back restores the image, and non-finite neighbors cannot leak in through a weight of
+    zero.
 */
 SHARED_FN ResampleValue resample_shifted(ResampleSource src, ivec2 p, vec2 d, int interp, int mx, int my)
 {
-    // the sample that has to travel to here is the one that far back
+    // the source sample is d behind p
     vec2 s = vec2(float(p.x) - d.x, float(p.y) - d.y);
     if (d.x == floor(d.x) && d.y == floor(d.y))
         return resample_bordered(src, int(s.x), int(s.y), mx, my);
