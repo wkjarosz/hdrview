@@ -168,7 +168,9 @@ size_t AnnotationsUndo::memory_usage() const
     return total;
 }
 
-std::string describe_annotation_edit(const std::vector<Annotation> &before, const std::vector<Annotation> &after)
+/// The undo name for the edit that changed the annotations from \p before to \p after.
+static std::string describe_annotation_edit(const std::vector<Annotation> &before,
+                                            const std::vector<Annotation> &after)
 {
     if (after.size() != before.size())
         return after.size() > before.size() ? "Add annotation" : "Delete annotation";

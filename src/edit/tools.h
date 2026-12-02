@@ -30,6 +30,19 @@ ToolPtr make_ruler_tool();
 */
 std::optional<EditContext> edit_within(const ToolContext &ctx, Box2i reach);
 
+/// Draws a setting's icon of \p size around \p center, for an icon that no icon font has.
+using DrawIcon = void (*)(ImDrawList *draw_list, ImVec2 center, float size, ImU32 color);
+
+/// An options-bar slider that shows a setting between 0 and 1 as a percentage.
+/**
+    \p label goes before the value; end it with a colon if it is a word. If \p icon is given, it replaces \p label:
+    we put blanks before the value and draw the icon over them, so the slider centers the icon with the value.
+*/
+bool percent_slider(const char *id, const char *label, float &value, const char *tooltip, DrawIcon icon = nullptr);
+
+/// \p size after the [ and ] keys of this frame, which shrink and grow it by about 10%, and by at least 1.
+float bracket_step(float size);
+
 /// Draw \p m from \p start to \p end, the window positions of its ends, with \p label at the end.
 /**
     The line is drawn in black and white so that it is visible over any image. Its length and angle are written at

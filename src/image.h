@@ -395,6 +395,8 @@ public:
     bool        visible{true};        ///< Whether this group is visible in the GUI
 
     float4x4 colors() const;
+    /// The group's indices into Image::channels, one per channel.
+    std::vector<int> channel_indices() const { return {&channels.x, &channels.x + num_channels}; }
 };
 
 /// True for the group types whose last channel is an alpha channel.

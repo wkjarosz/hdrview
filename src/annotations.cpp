@@ -53,8 +53,23 @@ VgCommand cmd(VgCommand::Type type, std::vector<float> data = {}, std::string te
 
 std::vector<float> color_floats(const float4 &c) { return {c.x, c.y, c.z, c.w}; }
 
-/// Whether \p c would paint anything at all.
-bool is_visible_color(const float4 &c) { return c.w > 0.f; }
+/// The point at \p t on the cubic Bezier curve with control points \p b.
+template <typename V, typename T> V cubic_at(const V b[4], T t)
+{
+    const T u = T(1) - t;
+    return u * u * u * b[0] + T(3) * u * u * t * b[1] + T(3) * u * t * t * b[2] + t * t * t * b[3];
+}
+
+/// The four control points of span \p span of a path; see path_anchor_count().
+void path_span(const Annotation &a, int span, float2 b[4])
+{
+    const size_t from = size_t(span) * 3, to = size_t((span + 1) % path_anchor_count(a)) * 3;
+    b[0] = a.points[from + 1];
+    b[1] = a.points[from + 2];
+    b[2] = a.points[to];
+    b[3] = a.points[to + 1];
+}
+
 
 /// Samples per span when a smooth scribble is converted to a polyline.
 constexpr int k_curve_samples = 8;
@@ -119,15 +134,17 @@ void append_arrow(std::vector<VgCommand> &out, const Annotation &a, float scale)
 bool operator==(const Annotation &a, const Annotation &b)
 {
     // We compare floats by their bits so that NaN equals itself. Otherwise we would record an annotation
-    // holding a NaN as edited every frame.
+    // holding a NaN as edited every frame. We compare the fixed-size fields first, since they are cheaper, and
+    // the vector and strings compare their sizes before their contents.
     const auto same = [](const auto &x, const auto &y) { return std::memcmp(&x, &y, sizeof(x)) == 0; };
     const auto same_points = [](const std::vector<float2> &x, const std::vector<float2> &y)
     { return x.size() == y.size() && std::memcmp(x.data(), y.data(), x.size() * sizeof(float2)) == 0; };
-    return a.shape == b.shape && same_points(a.points, b.points) && same(a.stroke_color, b.stroke_color) &&
-           same(a.fill_color, b.fill_color) && same(a.stroke_width, b.stroke_width) && same(a.font_size, b.font_size) &&
-           a.stroke_width_relative == b.stroke_width_relative && a.font_size_relative == b.font_size_relative &&
-           a.font_face == b.font_face && a.text_align == b.text_align && a.text == b.text && a.label == b.label &&
-           a.smooth == b.smooth && a.closed == b.closed && a.visible == b.visible && a.locked == b.locked;
+    return a.shape == b.shape && a.smooth == b.smooth && a.closed == b.closed && a.visible == b.visible &&
+           a.locked == b.locked && a.stroke_width_relative == b.stroke_width_relative &&
+           a.font_size_relative == b.font_size_relative && a.text_align == b.text_align &&
+           same(a.stroke_width, b.stroke_width) && same(a.font_size, b.font_size) &&
+           same(a.stroke_color, b.stroke_color) && same(a.fill_color, b.fill_color) &&
+           same_points(a.points, b.points) && a.font_face == b.font_face && a.text == b.text && a.label == b.label;
 }
 
 void to_json(json &j, const Annotation &a)
@@ -273,7 +290,7 @@ void append_vg_commands(std::vector<VgCommand> &out, const Annotation &a, float 
         return;
     }
 
-    const bool filled = is_visible_color(a.fill_color);
+    const bool filled = a.fill_color.w > 0.f;
     if (filled)
         out.push_back(cmd(VgCommand::Type::FillColor, color_floats(a.fill_color)));
 
@@ -414,11 +431,6 @@ void screen_extent(const std::vector<float2> &pts, const VgTransform &xform, flo
     }
 }
 
-void screen_extent(const Annotation &a, const VgTransform &xform, float2 &lo, float2 &hi)
-{
-    screen_extent(a.points, xform, lo, hi);
-}
-
 } // namespace
 
 float font_size_scale(const Annotation &a, float scale) { return a.font_size_relative ? std::max(scale, 1e-6f) : 1.f; }
@@ -456,13 +468,13 @@ bool text_screen_box(const Annotation &a, const VgTransform &xform, float2 &lo, 
     return true;
 }
 
-int annotation_handles(const Annotation &a, float2 out[Annotation::MaxHandles], const VgTransform *xform)
+int annotation_handles(const Annotation &a, float2 out[Annotation::MaxHandles], const VgTransform &xform)
 {
     // Text's box comes from measuring it with a font; without one, text has no handles.
     if (a.shape == Annotation::Shape::Text)
     {
         float2 lo, extent;
-        if (!xform || !text_extent(a, *xform, lo, extent))
+        if (!text_extent(a, xform, lo, extent))
             return 0;
 
         // only the corners: glyphs cannot be stretched, so there are no edge handles
@@ -473,11 +485,7 @@ int annotation_handles(const Annotation &a, float2 out[Annotation::MaxHandles], 
         return 4;
     }
 
-    switch (a.shape)
-    {
-    case Annotation::Shape::Rect:
-    case Annotation::Shape::Ellipse:
-    case Annotation::Shape::Freehand:
+    if (Annotation::boxed(a.shape))
     {
         const Box2f  box = a.bounds();
         const float2 lo = box.min, hi = box.max;
@@ -489,20 +497,19 @@ int annotation_handles(const Annotation &a, float2 out[Annotation::MaxHandles], 
         return 8;
     }
 
-    case Annotation::Shape::Line:
-    case Annotation::Shape::Arrow:
+    if (a.shape == Annotation::Shape::Line || a.shape == Annotation::Shape::Arrow)
+    {
         out[0] = a.p0();
         out[1] = a.p1();
         return 2;
-
-    default: return 0;
     }
+    return 0;
 }
 
 int handle_at(const Annotation &a, float2 screen_pos, const VgTransform &xform, float radius)
 {
     float2    handles[Annotation::MaxHandles];
-    const int count = annotation_handles(a, handles, &xform);
+    const int count = annotation_handles(a, handles, xform);
     for (int i = 0; i < count; ++i)
     {
         // A handle is drawn as a square of half-size radius, so we test the square. A circular test would miss
@@ -533,7 +540,7 @@ int annotation_at(const std::vector<Annotation> &annotations, float2 screen_pos,
         case Annotation::Shape::Rect:
         {
             float2 lo, hi;
-            screen_extent(a, xform, lo, hi);
+            screen_extent(a.points, xform, lo, hi);
             if (filled && screen_pos.x >= lo.x - tol && screen_pos.x <= hi.x + tol && screen_pos.y >= lo.y - tol &&
                 screen_pos.y <= hi.y + tol)
                 return i;
@@ -548,7 +555,7 @@ int annotation_at(const std::vector<Annotation> &annotations, float2 screen_pos,
         case Annotation::Shape::Ellipse:
         {
             float2 lo, hi;
-            screen_extent(a, xform, lo, hi);
+            screen_extent(a.points, xform, lo, hi);
             const float2 center = (lo + hi) * 0.5f;
             const float2 radii  = (hi - lo) * 0.5f;
 
@@ -625,11 +632,8 @@ void flatten_cubic(std::vector<float2> &out, float2 b0, float2 b1, float2 b2, fl
     // deviates from its chord by at most 3/4 of its largest second difference over the square of the count.
     const float bend = std::max(length(b0 - 2.f * b1 + b2), length(b1 - 2.f * b2 + b3));
     const int   n    = std::clamp(int(std::ceil(std::sqrt(0.75f * bend / tolerance))), 1, 512);
-    for (int k = 1; k <= n; ++k)
-    {
-        const float t = float(k) / float(n), u = 1.f - t;
-        out.push_back(u * u * u * b0 + 3.f * u * u * t * b1 + 3.f * u * t * t * b2 + t * t * t * b3);
-    }
+    const float2 b[4] = {b0, b1, b2, b3};
+    for (int k = 1; k <= n; ++k) out.push_back(cubic_at(b, float(k) / float(n)));
 }
 
 int path_anchor_count(const Annotation &a) { return a.shape == Annotation::Shape::Path ? int(a.points.size()) / 3 : 0; }
@@ -638,15 +642,6 @@ int path_span_count(const Annotation &a)
 {
     const int n = path_anchor_count(a);
     return n < 2 ? 0 : a.closed ? n : n - 1;
-}
-
-void path_span(const Annotation &a, int span, float2 b[4])
-{
-    const size_t from = size_t(span) * 3, to = size_t((span + 1) % path_anchor_count(a)) * 3;
-    b[0] = a.points[from + 1];
-    b[1] = a.points[from + 2];
-    b[2] = a.points[to];
-    b[3] = a.points[to + 1];
 }
 
 bool path_handle_used(const Annotation &a, int index)
@@ -722,12 +717,6 @@ float distance_to_polyline(const std::vector<float2> &line, float2 p)
     float least = FLT_MAX;
     for (size_t i = 1; i < line.size(); ++i) least = std::min(least, distance_to_segment(p, line[i - 1], line[i]));
     return least;
-}
-
-double2 cubic_at(const double2 b[4], double t)
-{
-    const double u = 1. - t;
-    return u * u * u * b[0] + 3. * u * u * t * b[1] + 3. * u * t * t * b[2] + t * t * t * b[3];
 }
 
 /// The first nonzero vector of \p candidates, for a cubic's end tangent when a handle lies on its end.
@@ -968,9 +957,7 @@ bool path_span_at(const Annotation &a, float2 screen_pos, const VgTransform &xfo
         float2 from = xform.to_screen(b[0]);
         for (int k = 1; k <= k_chords; ++k)
         {
-            const float  v = float(k) / k_chords, u = 1.f - v;
-            const float2 to = xform.to_screen(u * u * u * b[0] + 3.f * u * u * v * b[1] + 3.f * u * v * v * b[2] +
-                                              v * v * v * b[3]);
+            const float2 to    = xform.to_screen(cubic_at(b, float(k) / k_chords));
             const float2 along = to - from;
             const float  len2  = dot(along, along);
             const float  w     = len2 > 0.f ? std::clamp(dot(screen_pos - from, along) / len2, 0.f, 1.f) : 0.f;
@@ -1085,11 +1072,7 @@ std::vector<float2> annotation_path(const Annotation &a)
     {
         float2 b[4];
         catmull_rom_span(a.points, i, b);
-        for (int k = 1; k <= k_curve_samples; ++k)
-        {
-            const float t = float(k) / float(k_curve_samples), u = 1.f - t;
-            out.push_back(u * u * u * b[0] + 3.f * u * u * t * b[1] + 3.f * u * t * t * b[2] + t * t * t * b[3]);
-        }
+        for (int k = 1; k <= k_curve_samples; ++k) out.push_back(cubic_at(b, float(k) / float(k_curve_samples)));
     }
     return out;
 }
@@ -1149,12 +1132,12 @@ static int flipped_corner(int index, bool flip_x, bool flip_y)
     return index;
 }
 
-int move_annotation_handle(Annotation &a, int index, float2 to, const VgTransform *xform)
+int move_annotation_handle(Annotation &a, int index, float2 to, const VgTransform &xform)
 {
     if (a.shape == Annotation::Shape::Text)
     {
         float2 lo, extent;
-        if (!xform || index < 0 || index > 3 || !text_extent(a, *xform, lo, extent))
+        if (index < 0 || index > 3 || !text_extent(a, xform, lo, extent))
             return index;
 
         // the corner opposite the dragged one stays fixed

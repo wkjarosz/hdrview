@@ -27,39 +27,6 @@ constexpr int k_invalid = std::numeric_limits<int>::lowest();
 /// How wide every slider in the options bar is, in ems.
 constexpr float k_slider_width = 7.f;
 
-/// Draws a setting's icon of \p size around \p center, for an icon that no icon font has.
-using DrawIcon = void (*)(ImDrawList *draw_list, ImVec2 center, float size, ImU32 color);
-
-/// An options-bar slider that shows a setting between 0 and 1 as a percentage.
-/**
-    \p label goes before the value; end it with a colon if it is a word. If \p icon is given, it replaces \p label:
-    we put blanks before the value and draw the icon over them, so the slider centers the icon with the value.
-*/
-bool percent_slider(const char *id, const char *label, float &value, const char *tooltip, DrawIcon icon = nullptr)
-{
-    const std::string blanks(icon ? size_t(std::ceil(ImGui::GetFontSize() / ImGui::CalcTextSize(" ").x)) : 0, ' ');
-    if (icon)
-        label = blanks.c_str();
-
-    float percent = value * 100.f;
-    ImGui::SetNextItemWidth(HelloImGui::EmSize(k_slider_width));
-    const bool changed = ImGui::SliderFloat(id, &percent, 0.f, 100.f, fmt::format("{} %.0f%%", label).c_str(),
-                                            ImGuiSliderFlags_AlwaysClamp);
-    if (changed)
-        value = percent / 100.f;
-    if (icon)
-    {
-        const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
-        const float  text = ImGui::CalcTextSize(fmt::format("{} {:.0f}%", blanks, percent).c_str()).x;
-        icon(ImGui::GetWindowDrawList(),
-             ImVec2(0.5f * (lo.x + hi.x - text + ImGui::CalcTextSize(blanks.c_str()).x), 0.5f * (lo.y + hi.y)),
-             ImGui::GetFontSize(), ImGui::GetColorU32(ImGuiCol_Text));
-    }
-    ImGui::Tooltip(tooltip);
-    ImGui::SameLine();
-    return changed;
-}
-
 class BrushTool : public Tool
 {
 public:
@@ -120,10 +87,7 @@ public:
         if (m_stroke && m_stroke->image() != ctx.edit.image)
             finish();
 
-        if (tool_shortcut(ImGuiKey_LeftBracket, ImGuiInputFlags_Repeat))
-            m_brush.set_radius(m_brush.radius() + std::min(-1, (int)ceil(m_brush.radius() / 1.1 - m_brush.radius())));
-        if (tool_shortcut(ImGuiKey_RightBracket, ImGuiInputFlags_Repeat))
-            m_brush.set_radius(m_brush.radius() + std::max(1, (int)ceil(m_brush.radius() * 1.1 - m_brush.radius())));
+        m_brush.set_radius(int(bracket_step(float(m_brush.radius()))));
 
         const int2 pixel = ctx.mouse_pixel();
 
@@ -362,6 +326,43 @@ private:
 };
 
 } // namespace
+
+bool percent_slider(const char *id, const char *label, float &value, const char *tooltip, DrawIcon icon)
+{
+    const std::string blanks(icon ? size_t(std::ceil(ImGui::GetFontSize() / ImGui::CalcTextSize(" ").x)) : 0, ' ');
+    if (icon)
+        label = blanks.c_str();
+
+    float percent = value * 100.f;
+    ImGui::SetNextItemWidth(HelloImGui::EmSize(k_slider_width));
+    const bool changed = ImGui::SliderFloat(id, &percent, 0.f, 100.f, fmt::format("{} %.0f%%", label).c_str(),
+                                            ImGuiSliderFlags_AlwaysClamp);
+    if (changed)
+        value = percent / 100.f;
+    if (icon)
+    {
+        const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+        const float  text = ImGui::CalcTextSize(fmt::format("{} {:.0f}%", blanks, percent).c_str()).x;
+        icon(ImGui::GetWindowDrawList(),
+             ImVec2(0.5f * (lo.x + hi.x - text + ImGui::CalcTextSize(blanks.c_str()).x), 0.5f * (lo.y + hi.y)),
+             ImGui::GetFontSize(), ImGui::GetColorU32(ImGuiCol_Text));
+    }
+    ImGui::Tooltip(tooltip);
+    ImGui::SameLine();
+    return changed;
+}
+
+float bracket_step(float size)
+{
+    // we request both shortcuts every frame, since a route is granted only the frame after it is requested
+    const bool smaller = tool_shortcut(ImGuiKey_LeftBracket, ImGuiInputFlags_Repeat);
+    const bool larger  = tool_shortcut(ImGuiKey_RightBracket, ImGuiInputFlags_Repeat);
+    if (smaller)
+        size += std::min(-1.f, std::ceil(size / 1.1f - size));
+    if (larger)
+        size += std::max(1.f, std::ceil(size * 1.1f - size));
+    return size;
+}
 
 ToolPtr make_brush_tool() { return std::make_unique<BrushTool>(); }
 ToolPtr make_eraser_tool() { return std::make_unique<EraserTool>(); }

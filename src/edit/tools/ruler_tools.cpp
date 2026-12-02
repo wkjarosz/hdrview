@@ -434,23 +434,16 @@ public:
                            ImGuiSliderFlags_AlwaysClamp);
         ImGui::Tooltip("How wide a stroke runs around the line, in the other of the two colors.");
         ImGui::SameLine();
-        float percent = m_roundness * 100.f;
-        ImGui::SetNextItemWidth(HelloImGui::EmSize(7));
-        if (ImGui::SliderFloat("##LineCaps", &percent, 0.f, 100.f, "Round caps: %.0f%%", ImGuiSliderFlags_AlwaysClamp))
-            m_roundness = percent / 100.f;
-        ImGui::Tooltip("How round the line's ends are, from square, stopping where the line does, to a half circle "
+        percent_slider("##LineCaps", "Round caps:", m_roundness,
+                       "How round the line's ends are, from square, stopping where the line does, to a half circle "
                        "past it.");
-        ImGui::SameLine();
         draw_apply_options(ctx);
         return true;
     }
 
     void update(ToolContext &ctx) override
     {
-        if (tool_shortcut(ImGuiKey_LeftBracket, ImGuiInputFlags_Repeat))
-            m_width = std::clamp(m_width + std::min(-1.f, std::ceil(m_width / 1.1f - m_width)), 1.f, 50.f);
-        if (tool_shortcut(ImGuiKey_RightBracket, ImGuiInputFlags_Repeat))
-            m_width = std::clamp(m_width + std::max(1.f, std::ceil(m_width * 1.1f - m_width)), 1.f, 50.f);
+        m_width = std::clamp(bracket_step(m_width), 1.f, 50.f);
 
         LaidTool::update(ctx);
         if (m_began)
@@ -547,12 +540,7 @@ public:
         ImGui::Tooltip("Set how the color values should interpolate between each other.");
         ImGui::SameLine();
 
-        float percent = m_opacity * 100.f;
-        ImGui::SetNextItemWidth(HelloImGui::EmSize(7));
-        if (ImGui::SliderFloat("##GradientOpacity", &percent, 0.f, 100.f, "Opacity: %.0f%%",
-                               ImGuiSliderFlags_AlwaysClamp))
-            m_opacity = percent / 100.f;
-        ImGui::SameLine();
+        percent_slider("##GradientOpacity", "Opacity:", m_opacity, "How much the gradient covers the image.");
         ImGui::Checkbox("Clamp to endpoints", &m_clamp);
         ImGui::SameLine();
         draw_apply_options(ctx);

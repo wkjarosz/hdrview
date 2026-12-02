@@ -59,9 +59,8 @@ AnnotateTool::AnnotateTool() :
         m_commands.push_back({name, icon,
                               [this, applies, when_locked](const ConstImagePtr &img)
                               {
-                                  const int i = active(img);
-                                  return i >= 0 && (when_locked || !img->annotations[size_t(i)].locked) &&
-                                         applies(img->annotations, i);
+                                  const int i = when_locked ? active(img) : editable(img);
+                                  return i >= 0 && applies(img->annotations, i);
                               },
                               [this, name, edit](ToolContext &ctx)
                               {
@@ -288,7 +287,7 @@ void AnnotateTool::draw(const ToolContext &ctx) const
         };
 
         float2    handles[Annotation::MaxHandles];
-        const int count = annotation_handles(a, handles, &xform);
+        const int count = annotation_handles(a, handles, xform);
         for (int i = 0; i < count; ++i) square(xform.to_screen(handles[i]), i == hot_handle, false);
 
         // For a path, we draw its anchors, highlight the selected one, and draw its handles with their lines.
@@ -401,14 +400,13 @@ void AnnotateTool::set_active(int index, const ImagePtr &img)
 void AnnotateTool::cancel_drag()
 {
     // We act on the image where the drag began, which may no longer be the current image.
-    const auto held  = m_active_on;
-    const int  index = m_active;
-    if (held && index >= 0 && index < int(held->annotations.size()))
+    if (const int index = active(m_active_on); index >= 0)
     {
+        auto &list = m_active_on->annotations;
         if (m_drag == Drag::Creating)
-            held->annotations.erase(held->annotations.begin() + index);
+            list.erase(list.begin() + index);
         else if (m_drag != Drag::None)
-            held->annotations[size_t(index)] = m_drag_start;
+            list[size_t(index)] = m_drag_start;
     }
 
     if (m_drag == Drag::Creating)
@@ -422,8 +420,7 @@ void AnnotateTool::rasterize(ToolContext &ctx, const std::vector<int> &which)
 {
     if (!ctx.edit.image)
         return;
-    cancel_drag();
-    m_renaming = -1;
+    settle();
 
     // the font files for each face the overlay uses; Dear ImGui keeps their data alive as long as the font
     const VgTransform &xform = ctx.view;
@@ -553,11 +550,8 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
     }
 
     // in screen pixels, like everything else about how an annotation looks
-    const float slop = annotation_slop(), radius = annotation_handle_radius();
-
-    // screen pixels per image pixel, to convert the scribble constants into image pixels
-    const VgTransform xform_for_handles = ctx.view;
-    const float       xform_scale       = xform_for_handles.scale;
+    const float        slop = annotation_slop(), radius = annotation_handle_radius();
+    const VgTransform &xform = ctx.view;
 
     auto        &list  = img->annotations;
     const float2 pixel = ctx.pixel_at_app_pos(io.MousePos);
@@ -566,7 +560,6 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
     // for the anchor or span under the click.
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Right) && m_drag == Drag::None)
     {
-        const auto xform = ctx.view;
         if (const int i = annotation_at(list, io.MousePos, xform, slop); i >= 0)
         {
             set_active(i, ctx.edit.image);
@@ -584,7 +577,7 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
     // cancel_drag() cancels a drag of a path point like any other, restoring the copy the pen stored in
     // m_drag_start.
     if (m_drag == Drag::None || m_drag == Drag::PathPoint)
-        switch (m_pen.update(*img, editable(ctx.edit.image), pixel, xform_for_handles, m_drag == Drag::PathPoint,
+        switch (m_pen.update(*img, editable(ctx.edit.image), pixel, xform, m_drag == Drag::PathPoint,
                              m_drag_start))
         {
         case PathPen::Result::Ignored: break;
@@ -596,7 +589,7 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
 
     // Double-clicking a text annotation in the viewport edits its text.
     if (ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
-        if (const int i = annotation_at(list, io.MousePos, ctx.view, slop);
+        if (const int i = annotation_at(list, io.MousePos, xform, slop);
             i >= 0 && list[size_t(i)].shape == Annotation::Shape::Text)
         {
             set_active(i, ctx.edit.image);
@@ -609,8 +602,7 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
 
     if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
     {
-        const auto xform  = ctx.view;
-        const int  active = editable(ctx.edit.image);
+        const int active = editable(ctx.edit.image);
 
         // We test the active annotation's handles first, because they are drawn over everything and often
         // overlap a neighboring annotation.
@@ -634,22 +626,17 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
 
         // A click on empty space begins a new annotation; the user pans with the pan tool or by scrolling. On
         // release we remove a shape that was never dragged out, so clicking away clears the selection.
-        Annotation a = m_style;
-        a.shape      = shape();
-        a.points     = {pixel, pixel};
-        a.closed     = false;
         // a path starts with one anchor, whose handles this drag pulls out; later clicks add anchors
-        if (a.shape == Annotation::Shape::Path)
-            a.points = {pixel, pixel, pixel};
+        Annotation a    = m_style;
+        a.shape         = shape();
+        const bool path = a.shape == Annotation::Shape::Path;
+        a.points.assign(path ? 3 : 2, pixel);
         list.push_back(a);
         set_active(int(list.size()) - 1, img);
-        m_drag       = Drag::Creating;
         m_drag_start = a;
-        if (a.shape == Annotation::Shape::Path)
-        {
-            m_pen  = {true, 0, 1, true};
-            m_drag = Drag::PathPoint;
-        }
+        m_drag       = path ? Drag::PathPoint : Drag::Creating;
+        if (path)
+            m_pen = {true, 0, 1, true};
         return;
     }
 
@@ -668,7 +655,7 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
             {
                 // A point per frame would make the point spacing depend on cursor speed, so we add one only
                 // after the cursor has moved k_scribble_step screen pixels.
-                const float step = k_scribble_step / std::max(xform_scale, 1e-6f);
+                const float step = k_scribble_step / std::max(xform.scale, 1e-6f);
                 if (length(pixel - a.points.back()) >= step)
                     a.points.push_back(pixel);
             }
@@ -688,7 +675,7 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
         case Drag::Resizing:
             // Dragging a corner past the opposite one renumbers the handles. move_annotation_handle()
             // returns the new index, so the drag stays on the corner under the cursor.
-            m_drag_handle = move_annotation_handle(a, m_drag_handle, pixel, &xform_for_handles);
+            m_drag_handle = move_annotation_handle(a, m_drag_handle, pixel, xform);
             break;
 
         default: break;
@@ -701,7 +688,7 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
             // A captured scribble has far more points than its shape requires. We simplify it once, on
             // release, so that the simplification sees the whole stroke.
             if (a.shape == Annotation::Shape::Freehand)
-                a.points = simplify_polyline(a.points, k_scribble_tolerance / std::max(xform_scale, 1e-6f));
+                a.points = simplify_polyline(a.points, k_scribble_tolerance / std::max(xform.scale, 1e-6f));
 
             // We remove a shape from a click without a drag, since a shape with no extent is invisible and
             // cannot be selected. Text is the exception: a click places a text annotation, and the panel then
@@ -781,8 +768,7 @@ void AnnotateTool::draw_text_editing(const ToolContext &ctx) const
 */
 static std::string row_name(const Annotation &a, float width)
 {
-    std::string name =
-        a.shape == Annotation::Shape::Text && a.label.empty() && !a.text.empty() ? a.text : a.display_label();
+    std::string name = a.display_label();
 
     if (ImGui::CalcTextSize(name.c_str()).x <= width)
         return name;

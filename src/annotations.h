@@ -162,7 +162,7 @@ std::vector<VgCommand> to_vg_commands(const std::vector<Annotation> &annotations
     it cannot be measured. A Path has none here; path_point_at() picks its anchors and handles. Drawing and hit
     testing both use this list, so a handle is hit where it is drawn.
 */
-int annotation_handles(const Annotation &a, float2 out[Annotation::MaxHandles], const VgTransform *xform = nullptr);
+int annotation_handles(const Annotation &a, float2 out[Annotation::MaxHandles], const VgTransform &xform);
 
 /// Index of \p a's handle whose square of half-size \p radius holds \p screen_pos, or -1 if none does.
 int handle_at(const Annotation &a, float2 screen_pos, const VgTransform &xform, float radius);
@@ -195,8 +195,6 @@ void flatten_cubic(std::vector<float2> &out, float2 b0, float2 b1, float2 b2, fl
 ///@{
 int path_anchor_count(const Annotation &a);
 int path_span_count(const Annotation &a);
-/// The four control points of span \p span.
-void path_span(const Annotation &a, int span, float2 b[4]);
 /// Whether handle \p index shapes the curve: all do except the outer two of an open path.
 bool path_handle_used(const Annotation &a, int index);
 /// Append a corner anchor at \p at, with both handles on the anchor.
@@ -256,7 +254,7 @@ std::vector<float2> simplify_polyline(const std::vector<float2> &path, float tol
     Text cannot be stretched: dragging a corner of its box scales the font size by the change in the box's
     height, and moves the anchor so that the opposite corner stays fixed.
 */
-int move_annotation_handle(Annotation &a, int index, float2 to, const VgTransform *xform = nullptr);
+int move_annotation_handle(Annotation &a, int index, float2 to, const VgTransform &xform);
 
 /// Index of the topmost annotation under \p screen_pos, or -1.
 /** \p slop widens every shape by that many screen pixels. We skip invisible and locked annotations. */

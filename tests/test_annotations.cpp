@@ -285,7 +285,7 @@ namespace
 float2 point_on_outline(const Annotation &a)
 {
     float2 h[Annotation::MaxHandles];
-    annotation_handles(a, h);
+    annotation_handles(a, h, VgTransform{});
     switch (a.shape)
     {
     // The midpoint of the bounding box's top edge lies on a rectangle's side and at an ellipse's topmost point.
@@ -395,7 +395,7 @@ TEST_CASE("Every handle can be grabbed anywhere it is drawn, at any zoom")
             const auto       x = scaled_transform(scale);
 
             float2    h[Annotation::MaxHandles];
-            const int count = annotation_handles(a, h, &x);
+            const int count = annotation_handles(a, h, x);
             // a path has none of these; path_point_at() picks its anchors and handles
             CHECK(count == (shape == Annotation::Shape::Text                                        ? 4
                             : shape == Annotation::Shape::Line || shape == Annotation::Shape::Arrow ? 2
@@ -445,7 +445,7 @@ TEST_CASE("A dragged handle follows the cursor, and the opposite side stays fixe
 
         const Annotation before = sample(shape);
         float2           h[Annotation::MaxHandles];
-        const int        count = annotation_handles(before, h, &x);
+        const int        count = annotation_handles(before, h, x);
         REQUIRE(count > 0);
 
         for (int i = 0; i < count; ++i)
@@ -475,7 +475,7 @@ TEST_CASE("A dragged handle follows the cursor, and the opposite side stays fixe
                         const float2 fixed{i == 0 || i == 3 ? lo0.x + extent0.x : lo0.x,
                                            i == 0 || i == 1 ? lo0.y + extent0.y : lo0.y};
 
-                        index = move_annotation_handle(a, index, to, &x);
+                        index = move_annotation_handle(a, index, to, x);
                         REQUIRE(index >= 0);
                         REQUIRE(index < 4);
 
@@ -494,12 +494,12 @@ TEST_CASE("A dragged handle follows the cursor, and the opposite side stays fixe
                         continue;
                     }
 
-                    index = move_annotation_handle(a, index, to, &x);
+                    index = move_annotation_handle(a, index, to, x);
                     REQUIRE(index >= 0);
                     REQUIRE(index < count);
 
                     float2 after[Annotation::MaxHandles];
-                    REQUIRE(annotation_handles(a, after, &x) == count);
+                    REQUIRE(annotation_handles(a, after, x) == count);
 
                     if (!Annotation::boxed(shape))
                     {
@@ -888,11 +888,11 @@ TEST_CASE("Resizing a text annotation's box scales the size it is drawn at")
         a.text_align         = VgCommand::TextAlign_Left | VgCommand::TextAlign_Top;
 
         float2    handles[Annotation::MaxHandles];
-        const int count = annotation_handles(a, handles, &x);
+        const int count = annotation_handles(a, handles, x);
         REQUIRE(count == 4); // only the corners, since an edge drag would stretch the text
 
         // Without a font measure there is no box, and so no handles.
-        CHECK(annotation_handles(a, handles, nullptr) == 0);
+        CHECK(annotation_handles(a, handles, VgTransform{}) == 0);
 
         // A size in image pixels gives a box of that height on the image, which scales on screen with the
         // zoom. A size in screen pixels gives a box of that height on screen at any zoom.
@@ -911,7 +911,7 @@ TEST_CASE("Resizing a text annotation's box scales the size it is drawn at")
 
         // Dragging the low corner up and left to double the box's height doubles the font size.
         const float2 fixed = lo + extent;
-        move_annotation_handle(a, 0, float2{lo.x, fixed.y - 2.f * extent.y}, &x);
+        move_annotation_handle(a, 0, float2{lo.x, fixed.y - 2.f * extent.y}, x);
         CHECK(a.font_size == doctest::Approx(40.f));
 
         // The corner opposite the dragged one stays fixed.
@@ -921,7 +921,7 @@ TEST_CASE("Resizing a text annotation's box scales the size it is drawn at")
         CHECK((lo2 + extent2).y == doctest::Approx(fixed.y));
 
         // Shrinking works the same way.
-        move_annotation_handle(a, 0, float2{lo2.x, (lo2 + extent2).y - 0.5f * extent2.y}, &x);
+        move_annotation_handle(a, 0, float2{lo2.x, (lo2 + extent2).y - 0.5f * extent2.y}, x);
         CHECK(a.font_size == doctest::Approx(20.f));
     }
 }

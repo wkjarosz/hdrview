@@ -57,8 +57,7 @@ PaintStroke::PaintStroke(const EditContext &ctx, const Brush &brush, const Strok
     if (!img->is_valid_group(g))
         return;
 
-    const ChannelGroup &group = img->groups[size_t(g)];
-    for (int c = 0; c < group.num_channels; ++c) m_channels.push_back(group.channels[c]);
+    m_channels = img->groups[size_t(g)].channel_indices();
 
     m_alpha_slot = premultiplying_alpha_slot(*img);
 

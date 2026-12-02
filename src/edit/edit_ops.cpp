@@ -181,9 +181,8 @@ bool modify_groups(const EditContext &ctx, const string &name, const std::vector
 
             for (int g : groups)
             {
-                const int        n = image.groups[size_t(g)].num_channels;
-                std::vector<int> group_channels;
-                for (int k = 0; k < n; ++k) group_channels.push_back(image.groups[size_t(g)].channels[k]);
+                const std::vector<int> group_channels = image.groups[size_t(g)].channel_indices();
+                const int              n              = int(group_channels.size());
 
                 write_rect(image, group_channels, bounds,
                            [&](int y0, int y1, std::vector<Array2Df> &staging)
@@ -240,11 +239,9 @@ bool modify_group(const EditContext &ctx, const string &name, const function<flo
     if (!ctx.image || !ctx.image->is_valid_group(ctx.image->selected_group))
         return false;
 
-    const int           g     = ctx.image->selected_group;
-    const ChannelGroup &group = ctx.image->groups[size_t(g)];
-    std::vector<int>    channels;
-    for (int c = 0; c < group.num_channels; ++c) channels.push_back(group.channels[c]);
-    return modify_groups(ctx, name, {g}, channels, [&op](const float4 &v, int2 p, int) { return op(v, p); }, {});
+    const int g = ctx.image->selected_group;
+    return modify_groups(ctx, name, {g}, ctx.image->groups[size_t(g)].channel_indices(),
+                         [&op](const float4 &v, int2 p, int) { return op(v, p); }, {});
 }
 
 bool apply_point_edit(const EditContext &ctx, const string &name, const PointEdit &edit,

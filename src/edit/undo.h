@@ -228,9 +228,6 @@ private:
     UndoPtr                 m_pixels;
 };
 
-/// The undo name for the edit that changed the annotations from \p before to \p after.
-std::string describe_annotation_edit(const std::vector<Annotation> &before, const std::vector<Annotation> &after);
-
 /// Index in \p after of the one annotation that differs from \p before, changed or added; else -1.
 /**
     After an undo or redo, we select this annotation: one the step restored, or one it returned to its previous
@@ -241,7 +238,7 @@ int changed_annotation(const std::vector<Annotation> &before, const std::vector<
 /// Record any change to \p img's annotations since the last call as one undo entry; return whether there was one.
 /**
     We call this only between edits, so that a drag becomes one entry, not one per frame. The entry takes \p name,
-    or describe_annotation_edit() of the change when \p name is empty. The first call on an image only stores its
+    or a name that describes the change when \p name is empty. The first call on an image only stores its
     current annotations.
 */
 bool record_annotation_edit(Image &img, const std::string &name = "");

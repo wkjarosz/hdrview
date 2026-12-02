@@ -44,10 +44,7 @@ std::vector<int> subject_channels(const Image &img, const EditSubject &subject)
 
     std::vector<int> channels;
     for (int g : subject_groups(img, subject))
-    {
-        const auto &group = img.groups[size_t(g)];
-        for (int c = 0; c < group.num_channels; ++c) channels.push_back(group.channels[c]);
-    }
+        for (int c : img.groups[size_t(g)].channel_indices()) channels.push_back(c);
     return channels;
 }
 
@@ -66,10 +63,7 @@ std::pair<std::vector<int>, std::vector<int>> subject_color_groups(const Image &
     // every channel of every covered group, which is the set an undo entry has to hold
     std::vector<int> channels;
     for (int g : groups)
-    {
-        const auto &group = img.groups[size_t(g)];
-        for (int c = 0; c < group.num_channels; ++c) channels.push_back(group.channels[c]);
-    }
+        for (int c : img.groups[size_t(g)].channel_indices()) channels.push_back(c);
 
     return {groups, channels};
 }

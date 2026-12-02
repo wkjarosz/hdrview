@@ -45,13 +45,9 @@ std::vector<int> ungrouped_in_layer(const ImagePtr &img, const std::string &laye
 /// The channels of \p group, or empty when that is not a group of \p img.
 std::vector<int> group_channels(const ImagePtr &img, int group)
 {
-    std::vector<int> out;
     if (!img || !img->is_valid_group(group))
-        return out;
-
-    const auto &g = img->groups[size_t(group)];
-    for (int i = 0; i < g.num_channels; ++i) out.push_back(g.channels[i]);
-    return out;
+        return {};
+    return img->groups[size_t(group)].channel_indices();
 }
 
 /// Every channel of every group an edit is about to act on.

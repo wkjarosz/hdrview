@@ -506,9 +506,8 @@ int rasterize_annotations(const EditContext &ctx, const vector<int> &which, floa
     // earlier edits to the annotations get an undo entry of their own
     record_annotation_edit(*img);
 
-    const ChannelGroup &group = img->groups[size_t(img->selected_group)];
-    vector<int>         channels;
-    for (int c = 0; c < group.num_channels; ++c) channels.push_back(group.channels[c]);
+    const ChannelGroup &group      = img->groups[size_t(img->selected_group)];
+    const vector<int>   channels   = group.channel_indices();
     const int           alpha_slot = premultiplying_alpha_slot(*img);
 
     // an empty selection means "no selection", not "select nothing"
