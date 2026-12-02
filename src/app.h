@@ -696,21 +696,6 @@ private:
     void draw_background();
     void draw_statistics_window();
     void draw_history_window();
-    void draw_annotations_window();
-    /// The one row of controls the annotations panel edits an annotation, or the next one's look, through.
-    /**
-        As wide as \p width, or as the room left on the line when that is 0.
-    */
-    void draw_annotation_controls(Annotation &a, float width = 0.f);
-    void draw_shape_picker(bool named, bool labeled);
-    /// The shapes behind the annotate tool's palette button, the item just drawn: a mark on it and a popup of them.
-    /**
-        Holding the button down, or a right click on it, opens the popup, one button to a shape. Choosing one sets
-        what the tool draws and selects the tool.
-    */
-    void draw_shape_flyout();
-    /// Face and size for a text annotation, in a popup off its row's font button.
-    void draw_font_popup(Annotation &a, const ImVec2 &frame_padding, float item_spacing_x);
     void draw_about_dialog(bool &);
     void draw_command_palette(bool &);
     /// The save dialog, Save as... for SaveMode_Data and Export rendition... for SaveMode_Rendition.
@@ -728,8 +713,6 @@ private:
     void draw_image() const;
     void draw_image_border() const;
     void draw_tool_decorations() const;
-    /// The box, caret and selection of the text annotation being edited, drawn over the image.
-    void draw_text_editing() const;
     /// Draws the current and reference images' vector overlays, if either has one.
     void draw_vector_overlays() const;
     void draw_file_window();
@@ -1005,49 +988,6 @@ private:
     int            m_edit_preview_frame = -2; ///< the last frame an edit dialog asked for it, or k_preview_held
     optional<int2> m_last_hovered_pixel;      ///< see last_hovered_pixel()
 
-    /// Index of the annotation being worked on, or -1 when none on the current image is.
-    int  active_annotation() const;
-    void set_active_annotation(int index);
-    /// Everything a drag was doing is undone, and the annotation put back as it was.
-    void cancel_annotation_drag();
-    /// Lay the annotations \p which into the current image's pixels, and remove them; see edit/rasterize.h.
-    void rasterize_annotations(const std::vector<int> &which);
-    /// What the annotate tool does with the mouse over the selected path; whether it took this frame's input.
-    bool handle_path_editing();
-    /// End whatever the annotate tool had under way and record the annotations, before an undo or a redo.
-    void settle_annotations_for_history();
-    /// Select the annotation an undo or a redo changed from \p before, and bring the pen in line with it.
-    void after_history_step(const std::vector<Annotation> &before);
-    /// What a click with the pen would do where the mouse is.
-    enum class PenClick
-    {
-        None,
-        AddAnchor,    ///< Add an anchor to the path being drawn, or begin a path
-        ClosePath,    ///< Join the path being drawn to its first anchor
-        MoveAnchor,   ///< Drag an anchor, its handles with it
-        PullHandles,  ///< Drag an anchor's two handles out of it afresh
-        RemoveAnchor, ///< Take an anchor out of the path
-        MoveHandle,   ///< Drag a handle, the one across turning with it
-        BreakHandle,  ///< Drag a handle alone, which makes its anchor a corner
-        InsertAnchor  ///< Put an anchor on the curve
-    };
-    struct PenTarget
-    {
-        PenClick click = PenClick::None;
-        int      point = -1;  ///< The anchor or handle under the mouse, as an index into the path's points
-        int      span  = -1;  ///< The span under the mouse
-        float    t     = 0.f; ///< And how far along it
-    };
-    /// What a click would do, from where the mouse is and the modifiers held: what handle_path_editing() then
-    /// does, and what draw_pen_cursor() shows beforehand.
-    PenTarget pen_target() const;
-    /// A mark beside the mouse for what a click with the pen would do: a plus to add an anchor, a minus to take
-    /// one away, a ring to close the path, a caret to reshape an anchor's handles.
-    void draw_pen_cursor() const;
-    /// The context menu of the selected annotation, which a right click on it or on its row opens.
-    void draw_annotation_menu();
-    /// Create, move and resize annotations; what the annotate tool does with the mouse.
-    void handle_annotate_tool();
     /// Where the image is on screen and how big, as both the overlay and hit testing need it.
     VgTransform viewport_transform() const;
 
@@ -1059,64 +999,6 @@ private:
     void post_edit_preview(const EditPreview &preview);
     /// What the selected tool sees of the application this frame.
     ToolContext tool_context();
-
-    /// Choose the shape the annotate tool draws; the tool's own icon follows it.
-    void set_annotation_shape(Annotation::Shape shape);
-
-    /// Which shape the annotate tool draws, and the look every new annotation starts with.
-    Annotation::Shape m_annotation_shape = Annotation::Shape::Rect;
-    Annotation        m_annotation_style;
-
-    /// The annotation being worked on, and the image whose list that index refers to.
-    /**
-        The two travel together because an index alone means nothing once the current image changes;
-        active_annotation() hands back -1 unless they still agree. Called active because selected already
-        means the rectangular ROI and the channel-group selection both.
-    */
-    ImagePtr m_active_annotation_on;
-    int      m_active_annotation = -1;
-
-    /// What a drag with the annotate tool is doing to the active annotation.
-    enum class AnnotationDrag
-    {
-        None,
-        Creating,
-        Moving,
-        Resizing,
-        PathPoint ///< An anchor or a handle of a path; see m_annotation_path
-    };
-    /// The pen's hold on the selected path.
-    struct PathEdit
-    {
-        bool drawing = false; ///< Whether a click adds an anchor to it, as it does until the path is ended
-        int  anchor  = -1;    ///< The anchor selected, whose handles show and which Delete removes, or -1
-        int  point   = -1;    ///< The point a drag has hold of
-        bool pulling = false; ///< Whether that drag pulls both of an anchor's handles out of it
-    } m_annotation_path;
-    /// What a right click asked the annotation's context menu for.
-    struct AnnotationMenu
-    {
-        bool  open  = false; ///< Whether to open it this frame
-        int   point = -1;    ///< The anchor of a path the click was on, as an index into its points, or -1
-        int   span  = -1;    ///< The span of a path the click was on, or -1
-        float t     = 0.f;   ///< And how far along it
-    } m_annotation_menu;
-    /// Set when the viewport asks for a text annotation to be typed into, with the caret at the end of it.
-    bool m_annotation_edit_text = false;
-
-    /// Row the annotations panel is renaming in place, or -1, and the name being typed into it.
-    int         m_annotation_renaming = -1;
-    char        m_annotation_rename[128]{};
-    std::string m_annotation_rename_was;    ///< What it said before, so Escape can put it back
-    ImGuiID     m_annotation_rename_id = 0; ///< The field holding it, so the viewport can show its caret
-
-    /// Row the annotations panel is dragging to reorder, or -1. See draw_annotations_window().
-    int m_annotation_row_drag = -1;
-
-    AnnotationDrag m_annotation_drag        = AnnotationDrag::None;
-    int            m_annotation_drag_handle = -1;
-    Annotation     m_annotation_drag_start; ///< As it was at mouse-down, so Escape can put it back
-    float2         m_annotation_grab{0.f};  ///< Where in the image the drag began, for a move
 
     HelloImGui::DockableWindow *m_log_window = nullptr; ///< Pointer to log window, captured when constructed
     /// The Highlights panel, which while open stands in for the toolbar's highlights popup.

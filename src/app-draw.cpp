@@ -1,5 +1,7 @@
 #include "app.h"
 
+#include "edit/tools/annotate.h"
+
 #include "imgui_internal.h"
 
 #include "colormap.h"
@@ -336,84 +338,11 @@ void HDRViewApp::draw_tool_decorations() const
         }
     }
 
-    ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 18.f / 14.f);
+    // the context's callbacks could change the application, which draw() takes const so that it cannot
+    const ToolContext ctx = const_cast<HDRViewApp *>(this)->tool_context();
 
-    // Before the handles, so the corners of a text annotation's box sit on top of the box itself.
-    draw_text_editing();
-
-    // The handles of the annotation being worked on, drawn over everything so they can be picked up even
-    // where the shape runs under another. White on black reads over any image. Only under the annotate
-    // tool, since that is the only place a click does anything with them.
-    // Not while one is being drawn: the shape under the cursor already says what is happening, and a box
-    // around a scribble is a shape the scribble is not.
-    if (const int active = active_annotation(); active >= 0 && m_draw_annotations &&
-                                                m_toolbox.mode == MouseMode_Annotate &&
-                                                m_annotation_drag != AnnotationDrag::Creating)
-    {
-        const auto  xform  = viewport_transform();
-        const float radius = 0.3f * HelloImGui::EmSize();
-        const auto &a      = current_image()->annotations[size_t(active)];
-
-        // The one a press would take hold of, lit so the handle says so before it is pressed; during a
-        // resize it is whichever the drag is already holding.
-        const int hot = m_annotation_drag == AnnotationDrag::Resizing
-                            ? m_annotation_drag_handle
-                            : handle_at(a, ImGui::GetIO().MousePos, xform, radius);
-
-        float2    handles[Annotation::MaxHandles];
-        const int count = annotation_handles(a, handles, &xform);
-        for (int i = 0; i < count; ++i)
-        {
-            const float2 at = xform.to_screen(handles[i]);
-            const float  r  = i == hot ? radius * 1.35f : radius;
-            draw_list->AddRectFilled(at - r, at + r,
-                                     i == hot ? ImGui::GetColorU32(ImGuiCol_ButtonActive) : IM_COL32_WHITE);
-            draw_list->AddRect(at - r, at + r, IM_COL32_BLACK);
-        }
-
-        // A path shows its anchors, the selected one lit, with its handles on stalks; and while it is being
-        // drawn, where the next click would take it.
-        const int n = path_anchor_count(a);
-        if (const int k = m_annotation_path.anchor; k >= 0 && k < n)
-            for (int index : {k * 3, k * 3 + 2})
-            {
-                // An open path's two outer handles shape nothing and are left out, but not while it is drawn:
-                // the one the last anchor leaves by shapes the span the next click adds, and both follow the
-                // drag that pulls them out of a new anchor, the first among them.
-                const bool unused =
-                    !a.closed && !m_annotation_path.drawing && (index == 0 || index == n * 3 - 1);
-                if (unused || a.points[size_t(index)] == a.points[size_t(k) * 3 + 1])
-                    continue;
-                const float2 at = xform.to_screen(a.points[size_t(index)]);
-                draw_list->AddLine(xform.to_screen(a.points[size_t(k) * 3 + 1]), at, IM_COL32_BLACK, 2.f);
-                draw_list->AddLine(xform.to_screen(a.points[size_t(k) * 3 + 1]), at, IM_COL32_WHITE, 1.f);
-                draw_list->AddCircleFilled(at, radius, IM_COL32_WHITE);
-                draw_list->AddCircle(at, radius, IM_COL32_BLACK);
-            }
-        for (int k = 0; k < n; ++k)
-        {
-            const float2 at = xform.to_screen(a.points[size_t(k) * 3 + 1]);
-            draw_list->AddRectFilled(at - radius, at + radius,
-                                     k == m_annotation_path.anchor ? ImGui::GetColorU32(ImGuiCol_ButtonActive)
-                                                                   : IM_COL32_WHITE);
-            draw_list->AddRect(at - radius, at + radius, IM_COL32_BLACK);
-        }
-        // The span the next click would add, drawn as the path is: from the last anchor by the handle it leaves
-        // by, to the mouse, or over the first anchor to it by the handle it is reached by, which closes the path.
-        if (m_annotation_path.drawing && n > 0 && m_annotation_drag == AnnotationDrag::None && mouse_over_viewport())
-        {
-            const float2 mouse{ImGui::GetIO().MousePos};
-            const bool   closes = n >= 2 && path_point_at(a, mouse, xform, radius, -1) == 1;
-            const size_t last   = size_t(n) * 3 - 2;
-            draw_list->AddBezierCubic(xform.to_screen(a.points[last]), xform.to_screen(a.points[last + 1]),
-                                      closes ? xform.to_screen(a.points[0]) : mouse,
-                                      closes ? xform.to_screen(a.points[1]) : mouse,
-                                      ImGui::ColorConvertFloat4ToU32(a.stroke_color),
-                                      std::max(1.f, a.stroke_width * stroke_width_scale(a, xform.scale)));
-        }
-    }
-
-    ImGui::PopFont();
+    // whichever tool is selected, since the Annotations panel is where the text is typed
+    annotate_tool(m_toolbox).draw_text_editing(ctx);
 
     // The selected tool's icon beside the mouse, as its palette button has it, so the annotate tool's is the
     // shape it draws. Not for panning, which is what the mouse does anyway, nor for the inspector, whose own
@@ -429,8 +358,7 @@ void HDRViewApp::draw_tool_decorations() const
         ImGui::PopFont();
     }
 
-    // the context's callbacks could change the application, which draw() takes const so that it cannot
-    m_toolbox.current().draw(const_cast<HDRViewApp *>(this)->tool_context());
+    m_toolbox.current().draw(ctx);
 }
 
 void HDRViewApp::draw_image() const

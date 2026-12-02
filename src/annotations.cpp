@@ -9,6 +9,7 @@
 #include <algorithm>
 #include <cfloat>
 #include <cmath>
+#include <cstring>
 #include <optional>
 #include <queue>
 #include <utility>
@@ -117,8 +118,13 @@ void append_arrow(std::vector<VgCommand> &out, const Annotation &a, float scale)
 
 bool operator==(const Annotation &a, const Annotation &b)
 {
-    return a.shape == b.shape && a.points == b.points && a.stroke_color == b.stroke_color &&
-           a.fill_color == b.fill_color && a.stroke_width == b.stroke_width && a.font_size == b.font_size &&
+    // Numbers by their bits, so that one that is not a number is the same as itself: compared as numbers it
+    // would differ from itself, and the history would take an annotation holding one for edited every frame.
+    const auto same = [](const auto &x, const auto &y) { return std::memcmp(&x, &y, sizeof(x)) == 0; };
+    const auto same_points = [](const std::vector<float2> &x, const std::vector<float2> &y)
+    { return x.size() == y.size() && std::memcmp(x.data(), y.data(), x.size() * sizeof(float2)) == 0; };
+    return a.shape == b.shape && same_points(a.points, b.points) && same(a.stroke_color, b.stroke_color) &&
+           same(a.fill_color, b.fill_color) && same(a.stroke_width, b.stroke_width) && same(a.font_size, b.font_size) &&
            a.stroke_width_relative == b.stroke_width_relative && a.font_size_relative == b.font_size_relative &&
            a.font_face == b.font_face && a.text_align == b.text_align && a.text == b.text && a.label == b.label &&
            a.smooth == b.smooth && a.closed == b.closed && a.visible == b.visible && a.locked == b.locked;
@@ -643,6 +649,11 @@ void path_span(const Annotation &a, int span, float2 b[4])
     b[3] = a.points[to + 1];
 }
 
+bool path_handle_used(const Annotation &a, int index)
+{
+    return a.closed || (index != 0 && index != path_anchor_count(a) * 3 - 1);
+}
+
 void append_path_anchor(Annotation &a, float2 at) { a.points.insert(a.points.end(), 3, at); }
 
 void move_path_point(Annotation &a, int index, float2 to, bool mirror)
@@ -987,8 +998,8 @@ int path_point_at(const Annotation &a, float2 screen_pos, const VgTransform &xfo
     if (selected >= 0 && selected < n)
         for (int index : {selected * 3, selected * 3 + 2})
         {
-            const bool unused = !a.closed && (index == 0 || index == n * 3 - 1);
-            if (!unused && a.points[size_t(index)] != a.points[size_t(selected) * 3 + 1] && hit(index))
+            if (path_handle_used(a, index) && a.points[size_t(index)] != a.points[size_t(selected) * 3 + 1] &&
+                hit(index))
                 return index;
         }
     for (int k = n - 1; k >= 0; --k)

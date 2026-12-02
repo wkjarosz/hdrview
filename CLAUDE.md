@@ -367,10 +367,12 @@ exposure controls, led by the tool's icon (`ToolContext::icon`), and `finish()` 
 undo, an edit command or another tool changes the image. A tool reads its keys through `tool_shortcut()`, a global
 route in Dear ImGui's shortcut routing, which a focused window, a text field or an open popup outranks. A tool sees
 the application through a `ToolContext`: the `EditContext`, the foreground and background `PaintColors` (linear, in
-the image's own primaries, each with an exposure in stops), and the view's transforms. The pan, select, inspector and
-annotate tools are `LambdaTool`s wrapping state `HDRViewApp` keeps (`app-tools.cpp`); the eyedropper, brush, eraser,
-clone stamp, line, gradient and ruler are free of the application, in `src/edit/tools/`, as are the color wells the
-tool palette ends with (`draw_paint_color_wells()`). Each saves its settings under its name in the user settings. Each
+the image's own primaries, each with an exposure in stops), and the view's transforms. The pan, select and inspector
+tools are `LambdaTool`s wrapping state `HDRViewApp` keeps (`app-tools.cpp`); the annotate tool, eyedropper, brush,
+eraser, clone stamp, line, gradient and ruler are free of the application, in `src/edit/tools/`, as are the color
+wells the tool palette ends with (`draw_paint_color_wells()`). A tool may also list `commands()`, each of which
+`HDRViewApp` registers as an action enabled only while it applies, and draw a `draw_flyout()` behind its palette
+button. Each saves its settings under its name in the user settings. Each
 drag of the ruler adds a `Measurement` to `ToolContext::measurements`, a list every image shares, which the pixel
 inspector shows after its watched pixels and the viewport draws with them. The palette's title-bar button widens it to
 two buttons across, with the wells twice the size and a button between them that swaps the two colors.
@@ -393,20 +395,33 @@ builds the `Brush` mask; the clone stamp's reads the pixels around its source) u
 `tests/test_paint.cpp` covers the brush, the strokes, the line and the gradient with no window;
 `tests/gui/test_gui_tools.cpp` drags each tool over an image.
 
-The annotate tool's pen draws a `Shape::Path`, a chain of cubic Beziers held three points to an anchor
-(`annotations.h`, under "Paths"): a click adds an anchor and a drag from it pulls its handles out, until Enter or a
-double click ends the path or a click on its first anchor closes it. Afterwards a drag moves an anchor or a handle,
-Alt letting go of the handle across; a double click on the curve inserts an anchor, and Delete removes the selected
-one. A right click on an annotation, or on its row in the panel, opens `draw_annotation_menu()`.
-`HDRViewApp::handle_path_editing()` holds the interaction, over the path functions `tests/test_annotations.cpp`
-covers. `simplify_path()` takes a path down to a number of spans by the two-to-one removal of Wang et al. (SIGGRAPH
-Asia 2023), `merge_cubics()`, from a priority queue ordered by how far each removal would move the curve from where it
-ran at the start; the menu asks for three quarters of the spans.
+The annotate tool is an `AnnotateTool` (`src/edit/tools/annotate.h`), which holds everything about working on
+annotations: the active one, the drag under way, the shape and look the next one gets, the Annotations panel
+(`draw_panel()`) and the context menu. `HDRViewApp` holds only whether the viewport shows annotations, and reaches the
+tool through `annotate_tool()` for what goes on under any tool: the panel, `frame()` once a frame, the marks over a text
+annotation being typed into, and the two calls around an undo or a redo. Its pen draws a `Shape::Path`, a chain of cubic
+Beziers held three points to an anchor (`annotations.h`, under "Paths"): a click adds an anchor and a drag from it pulls
+its handles out, until Enter or a double click ends the path or a click on its first anchor closes it. Afterwards a drag
+moves an anchor or a handle, Alt letting go of the handle across; a double click on the curve inserts an anchor, and
+Delete removes the selected one. A right click on an annotation, or on its row in the panel, opens its context menu. The
+pen is a `PathPen` (`src/edit/pen.h`) that the tool owns: `target()` decides what a click would do from where the mouse
+is and the modifiers held, `update()` does it, and the tool's `draw()` shows `mark()` of it beside the mouse, a plus, a
+minus, a ring or a caret. With Ctrl a click on the curve inserts an anchor and one on an anchor removes it. Delete and
+Backspace are the annotate tool's alone. The path functions are covered by `tests/test_annotations.cpp`, the gestures by
+`tests/gui/test_gui_tools.cpp`. `simplify_path()` takes a path down to a number of spans by the two-to-one removal of
+Wang et al. (SIGGRAPH Asia 2023), `merge_cubics()`, from a priority queue ordered by how far each removal would move the
+curve from where it ran at the start; the menu asks for three quarters of the spans.
+
+What can be done to the selected annotation is the tool's `commands()`, built in its constructor, each applying
+only in the right state, which is when the command palette lists it; the context menu draws the same ones. Holding the
+annotate tool's palette button down, or a right click on it, opens its `draw_flyout()`, a button to each shape. The
+selected tool's icon is drawn beside the mouse in one place, `draw_tool_decorations()`, from the icon its action has,
+which follows the tool's own and for the annotate tool is the shape it draws.
 
 An edit of the annotations is an entry in the image's history. Nothing that edits them says so: once a frame, with no
-drag under way, no widget held and nothing being typed, `record_annotation_edit()` (`src/edit/undo.h`) compares the
-list with `Image::annotations_recorded` and adds an `AnnotationsUndo` holding the whole list before and after, named
-by `describe_annotation_edit()`. Such an entry reports `changes_pixels()` false, so it leaves the image unmodified,
+drag under way, no widget held and nothing being typed, `AnnotateTool::frame()` calls `record_annotation_edit()`
+(`src/edit/undo.h`), which compares the list with `Image::annotations_recorded` and adds an `AnnotationsUndo` holding
+the whole list before and after, named by `describe_annotation_edit()`. Such an entry reports `changes_pixels()` false, so it leaves the image unmodified,
 bumps no content version, and steps on an image that refuses pixel edits. Rasterizing is the one annotation edit that
 carries pixels too.
 

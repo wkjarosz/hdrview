@@ -32,7 +32,8 @@ struct PaintCoat
 {
     Box2i    box;      ///< In image coordinates
     Array2Df coverage; ///< Between 0 and 1, sized to box
-    float4   color;    ///< As the drawing gave it: straight, sRGB encoded
+    /// Straight, and as rasterize_vg() returns it sRGB encoded, as the drawing gave it.
+    float4 color;
 };
 
 /// The coats \p commands lay down, in order, at one image pixel per unit, within \p clip.

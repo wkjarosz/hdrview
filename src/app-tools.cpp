@@ -14,6 +14,7 @@
 #include "app.h"
 
 #include "edit/tools.h"
+#include "edit/tools/annotate.h"
 #include "fonts.h"
 #include "image.h"
 #include "imgui_ext.h"
@@ -31,6 +32,8 @@ ToolContext HDRViewApp::tool_context()
     ctx.colors           = &m_toolbox.colors;
     ctx.measurements     = &m_toolbox.measurements;
     ctx.show_probes      = &m_draw_watched_pixels;
+    ctx.show_annotations = &m_draw_annotations;
+    ctx.view             = viewport_transform();
     ctx.zoom             = m_zoom;
     ctx.hovered          = !io.WantCaptureMouse && app_pos_in_viewport(io.MousePos) && !space_pans();
     ctx.pixel_at_app_pos = [this](float2 p) { return pixel_at_app_pos(p); };
@@ -126,47 +129,7 @@ void HDRViewApp::create_tools()
             ImGui::TextUnformatted("Double-click to watch a pixel, or drag a watched pixel to move it.");
         });
 
-    m_toolbox.tools[MouseMode_Annotate] = make_unique<LambdaTool>(
-        Tool::Info{"Annotate", ICON_MY_ANNOTATE, ImGuiKey_A, "Draw shapes and text over the image."}, false,
-        [this](ToolContext &ctx)
-        {
-            // Delete, or Backspace, which is what a laptop's keyboard has without Fn, removes the selected anchor
-            // while the path can spare one, and otherwise the selected annotation. Both keys are asked for every
-            // frame, which is what keeps them routed here.
-            const bool del = tool_shortcut(ImGuiKey_Delete), backspace = tool_shortcut(ImGuiKey_Backspace);
-            if (del || backspace)
-                for (const char *name : {"Delete anchor", "Delete annotation"})
-                    if (auto &del = action(name); del.enabled())
-                    {
-                        del.callback();
-                        break;
-                    }
-            if (ctx.hovered)
-                handle_annotate_tool();
-        },
-        [this](const ToolContext &ctx)
-        {
-            if (ctx.hovered)
-                draw_pen_cursor();
-        },
-        // The tool's own key cycles what it draws once it is the selected tool.
-        [this]
-        { set_annotation_shape(Annotation::Shape((int(m_annotation_shape) + 1) % int(Annotation::Shape::COUNT))); },
-        // the Annotations panel's own row of controls, for the selected annotation or the next one drawn
-        [this](ToolContext &ctx)
-        {
-            ctx.icon(ICON_MY_ANNOTATE);
-            const int active = active_annotation();
-            // The controls sit in a table, whose cells pad their rows above and below: here that would push the row
-            // down and off the bar, which is a frame tall.
-            ImGui::PushStyleVarY(ImGuiStyleVar_CellPadding, 0.f);
-            draw_annotation_controls(active >= 0 ? ctx.edit.image->annotations[size_t(active)] : m_annotation_style,
-                                     HelloImGui::EmSize(18.f));
-            ImGui::PopStyleVar();
-            ImGui::SameLine();
-            ImGui::Checkbox("Show in viewport", &m_draw_annotations);
-        });
-
+    m_toolbox.tools[MouseMode_Annotate]   = make_unique<AnnotateTool>();
     m_toolbox.tools[MouseMode_Eyedropper] = make_eyedropper_tool();
     m_toolbox.tools[MouseMode_Brush]      = make_brush_tool();
     m_toolbox.tools[MouseMode_Eraser]     = make_eraser_tool();

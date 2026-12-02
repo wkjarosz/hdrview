@@ -125,6 +125,8 @@ void draw_tool_palette_contents(Toolbox &box, bool vertical, bool open,
         if (i % (vertical ? across : along))
             ImGui::SameLine(0.f, gap);
         button(i);
+        if (box[i].draw_flyout(vertical))
+            box.select(i);
     }
     ImGui::EndGroup();
     if (!vertical)

@@ -1,5 +1,6 @@
 #include "app.h"
 #include "clipboard/clipboard.h"
+#include "edit/tools/annotate.h"
 
 #include <algorithm>
 
@@ -223,7 +224,13 @@ HDRViewApp::WindowSetupInfo HDRViewApp::setup_dockable_windows()
 
     // Hidden by default, like the history: an image with no annotations has nothing to show, and the tool
     // palette is how the feature is reached.
-    DockableWindow annotations_window{"Annotations", "RightBottomSpace", [this] { draw_annotations_window(); }, false};
+    DockableWindow annotations_window{"Annotations", "RightBottomSpace",
+                                      [this]
+                                      {
+                                          ToolContext ctx = tool_context();
+                                          annotate_tool(m_toolbox).draw_panel(ctx);
+                                      },
+                                      false};
 
     // Hidden by default: the toolbar's highlights button shows the same settings as a popup, and their pop-out
     // button opens this panel in its place until it is closed.
@@ -741,13 +748,12 @@ void HDRViewApp::setup_frame_callbacks()
         process_shortcuts();
 
         for (auto &d : m_dialogs) d->draw(d->open);
-        draw_annotation_menu();
-
-        // An edit of the annotations joins the history once it has settled: with no drag under way, no widget
-        // held and nothing being typed, so that each of those is one entry.
-        if (auto img = current_image(); img && m_annotation_drag == AnnotationDrag::None && m_annotation_renaming < 0 &&
-                                        !ImGui::IsAnyMouseDown() && !ImGui::IsAnyItemActive())
-            record_annotation_edit(*img);
+        {
+            // a tool may change its own icon, as the annotate tool's follows the shape it draws
+            for (const auto &tool : m_toolbox.tools) action(tool->info().name).icon = tool->info().icon;
+            ToolContext ctx = tool_context();
+            annotate_tool(m_toolbox).frame(ctx);
+        }
 
         // recompute toolbar height in case the font size was changed
         // this is require because HelloImGui decided to specify toolbar sizes in Ems, but we want the padding and size
@@ -1504,7 +1510,10 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                        [this, i]()
                        {
                            if (m_toolbox.mode == i)
+                           {
                                m_toolbox[i].reselect();
+                               action(m_toolbox[i].info().name).icon = m_toolbox[i].info().icon;
+                           }
                            // also for the selected tool: a button toggles the selected flag it is given
                            set_mouse_mode(i);
                        },
@@ -1517,164 +1526,19 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
         add(Action{{"Swap foreground and background colors"}, ICON_MY_SWAP, ImGuiKey_X, 0,
                    [this]() { m_toolbox.colors.swap(); }});
 
-        // What can be done to the selected annotation, each only while it applies: the command palette lists an
-        // action while it is enabled, and the annotation's context menu draws these same ones. \p edit is handed
-        // the list and the selected annotation's place in it, and what it does is one entry in the history, under
-        // the action's name.
-        using AnnotationTest = std::function<bool(const std::vector<Annotation> &, int)>;
-        using AnnotationEdit = std::function<void(std::vector<Annotation> &, int)>;
-        const auto on_annotation = [this, &add](const char *name, const char *icon, ImGuiKeyChord chord,
-                                                AnnotationTest applies, AnnotationEdit edit)
-        {
-            add(Action{{name},
-                       icon,
-                       chord,
-                       0,
-                       [this, name, edit]()
-                       {
-                           auto img = current_image();
-                           record_annotation_edit(*img);
-                           edit(img->annotations, active_annotation());
-                           record_annotation_edit(*img, name);
-                       },
-                       [this, applies]()
-                       {
-                           const int i = active_annotation();
-                           return i >= 0 && applies(current_image()->annotations, i);
-                       }});
-        };
-        const auto is = [](Annotation::Shape shape)
-        { return [shape](const std::vector<Annotation> &list, int i) { return list[size_t(i)].shape == shape; }; };
-        // the selected anchor of the selected path, as an index into its points, or -1
-        const auto anchor = [this](const std::vector<Annotation> &list, int i)
-        {
-            const Annotation &a = list[size_t(i)];
-            const int         k = m_annotation_path.anchor;
-            return a.shape == Annotation::Shape::Path && k >= 0 && k < path_anchor_count(a) ? k * 3 + 1 : -1;
-        };
-        const auto can_spare_anchor = [anchor](const std::vector<Annotation> &list, int i)
-        { return anchor(list, i) >= 0 && path_anchor_count(list[size_t(i)]) > 2; };
-
-        // No key of its own: two actions on one key would both run, the first making way for the second. The
-        // annotate tool gives it Delete and Backspace ahead of "Delete annotation".
-        on_annotation("Delete anchor", ICON_MY_TRASH_CAN, ImGuiKey_None, can_spare_anchor,
-                      [this, anchor](auto &list, int i)
-                      {
-                          remove_path_anchor(list[size_t(i)], anchor(list, i) / 3);
-                          m_annotation_path.anchor = -1;
-                      });
-        // only once no anchor is selected that the path can spare, which goes first
-        on_annotation(
-            "Delete annotation", ICON_MY_DELETE, ImGuiKey_Delete,
-            [can_spare_anchor](const auto &list, int i) { return !can_spare_anchor(list, i); },
-            [this](auto &list, int i)
-            {
-                list.erase(list.begin() + i);
-                set_active_annotation(-1);
-            });
-        on_annotation("Make anchor a corner", "", ImGuiKey_None,
-                      [anchor](const auto &list, int i)
-                      {
-                          const int   at = anchor(list, i);
-                          const auto &p  = list[size_t(i)].points;
-                          return at >= 0 && (p[size_t(at) - 1] != p[size_t(at)] || p[size_t(at) + 1] != p[size_t(at)]);
-                      },
-                      [anchor](auto &list, int i)
-                      {
-                          auto        &p  = list[size_t(i)].points;
-                          const size_t at = size_t(anchor(list, i));
-                          p[at - 1] = p[at + 1] = p[at];
-                      });
-        // down to three quarters of its spans, the ones it misses least going, and one at least; again for more
-        on_annotation(
-            "Simplify path", ICON_MY_SHAPE_PATH, ImGuiKey_None,
-            [](const auto &list, int i) { return path_anchor_count(list[size_t(i)]) > 2; },
-            [](auto &list, int i)
-            {
-                const int spans = path_span_count(list[size_t(i)]);
-                simplify_path(list[size_t(i)], std::min(spans - 1, int(std::lround(0.75f * spans))));
-            });
-
-        // each of a pair is there only while its state is the other one's
-        struct Toggle
-        {
-            const char                             *on, *on_icon, *off, *off_icon;
-            std::function<bool(const Annotation &)> applies;
-            bool Annotation::*flag;
-        };
-        const Toggle toggles[] = {
-            {"Smooth scribble", ICON_MY_SMOOTH, "Unsmooth scribble", ICON_MY_POLYLINE,
-             [](const Annotation &a) { return a.shape == Annotation::Shape::Freehand; }, &Annotation::smooth},
-            {"Close path", ICON_MY_LINK, "Open path", ICON_MY_UNLINK,
-             [](const Annotation &a) { return a.shape == Annotation::Shape::Path; }, &Annotation::closed},
-            {"Lock annotation", ICON_MY_LOCK, "Unlock annotation", ICON_MY_LOCK_OPEN,
-             [](const Annotation &) { return true; }, &Annotation::locked},
-            {"Show annotation", ICON_MY_VISIBILITY, "Hide annotation", ICON_MY_VISIBILITY_OFF,
-             [](const Annotation &) { return true; }, &Annotation::visible},
-        };
-        for (const Toggle &t : toggles)
-            for (bool to : {true, false})
-                on_annotation(
-                    to ? t.on : t.off, to ? t.on_icon : t.off_icon, ImGuiKey_None,
-                    [t, to](const auto &list, int i)
-                    { return t.applies(list[size_t(i)]) && list[size_t(i)].*t.flag != to; },
-                    [this, t, to](auto &list, int i)
-                    {
-                        list[size_t(i)].*t.flag = to;
-                        // the next scribble is drawn the way this one was left
-                        if (t.flag == &Annotation::smooth)
-                            m_annotation_style.smooth = to;
-                    });
-
-        on_annotation("Convert annotation to path", ICON_MY_SHAPE_PATH, ImGuiKey_None,
-                      [](const auto &list, int i) { return becomes_path(list[size_t(i)].shape); },
-                      [](auto &list, int i) { list[size_t(i)] = to_path(list[size_t(i)]); });
-        on_annotation("Duplicate annotation", ICON_MY_DUPLICATE, ImGuiKey_None, [](const auto &, int) { return true; },
-                      [this](auto &list, int i)
-                      {
-                          // a little down and to the right in the view, so that it shows
-                          Annotation copy = list[size_t(i)];
-                          for (auto &p : copy.points) p += float2{10.f} / std::max(viewport_transform().scale, 1e-6f);
-                          list.insert(list.begin() + i + 1, copy);
-                          set_active_annotation(i + 1);
-                      });
-        // later annotations draw over earlier ones
-        on_annotation("Bring annotation to front", "", ImGuiKey_None,
-                      [](const auto &list, int i) { return i + 1 < int(list.size()); },
-                      [this](auto &list, int i)
-                      {
-                          std::rotate(list.begin() + i, list.begin() + i + 1, list.end());
-                          set_active_annotation(int(list.size()) - 1);
-                      });
-        on_annotation("Send annotation to back", "", ImGuiKey_None, [](const auto &, int i) { return i > 0; },
-                      [this](auto &list, int i)
-                      {
-                          std::rotate(list.begin(), list.begin() + i, list.begin() + i + 1);
-                          set_active_annotation(0);
-                      });
-
-        add(Action{{"Edit annotation text"}, ICON_MY_FONT, ImGuiKey_None, 0,
-                   [this]() { m_annotation_edit_text = true; },
-                   [this]()
-                   {
-                       const int i = active_annotation();
-                       return i >= 0 && current_image()->annotations[size_t(i)].shape == Annotation::Shape::Text;
-                   }});
-        add(Action{{"Rasterize annotation"}, ICON_MY_BRUSH, ImGuiKey_None, 0,
-                   [this]() { rasterize_annotations({active_annotation()}); },
-                   [this]() { return active_annotation() >= 0 && can_edit(current_image()); }});
-        add(Action{{"Rasterize all annotations"}, ICON_MY_BRUSH, ImGuiKey_None, 0,
-                   [this]()
-                   {
-                       std::vector<int> all(current_image()->annotations.size());
-                       std::iota(all.begin(), all.end(), 0);
-                       rasterize_annotations(all);
-                   },
-                   [this]()
-                   {
-                       auto img = current_image();
-                       return img && !img->annotations.empty() && can_edit(img);
-                   }});
+        // what each tool can do apart from the mouse, listed by the command palette only while it applies
+        for (const auto &tool : m_toolbox.tools)
+            for (const Tool::Command &c : tool->commands())
+                add(Action{{c.name},
+                           c.icon,
+                           ImGuiKey_None,
+                           0,
+                           [this, &c]()
+                           {
+                               ToolContext ctx = tool_context();
+                               c.run(ctx);
+                           },
+                           [this, &c]() { return c.applies(current_image()); }});
 
         // below actions are only available if there is an image
 

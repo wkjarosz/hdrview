@@ -535,7 +535,7 @@ int rasterize_annotations(const EditContext &ctx, const vector<int> &which, floa
                                                sRGB_to_linear(coat.color.z)});
             if (gray)
                 rgb = float3{dot(img->luminance_weights, rgb)};
-            coat.color = float4{rgb.x, rgb.y, rgb.z, coat.color.w};
+            coat.color = float4{rgb.x, rgb.y, rgb.z, coat.color.w}; // from here on in the image's own values
             bounds.enclose(coat.box);
             coats.push_back(std::move(coat));
             any = true;

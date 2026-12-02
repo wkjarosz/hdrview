@@ -198,6 +198,8 @@ int path_anchor_count(const Annotation &a);
 int path_span_count(const Annotation &a);
 /// The four control points of span \p span.
 void path_span(const Annotation &a, int span, float2 b[4]);
+/// Whether point \p index, a handle, shapes the curve: all do but the first and the last of an open path.
+bool path_handle_used(const Annotation &a, int index);
 /// Add an anchor at \p at to the end, a corner: its handles lie on it.
 void append_path_anchor(Annotation &a, float2 at);
 /// Move point \p index to \p to: an anchor takes its handles along, and a handle turns the one across from it.

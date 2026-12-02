@@ -175,11 +175,8 @@ std::string describe_annotation_edit(const std::vector<Annotation> &before, cons
     if (std::is_permutation(before.begin(), before.end(), after.begin()))
         return "Reorder annotations";
 
-    int changed = -1, count = 0;
-    for (size_t i = 0; i < after.size(); ++i)
-        if (after[i] != before[i])
-            changed = int(i), ++count;
-    if (count != 1)
+    const int changed = changed_annotation(before, after);
+    if (changed < 0)
         return "Edit annotations";
     const Annotation &was = before[size_t(changed)], &is = after[size_t(changed)];
     if (was.shape != is.shape)

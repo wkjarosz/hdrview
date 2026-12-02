@@ -10,6 +10,7 @@
 #include "edit/preview.h"
 #include "fwd.h"
 #include "json.h"
+#include "vector_overlay.h"
 
 #include <algorithm>
 #include <cmath>
@@ -73,7 +74,9 @@ struct ToolContext
     PaintColors *colors = nullptr; ///< The foreground and background colors, shared by every tool.
     /// The measurements kept, which the pixel inspector lists beside its watched pixels.
     std::vector<Measurement> *measurements = nullptr;
-    bool *show_probes = nullptr; ///< Whether the viewport draws the watched pixels and the measurements
+    bool       *show_probes      = nullptr; ///< Whether the viewport draws the watched pixels and the measurements
+    bool       *show_annotations = nullptr; ///< Whether the viewport draws the annotations
+    VgTransform view; ///< Where the image is on screen, and the fonts its vector overlay is set in
     /// Whether the mouse is the viewport's this frame: over it, and over no window or dialog.
     bool  hovered = false;
     float zoom    = 1.f; ///< How many screen pixels one image pixel covers.
@@ -121,8 +124,9 @@ bool tool_shortcut(ImGuiKeyChord chord, ImGuiInputFlags flags = 0);
 /// One of the things the mouse can do over the viewport: what it is called, what it draws, and what it does.
 /**
     Add one by writing a subclass and handing it out from a make_*_tool() (edit/tools.h). Settings live as members,
-    so they persist while the application runs, and through save() and load() between runs. Everything is called
-    once a frame, for the selected tool only: there are no widgets to build or keep in step.
+    so they persist while the application runs, and through save() and load() between runs. update(), draw() and
+    draw_options() are called once a frame, for the selected tool only: there are no widgets to build or keep in
+    step.
 */
 class Tool
 {
@@ -134,6 +138,15 @@ public:
         std::string   icon;
         ImGuiKeyChord chord = ImGuiKey_None;
         std::string   tooltip;
+    };
+
+    /// Something the tool can do apart from the mouse, which the application offers as an action of that name.
+    struct Command
+    {
+        std::string name, icon;
+        /// Whether it can be done to this image now; the command palette lists it only while it can.
+        std::function<bool(const ConstImagePtr &)> applies;
+        std::function<void(ToolContext &)>         run;
     };
 
     explicit Tool(Info info) : m_info(std::move(info)) {}
@@ -152,6 +165,19 @@ public:
 
     /// Draw the tool's decorations over the viewport, such as the outline of a brush.
     virtual void draw(const ToolContext &) const {}
+
+    /// The tool's commands, which stay where they are for as long as the tool does.
+    virtual const std::vector<Command> &commands() const
+    {
+        static const std::vector<Command> none;
+        return none;
+    }
+
+    /// Draw what the tool keeps behind its palette button, the item just drawn; true once a choice there is made.
+    /**
+        \p vertical says whether the palette's tools run down it. The palette selects the tool on a choice.
+    */
+    virtual bool draw_flyout(bool /*vertical*/) { return false; }
 
     /// Called when the tool is chosen while it is already the selected one.
     virtual void reselect() {}

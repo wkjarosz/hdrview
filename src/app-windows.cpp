@@ -213,12 +213,7 @@ void HDRViewApp::draw_tool_palette()
 
     draw_tool_palette_contents(
         m_toolbox, m_tool_palette_vertical, open,
-        [this](MouseMode m)
-        {
-            ImGui::IconButton(action(mouse_mode_action_name(m)));
-            if (m == MouseMode_Annotate)
-                draw_shape_flyout();
-        },
+        [this](MouseMode m) { ImGui::IconButton(action(mouse_mode_action_name(m))); },
         [this](float4 v) { return tonemap_value(v); });
 
     if (open)

@@ -433,15 +433,14 @@ void HDRViewApp::draw_menus()
     {
         // Undo/Redo name the edit they would reverse or reapply; the Action keeps its own name, which is
         // what the registry and the command palette key on.
-        auto       img      = current_image();
-        const bool editable = can_edit(img);
+        auto img = current_image();
 
         // "###Undo" fixes the item's ImGui id to the part after it, so the visible half can name the edit
         // without the id moving with it and losing the item's hover and keyboard-navigation state.
-        MenuItem(action("Undo"), editable && img->history.has_undo()
+        MenuItem(action("Undo"), action("Undo").enabled()
                                      ? fmt::format("Undo {}###Undo", img->history.undo_name())
                                      : string{"Undo###Undo"});
-        MenuItem(action("Redo"), editable && img->history.has_redo()
+        MenuItem(action("Redo"), action("Redo").enabled()
                                      ? fmt::format("Redo {}###Redo", img->history.redo_name())
                                      : string{"Redo###Redo"});
 

@@ -1835,7 +1835,6 @@ set(HDRVIEW_SOURCES
     src/imageio/uhdr.cpp
     src/imageio/webp.cpp
     src/imageio/xmp.cpp
-    src/app-annotations.cpp
     src/app-colorpass.cpp
     src/app-rolloff.cpp
     src/app-draw.cpp
@@ -1871,7 +1870,9 @@ set(HDRVIEW_SOURCES
     src/edit/toolbox.cpp
     src/edit/tools/color_wells.cpp
     src/edit/tools/eyedropper.cpp
+    src/edit/tools/annotate.cpp
     src/edit/tools/ruler_tools.cpp
+    src/edit/pen.cpp
     src/edit/rasterize.cpp
     src/edit/stroke.cpp
     src/edit/undo.cpp

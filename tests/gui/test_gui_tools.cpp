@@ -523,13 +523,14 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         drag(ctx, pos(b), pos(b_out) - pos(b));
         click(c);
         IM_CHECK_EQ(img->annotations.size(), size_t(1));
-        const Annotation &path = img->annotations[0];
-        IM_CHECK(path.shape == Annotation::Shape::Path);
-        IM_CHECK_EQ(path_anchor_count(path), 3);
-        IM_CHECK(near(path.points[1], a) && near(path.points[4], b) && near(path.points[7], c));
-        IM_CHECK(near(path.points[5], b_out));
-        IM_CHECK(near(path.points[3], 2.f * b - b_out));
-        IM_CHECK(path.points[2] == path.points[1]);
+        // read afresh each time: an undo, a redo or another annotation may put the list elsewhere
+        const auto path = [&img]() -> const Annotation & { return img->annotations[0]; };
+        IM_CHECK(path().shape == Annotation::Shape::Path);
+        IM_CHECK_EQ(path_anchor_count(path()), 3);
+        IM_CHECK(near(path().points[1], a) && near(path().points[4], b) && near(path().points[7], c));
+        IM_CHECK(near(path().points[5], b_out));
+        IM_CHECK(near(path().points[3], 2.f * b - b_out));
+        IM_CHECK(path().points[2] == path().points[1]);
 
         // each anchor is a step in the image's history, which leaves the image unmodified; undone and redone,
         // the path is still being drawn
@@ -543,11 +544,11 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         // Escape takes the last anchor back, and a click on the first one closes the path and ends it
         ctx->KeyPress(ImGuiKey_Escape);
         ctx->Yield(2);
-        IM_CHECK_EQ(path_anchor_count(path), 2);
+        IM_CHECK_EQ(path_anchor_count(path()), 2);
         click(c);
         click(a);
-        IM_CHECK(path.closed);
-        IM_CHECK_EQ(path_anchor_count(path), 3);
+        IM_CHECK(path().closed);
+        IM_CHECK_EQ(path_anchor_count(path()), 3);
         IM_CHECK_EQ(img->annotations.size(), size_t(1));
 
         // What can be done to it is there as actions, each only while it applies, which is when the command
@@ -559,29 +560,71 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK(!app->action("Smooth scribble").enabled());
         IM_CHECK(!app->action("Edit annotation text").enabled());
         on_main_thread(ctx, [app] { app->action("Open path").callback(); });
-        IM_CHECK(!path.closed);
+        IM_CHECK(!path().closed);
         IM_CHECK_STR_EQ(img->history.undo_name().c_str(), "Open path");
         IM_CHECK(app->action("Close path").enabled());
         on_main_thread(ctx, [app] { app->action("Close path").callback(); });
-        IM_CHECK(path.closed);
+        IM_CHECK(path().closed);
+
+        // A duplicate lands on top and is the one selected; sent to the back it is the first in the list, and
+        // deleted it is gone and nothing is selected. Undone, the deleted one is back and selected again, which
+        // is what lets its actions apply.
+        on_main_thread(ctx, [app] { app->action("Duplicate annotation").callback(); });
+        IM_CHECK_EQ(img->annotations.size(), size_t(2));
+        IM_CHECK(!app->action("Bring annotation to front").enabled());
+        on_main_thread(ctx, [app] { app->action("Send annotation to back").callback(); });
+        IM_CHECK(app->action("Bring annotation to front").enabled());
+        IM_CHECK(!app->action("Send annotation to back").enabled());
+        IM_CHECK(img->annotations[0].points != img->annotations[1].points);
+        on_main_thread(ctx, [app] { app->action("Delete annotation").callback(); });
+        IM_CHECK_EQ(img->annotations.size(), size_t(1));
+        IM_CHECK(!app->action("Duplicate annotation").enabled());
+        on_main_thread(ctx, [app] { app->undo(); });
+        IM_CHECK_EQ(img->annotations.size(), size_t(2));
+        IM_CHECK(app->action("Bring annotation to front").enabled());
+        on_main_thread(ctx, [app] { app->action("Delete annotation").callback(); });
+        IM_CHECK_EQ(img->annotations.size(), size_t(1));
+        ctx->MouseMoveToPos(ImVec2(pos(a)));
+        ctx->MouseClick(ImGuiMouseButton_Left);
+        ctx->Yield(2);
+        IM_CHECK(app->action("Simplify path").enabled());
 
         // ended, an anchor is dragged where it is wanted, its handles with it
         const float2 moved{0.5f, 0.75f};
         drag(ctx, pos(b), pos(moved) - pos(b));
-        IM_CHECK(near(path.points[4], moved));
-        IM_CHECK(near(path.points[5], moved + b_out - b));
+        IM_CHECK(near(path().points[4], moved));
+        IM_CHECK(near(path().points[5], moved + b_out - b));
+
+        // With Alt a drag from a corner pulls its handles out of it, as far either way; a drag of one of them
+        // with Alt leaves the other where it is, and without turns it to stay in line. Made a corner again, its
+        // handles are back on it.
+        const float2 c_out{0.9f, 0.4f}, c_up{0.9f, 0.2f};
+        drag(ctx, pos(c), pos(c_out) - pos(c), ImGuiMod_Alt);
+        IM_CHECK(near(path().points[8], c_out));
+        IM_CHECK(near(path().points[6], 2.f * c - c_out));
+        drag(ctx, pos(c_out), pos(c_up) - pos(c_out), ImGuiMod_Alt);
+        IM_CHECK(near(path().points[8], c_up));
+        IM_CHECK(near(path().points[6], 2.f * c - c_out));
+        drag(ctx, pos(c_up), pos(c_out) - pos(c_up));
+        IM_CHECK(near(path().points[8], c_out));
+        IM_CHECK(near(path().points[6], 2.f * c - c_out));
+        IM_CHECK(app->action("Make anchor a corner").enabled());
+        on_main_thread(ctx, [app] { app->action("Make anchor a corner").callback(); });
+        IM_CHECK(path().points[6] == path().points[7]);
+        IM_CHECK(path().points[8] == path().points[7]);
+        IM_CHECK(!app->action("Make anchor a corner").enabled());
 
         // a double click on the straight span from the last anchor back to the first puts an anchor there, which
         // Delete then removes, the path staying
         ctx->MouseMoveToPos(ImVec2(pos(0.5f * (a + c))));
         ctx->MouseDoubleClick(ImGuiMouseButton_Left);
         ctx->Yield(2);
-        IM_CHECK_EQ(path_anchor_count(path), 4);
-        IM_CHECK(near(path.points[10], 0.5f * (a + c)));
+        IM_CHECK_EQ(path_anchor_count(path()), 4);
+        IM_CHECK(near(path().points[10], 0.5f * (a + c)));
         ctx->KeyPress(ImGuiKey_Delete);
         ctx->Yield(2);
         IM_CHECK_EQ(img->annotations.size(), size_t(1));
-        IM_CHECK_EQ(path_anchor_count(path), 3);
+        IM_CHECK_EQ(path_anchor_count(path()), 3);
 
         // its menu, from a right click on the same span, offers the anchor too, and Backspace removes it as
         // Delete does
@@ -590,21 +633,21 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         ctx->Yield(2);
         ctx->ItemClick("//$FOCUSED/Insert anchor here");
         ctx->Yield(2);
-        IM_CHECK_EQ(path_anchor_count(path), 4);
+        IM_CHECK_EQ(path_anchor_count(path()), 4);
         ctx->MouseMoveToPos(ImVec2(pos(float2{0.5f, 0.1f})));
         ctx->KeyPress(ImGuiKey_Backspace);
         ctx->Yield(2);
         IM_CHECK_EQ(img->annotations.size(), size_t(1));
-        IM_CHECK_EQ(path_anchor_count(path), 3);
+        IM_CHECK_EQ(path_anchor_count(path()), 3);
 
         // with Ctrl a click on the curve puts an anchor there, and a click on an anchor takes it out
         ctx->KeyDown(ImGuiMod_Ctrl);
         click(0.5f * (a + c));
-        IM_CHECK_EQ(path_anchor_count(path), 4);
+        IM_CHECK_EQ(path_anchor_count(path()), 4);
         IM_CHECK_STR_EQ(img->history.undo_name().c_str(), "Insert anchor");
         click(0.5f * (a + c));
         ctx->KeyUp(ImGuiMod_Ctrl);
-        IM_CHECK_EQ(path_anchor_count(path), 3);
+        IM_CHECK_EQ(path_anchor_count(path()), 3);
         IM_CHECK_STR_EQ(img->history.undo_name().c_str(), "Delete anchor");
 
         // a path ended by Enter is left open, and one of a single anchor is not kept
