@@ -25,18 +25,18 @@ ToolPtr make_ruler_tool();
 
 /// The context for a tool's edit: the visible group, limited to the selection and \p reach.
 /**
-    Returns nullopt when the two share no pixel, since an empty rectangle means "no selection" and the edit would
-    then cover the whole image.
+    We return nullopt when the two share no pixel, because an empty rectangle means "no selection", and the edit
+    would then cover the whole image.
 */
 std::optional<EditContext> edit_within(const ToolContext &ctx, Box2i reach);
 
-/// Draws a setting's icon of \p size around \p center, for an icon that no icon font has.
+/// A function that draws an icon of \p size centered at \p center, for an icon that no icon font has.
 using DrawIcon = void (*)(ImDrawList *draw_list, ImVec2 center, float size, ImU32 color);
 
 /// An options-bar slider that shows a setting between 0 and 1 as a percentage.
 /**
-    \p label goes before the value; end it with a colon if it is a word. If \p icon is given, it replaces \p label:
-    we put blanks before the value and draw the icon over them, so the slider centers the icon with the value.
+    \p label precedes the value, and ends with a colon if it is a word. An \p icon replaces \p label: we put blanks
+    before the value and draw the icon over them, so that the icon and the value are centered together.
 */
 bool percent_slider(const char *id, const char *label, float &value, const char *tooltip, DrawIcon icon = nullptr);
 
@@ -45,8 +45,8 @@ float bracket_step(float size);
 
 /// Draw \p m from \p start to \p end, the window positions of its ends, with \p label at the end.
 /**
-    The line is drawn in black and white so that it is visible over any image. Its length and angle are written at
-    its middle when the line is long enough.
+    We draw the line in black and white so that it is visible over any image, and write its length and angle at its
+    middle if it is long enough.
 */
 void draw_measurement(ImDrawList *draw_list, const Measurement &m, float2 start, float2 end,
                       const std::string &label = "");

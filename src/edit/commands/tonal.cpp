@@ -7,7 +7,7 @@
 /** \file tonal.cpp
     \author Wojciech Jarosz
 
-    The edits that map a sample to another sample, without regard to where it sits or what is beside it.
+    These edits map each sample to a new value, independent of its position and neighbors.
 */
 
 #include "edit/commands.h"
@@ -67,7 +67,7 @@ public:
                        "sample keeps its sign.");
     }
 
-    /// The curve the three sliders make, plotted a little past [0,1]; the operation itself is unbounded.
+    /// Draw the curve the three sliders define, a little past [0,1]; the operation itself is unbounded.
     void draw_curve()
     {
         const float scale = std::pow(2.f, m_exposure);
@@ -81,7 +81,7 @@ public:
 
         ImGui::ToneCurve("exposure/gamma", ys, ImVec4(1.f, 1.f, 1.f, 0.85f));
 
-        // where a mid-gray input lands
+        // mark the mid-gray input
         ImGui::ToneCurveMarkerX("mid", 0.5f, ImVec4(1.f, 1.f, 1.f, 0.25f));
 
         ImGui::EndToneCurvePlot();
@@ -131,14 +131,13 @@ public:
     {
         const float4 c = m_color;
 
-        // whether the samples in memory are premultiplied, which finalize() makes them whenever alpha
-        // means transparency. Both modes have to match that or the result is out by a factor of alpha.
+        // finalize() stores the samples premultiplied whenever alpha means transparency. Both modes must account
+        // for this, or the result is off by a factor of alpha.
         const int  alpha_slot    = ctx.image ? premultiplying_alpha_slot(*ctx.image) : -1;
         const bool premultiplied = alpha_slot >= 0;
 
-        // Replace: premultiplied storage wants the color scaled by its own alpha, and the alpha channel itself is
-        // stored as given. Blend over: source-over, which premultiplied storage makes the same expression for color
-        // and alpha alike.
+        // Replace scales the color by its alpha for premultiplied storage and stores the alpha as given. Blend uses
+        // source-over, which is the same expression for color and alpha in premultiplied storage.
         if (m_mode == Mode_Replace)
         {
             PointEdit e{shader::EDIT_FILL_REPLACE};
@@ -154,12 +153,12 @@ public:
     void apply(const EditContext &ctx) override { apply_point_edit(ctx, "Fill", *point_edit(ctx)); }
 
 private:
-    /// What the color's alpha is taken to mean.
+    /// How we interpret the color's alpha.
     using Mode = int;
     enum Mode_ : Mode
     {
-        Mode_Blend = 0, ///< Coverage: lay the color over what is there
-        Mode_Replace    ///< Write it outright, alpha channel included
+        Mode_Blend = 0, ///< Alpha is coverage: composite the color over the pixel
+        Mode_Replace    ///< Write the color, alpha included
     };
 
     float4 m_color{0.f, 0.f, 0.f, 1.f};

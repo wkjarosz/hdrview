@@ -46,9 +46,9 @@ int wrap_coord(int p, int extent, int mode) { return shader::resample_wrap(p, ex
 namespace
 {
 
-/// The radius at which Gaussian taps of \p sigma stop, three standard deviations out.
+/// The radius of Gaussian taps of \p sigma: three standard deviations.
 /**
-    Past three sigma the taps carry well under a thousandth of the weight.
+    Taps past three sigma carry well under a thousandth of the weight.
 */
 int gaussian_radius(float sigma) { return std::max(1, int(std::ceil(3.f * sigma))); }
 
@@ -72,9 +72,9 @@ std::vector<float> gaussian_taps(float sigma, int radius)
 
 /// Normalized 1D Gaussian taps whose variance is exactly \p sigma squared, or none for a sigma of zero.
 /**
-    Sampled at whole samples, a Gaussian narrower than a sample or so has far less variance than its own, and as good
-    as none below half of one. These are a sampled Gaussian of whatever width gives the taps the variance asked for,
-    which a chain of small blurs needs, as each must add exactly its share.
+    A Gaussian sampled at whole samples has much less variance than the continuous one when sigma is below about one,
+    and almost none below one half. We therefore return a sampled Gaussian of whatever width gives the taps the
+    requested variance, since each blur in a chain of small blurs must add exactly its share.
 */
 std::vector<float> variance_matched_gaussian_taps(float sigma)
 {
@@ -89,7 +89,7 @@ std::vector<float> variance_matched_gaussian_taps(float sigma)
         return v;
     };
 
-    // the variance grows with the width, so bisect on it, at the radius sigma itself would stop at
+    // the variance increases with the width, so we bisect on the width, with the radius of sigma itself
     const int radius = gaussian_radius(sigma);
     float     lo = 1e-3f, hi = sigma + 1.f;
     for (int iteration = 0; iteration < 40; ++iteration)
@@ -102,8 +102,8 @@ std::vector<float> variance_matched_gaussian_taps(float sigma)
 
 /// Convolve \p region of \p src with the separable kernel \p taps_x by \p taps_y.
 /**
-    The horizontal pass covers the region's columns over rows grown by the vertical radius, which is the set
-    the vertical pass then reads. An empty tap list along an axis leaves that axis alone.
+    The horizontal pass covers the region's columns over rows extended by the vertical radius, which the vertical
+    pass then reads. An empty tap list along an axis skips that axis.
 */
 Array2Df convolve_separable(const Array2Df &src, const Box2i &region, const std::vector<float> &taps_x,
                             const std::vector<float> &taps_y, AtomicProgress progress)
@@ -112,13 +112,13 @@ Array2Df convolve_separable(const Array2Df &src, const Box2i &region, const std:
     const int  ry     = taps_y.empty() ? 0 : int(taps_y.size() / 2);
     const int2 extent = region.size();
 
-    // rows the vertical pass will reach for
+    // rows the vertical pass reads
     const int rows = extent.y + 2 * ry;
 
     Array2Df  horizontal{int2{extent.x, rows}};
     const int block_size = std::max(1, 1024 * 1024 / std::max(1, extent.x));
 
-    // a pass each, so each reports over half of this filter's share
+    // each pass reports half of this filter's share of the progress
     AtomicProgress h_progress{progress, 0.5f};
     h_progress.set_num_steps(rows);
 
@@ -177,13 +177,13 @@ Array2Df convolve_separable(const Array2Df &src, const Box2i &region, const std:
     return out;
 }
 
+/// One separable box pass, at the same cost per sample for any half-width.
 /**
-    One separable box pass, costing the same per sample whatever the half-widths: the sum over the box is
-    carried along the row, then down the column, adding the sample entering it and subtracting the one
-    leaving.
+    We carry the sum over the box along the row, then down the column, adding the sample that enters the box and
+    subtracting the one that leaves it.
 
-    \p src holds the samples for absolute coordinates starting at \p src_origin, so passes can be chained
-    over arrays that each cover a different rectangle. Reads outside \p src clamp to its edge.
+    \p src holds the samples for absolute coordinates from \p src_origin, so that we can chain passes over arrays
+    that each cover a different rectangle. Reads outside \p src clamp to its edge.
 */
 Array2Df box_pass(const Array2Df &src, int2 src_origin, const Box2i &region, int rx, int ry)
 {
@@ -218,8 +218,8 @@ Array2Df box_pass(const Array2Df &src, int2 src_origin, const Box2i &region, int
     Array2Df    out{extent};
     const float inv_y = 1.f / float(2 * ry + 1);
 
-    // the intermediate was sized to what this reads, so index it directly: the region's row y sits at
-    // index y + ry, and the box around it spans [y, y + 2*ry]
+    // the intermediate covers what this pass reads: the region's row y is at index y + ry, and its box spans
+    // [y, y + 2*ry]
     stp::parallel_for(stp::blocked_range<int>(0, extent.x, std::max(1, 1024 * 1024 / std::max(1, extent.y))),
                       [&](int x0, int x1, int, int)
                       {
@@ -242,8 +242,8 @@ Array2Df box_pass(const Array2Df &src, int2 src_origin, const Box2i &region, int
 
 /// \p b grown by \p by on every side, then clipped to \p bounds.
 /**
-    The clip keeps a chain of passes agreeing with the same chain over the whole image, which clamps against
-    the image's own edge.
+    With the clip, a chain of passes gives the same result as the chain over the whole image, which clamps at the
+    image edge.
 */
 Box2i dilated(const Box2i &b, int2 by, const Box2i &bounds)
 {
@@ -253,7 +253,7 @@ Box2i dilated(const Box2i &b, int2 by, const Box2i &bounds)
 }
 
 /**
-    Widths for \p n boxes whose combined variance lands as near \p sigma as odd integers allow.
+    Widths for \p n boxes whose combined standard deviation is as close to \p sigma as odd integers allow.
 
     Compute box blur size for desired sigma and number of iterations:
     The kernel resulting from repeated box blurs of the same width is the
@@ -277,18 +277,16 @@ Box2i dilated(const Box2i &b, int2 by, const Box2i &bounds)
 
          w = sqrt(12/n)*sigma
 
-    Rounding that single width to an odd integer is not good enough: the error does not shrink as the count
-    rises (at sigma 6 it is 5% at six passes and 15% at twelve), so raising \p n would change how much blur
-    there is. Splitting the passes between the two adjacent odd widths and solving for how many take the
-    smaller keeps the total within a few percent everywhere.
+    Rounding that single width to an odd integer gives an error that grows with \p n (at sigma 6, 5% at six
+    passes and 15% at twelve), so \p n would change the amount of blur. We instead split the passes between the
+    two adjacent odd widths and solve for the number of narrower ones, which keeps the error within a few percent.
 */
 std::vector<int> box_widths_for_sigma(float sigma, int n)
 {
     const double s2 = double(sigma) * double(sigma);
 
-    // width a single box would need if widths could be continuous. An odd width can be a centered box; an
-    // even one would need a symmetric pair of off-centered boxes, so round down and let the split below
-    // make up the difference.
+    // the width of a single box if widths were continuous, rounded down to an odd width, which is a centered
+    // box; the split below makes up the difference
     int lower = int(std::floor(std::sqrt(12.0 * s2 / n + 1.0)));
     if (lower % 2 == 0)
         --lower;
@@ -358,10 +356,10 @@ Array2Df gaussian_blurred(const Array2Df &src, const Box2i &region, float sigma_
 namespace
 {
 
-/// Run \p half_widths box passes in order, producing \p region.
+/// Apply box passes of \p half_widths in order, producing \p region.
 /**
-    Each pass reads its own half-width beyond what it produces, so the regions are worked out backwards from
-    the one wanted and clipped at each step.
+    Each pass reads its own half-width beyond what it produces, so we compute the regions backward from \p region,
+    clipping at each step.
 */
 Array2Df box_chain(const Array2Df &src, const Box2i &region, const std::vector<int2> &half_widths,
                    AtomicProgress progress)
@@ -377,7 +375,7 @@ Array2Df box_chain(const Array2Df &src, const Box2i &region, const std::vector<i
         cur                = dilated(cur, half_widths[size_t(i)], bounds);
     }
 
-    // every pass costs the same, so they divide the share evenly
+    // every pass costs the same, so each gets an equal share of the progress
     const float    share = 1.f / float(n);
     AtomicProgress pass_progress{progress, share};
     pass_progress.set_num_steps(1);
@@ -410,7 +408,7 @@ Array2Df fast_gaussian_blurred(const Array2Df &src, const Box2i &region, float s
 {
     const int n = std::max(1, iterations);
 
-    // widths chosen so the combined variance lands on sigma; see box_widths_for_sigma()
+    // widths whose combined variance matches sigma; see box_widths_for_sigma()
     const std::vector<int> wx =
         sigma_x > 0.f ? box_widths_for_sigma(sigma_x, n) : std::vector<int>(static_cast<size_t>(n), 1);
     const std::vector<int> wy =
@@ -463,7 +461,7 @@ Array2Df median_filtered(const Array2Df &src, const Box2i &region, float radius,
     stp::parallel_for(stp::blocked_range<int>(0, extent.y, 1),
                       [&](int y0, int y1, int, int)
                       {
-                          // reused across the whole block rather than reallocated per sample
+                          // allocated once per block, not per sample
                           std::vector<float> window;
                           window.reserve(size_t((2 * r + 1) * (2 * r + 1)));
 
@@ -481,7 +479,7 @@ Array2Df median_filtered(const Array2Df &src, const Box2i &region, float radius,
                                               window.push_back(
                                                   src.clamped(region.min.x + x + dx, region.min.y + y + dy));
 
-                                  // nth_element is linear, and only the middle value is wanted
+                                  // nth_element is linear, and we need only the median
                                   const size_t mid = window.size() / 2;
                                   std::nth_element(window.begin(), window.begin() + long(mid), window.end());
                                   out(x, y) = window[mid];
@@ -514,7 +512,7 @@ Array2Df zapped_gremlins(const Array2Df &src, const Box2i &region, float replace
                                       continue;
                                   }
 
-                                  // the eight around it, skipping any that are gremlins themselves
+                                  // the eight neighbors, skipping non-finite ones
                                   std::array<float, 8> ring;
                                   int                  n = 0;
                                   for (int dy = -1; dy <= 1; ++dy)
@@ -529,7 +527,7 @@ Array2Df zapped_gremlins(const Array2Df &src, const Box2i &region, float replace
 
                                   if (n == 0)
                                   {
-                                      // in the middle of a run of them there is nothing to agree with
+                                      // every neighbor is non-finite
                                       out(x, y) = replacement;
                                       continue;
                                   }
@@ -575,13 +573,13 @@ Array2Df mip_level(const Array2Df &previous, int2 size, int filter, float sigma,
         return out;
     }
 
-    // where each of the level's samples falls among the previous level's, held inside them
+    // the position of each of the level's samples in the previous level's texels, clamped inside it
     const float2 ratio{float(n.x) / float(size.x), float(n.y) / float(size.y)};
     auto at = [&](int i, int a) { return std::clamp((float(i) + 0.5f) * ratio[a] - 0.5f, 0.f, float(n[a] - 1)); };
 
-    // A bilinear read a fraction t past a sample blurs by t (1 - t) of a squared sample, so the reads blur by the mean
-    // of that over the positions they take, a sixth for positions spread evenly and a quarter for a halving's, which
-    // all fall halfway; the blur makes up what the level lacks after the previous level's and the reads'.
+    // A bilinear read a fraction t past a sample blurs by a variance of t (1 - t) squared samples. The mean over the
+    // read positions is a sixth for evenly spread positions and a quarter for a halving, whose positions all fall
+    // halfway. We blur by the variance that remains after the previous level's blur and the reads' blur.
     auto lacking = [&](int a)
     {
         double reads = 0.0;

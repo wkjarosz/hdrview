@@ -7,8 +7,8 @@
 /** \file transform.cpp
     \author Wojciech Jarosz
 
-    The edits that move samples instead of changing them: the flips and quarter turns, and the ones that
-    change how many samples there are.
+    These edits move samples instead of changing them: the flips and quarter turns, and the edits that change the
+    number of samples.
 */
 
 #include "edit/commands.h"
@@ -22,9 +22,9 @@
 
 namespace
 {
-/// A flip or a quarter turn: its own inverse, or paired with the opposite one.
+/// A flip or a quarter turn, which is its own inverse or paired with the opposite one.
 /**
-    Every sample survives, so this is reversed by performing the opposite and costs a few bytes of history.
+    The transform keeps every sample, so we undo it by applying the inverse, at a cost of a few bytes of history.
 */
 class Geometric final : public EditCommand
 {
@@ -32,7 +32,7 @@ public:
     Geometric(Info info, std::function<void(Image &)> forward, std::function<void(Image &)> backward) :
         EditCommand(std::move(info)), m_forward(std::move(forward)), m_backward(std::move(backward))
     {
-        // moves every sample of every channel, so there is nothing for a scope to narrow
+        // moves every sample of every channel, so the subject does not apply
         m_info.draws_subject_selector = false;
     }
 
@@ -50,14 +50,13 @@ class Crop final : public EditCommand
 public:
     Crop() : EditCommand({{"Crop to selection"}, ICON_MY_CROP, ImGuiMod_Alt | ImGuiKey_C})
     {
-        // reshapes the image rather than writing into it, so the subject has nothing to say about it
+        // reshapes the image, so the subject does not apply
         m_info.draws_subject_selector = false;
     }
 
-    /// Only when there is something to crop to, and it is not already the whole image.
+    /// Whether there is a selection and it is not the whole image.
     bool enabled(const EditContext &ctx) const override
     {
-        // cropping to the whole image would do nothing
         auto img = ctx.image;
         if (!img || !ctx.roi.has_volume())
             return false;
@@ -73,8 +72,8 @@ public:
         if (!img)
             return;
 
-        // enabled()'s conditions again, per image: a fan-out reaches images the rectangle misses, or
-        // already is, and neither is a crop
+        // we check enabled()'s conditions again per image, since a fan-out reaches images that the rectangle
+        // misses or covers exactly
         Box2i box = ctx.roi;
         box.intersect(img->data_window);
         if (!box.has_volume() || box == img->data_window)
@@ -87,7 +86,7 @@ public:
     }
 };
 
-/// Units a size can be given in.
+/// The units of a size.
 using SizeUnits = int;
 enum SizeUnits_ : SizeUnits
 {
@@ -95,14 +94,13 @@ enum SizeUnits_ : SizeUnits
     SizeUnits_Percent
 };
 
+/// Draw width and height fields on two rows, with a chain between them as in Photoshop.
 /**
-    Width and height, one to a row, with the chain that ties them drawn between the two (Photoshop's).
+    \p size is always in pixels; the fields convert it. With the chain closed, editing one row sets the other from
+    \p original's ratio, so a series of edits does not accumulate rounding errors.
 
-    \p size is always in pixels; the fields convert. Editing one row with the chain closed drives the other
-    from \p original's ratio, so a run of edits cannot drift away from it a rounding at a time.
-
-    \p lower is the smallest value a field may take: one ordinarily, but a size given as a change to the
-    current one may be negative, which is how a canvas is trimmed.
+    \p lower is the smallest value a field accepts: usually one, but a size relative to the current one may be
+    negative, which trims the canvas.
 */
 void size_fields(int2 *size, SizeUnits *units, bool *locked, int2 original, int lower)
 {
@@ -114,7 +112,7 @@ void size_fields(int2 *size, SizeUnits *units, bool *locked, int2 original, int 
     ImGui::Combo("Units", units, "Pixels\0Percent\0");
     ImGui::Tooltip("Drag either field to sweep the size; ctrl-click one to type an exact value.");
 
-    // where the two rows reach, so the bracket can be hung off the wider of them
+    // the extent of the two rows, so that we can place the bracket beside the wider one
     ImGui::RowSpan rows;
 
     auto row = [&](const char *label, auto &&draw_field)
@@ -137,8 +135,8 @@ void size_fields(int2 *size, SizeUnits *units, bool *locked, int2 original, int 
         row("Width", [&] { ImGui::DragFloat("##width", &pct.x, 0.5f, pct_lower, 1000.f, "%.1f %%"); });
         row("Height", [&] { ImGui::DragFloat("##height", &pct.y, 0.5f, pct_lower, 1000.f, "%.1f %%"); });
 
-        // the same floor as the fields, which for a relative size is below zero: a percentage given as a
-        // change trims when it is negative
+        // the same floor as the fields, which is negative for a relative size: a negative relative percentage
+        // trims
         size->x = std::max(lower, int(std::lround(double(pct.x) * 0.01 * double(original.x))));
         size->y = std::max(lower, int(std::lround(double(pct.y) * 0.01 * double(original.y))));
     }
@@ -155,7 +153,7 @@ void size_fields(int2 *size, SizeUnits *units, bool *locked, int2 original, int 
                                         : "Width and height are set independently. Click to link."))
         *locked = !*locked;
 
-    // follow whichever row was just edited, from the original ratio and not the current one
+    // update the other row from the original ratio, not the current one
     if (*locked && original.x > 0 && original.y > 0)
     {
         if (size->x != before.x)
@@ -175,11 +173,11 @@ public:
                      true,
                      "Resize"})
     {
-        // replaces the image rather than writing into it, so the subject has nothing to say about it
+        // replaces the image, so the subject does not apply
         m_info.draws_subject_selector = false;
     }
 
-    /// Opens on the image's own size, and does not carry it to the next one.
+    /// Start at the image's own size each time the dialog opens.
     void on_open(EditContext &ctx) override
     {
         if (auto img = ctx.image)
@@ -206,8 +204,7 @@ public:
 
         size_fields(&m_size, &m_units, &m_locked, original, 1);
 
-        // which way the resampling will go: shrinking averages over the samples each output covers,
-        // growing interpolates between them
+        // shrinking averages the samples each output covers; growing interpolates between them
         if (m_size.x < original.x || m_size.y < original.y)
             ImGui::TextWrappedToWidth("Reducing: samples are averaged.");
         else if (m_size.x > original.x || m_size.y > original.y)
@@ -238,9 +235,9 @@ public:
         m_info.draws_subject_selector = false;
     }
 
-    /// Opens describing the canvas as it is: its own size, or, given relatively, no change at all.
+    /// Start with the canvas as it is: its own size, or no change if the size is relative.
     /**
-        The flag is needed because zero is a meaningful relative size.
+        We need m_have_size because zero is a valid relative size.
     */
     void on_open(EditContext &ctx) override
     {
@@ -266,18 +263,18 @@ public:
         ImGui::TextFmt("Current: {} x {} pixels", original.x, original.y);
         ImGui::Separator();
 
-        // the size on the left, and beside it where the existing pixels go
+        // the size on the left, and the anchor for the existing pixels beside it
         ImGui::BeginGroup();
-        // a relative size counts down as well as up, so it is not bounded below by one
+        // a relative size may be negative
         size_fields(&m_size, &m_units, &m_locked, original, m_relative ? -65536 : 1);
 
         if (ImGui::Checkbox("Relative", &m_relative))
-            // re-read rather than reset, so the fields describe the same canvas after the switch
+            // convert instead of resetting, so that the fields describe the same canvas
             m_size = m_relative ? m_size - original : original + m_size;
         ImGui::Tooltip("Add the amounts above to the current size instead of replacing it. Negative "
                        "values trim.");
 
-        // what it will produce, which a size given as a change does not say by itself
+        // show the resulting size, which a relative size does not show
         if (m_relative)
         {
             const int2 target = la::max(original + m_size, int2{1});
