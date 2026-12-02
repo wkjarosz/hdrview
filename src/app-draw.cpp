@@ -377,7 +377,11 @@ void HDRViewApp::draw_tool_decorations() const
         if (const int k = m_annotation_path.anchor; k >= 0 && k < n)
             for (int index : {k * 3, k * 3 + 2})
             {
-                const bool unused = !a.closed && (index == 0 || index == n * 3 - 1);
+                // An open path's two outer handles shape nothing and are left out, but not while it is drawn:
+                // the one the last anchor leaves by shapes the span the next click adds, and both follow the
+                // drag that pulls them out of a new anchor, the first among them.
+                const bool unused =
+                    !a.closed && !m_annotation_path.drawing && (index == 0 || index == n * 3 - 1);
                 if (unused || a.points[size_t(index)] == a.points[size_t(k) * 3 + 1])
                     continue;
                 const float2 at = xform.to_screen(a.points[size_t(index)]);
