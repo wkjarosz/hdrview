@@ -24,13 +24,13 @@ enum TransparencyType_ : TransparencyType
 {
     TransparencyType_None = 0,
     TransparencyType_PremultipliedLinear,
-    TransparencyType_PremultipliedNonLinear, // values are premultiplied in e.g. gamma- or sRGB-encoded space
+    TransparencyType_PremultipliedNonLinear, // premultiplied in a nonlinear encoding, such as gamma or sRGB
     TransparencyType_Straight,
     TransparencyType_COUNT
 };
 
 const char *transparency_type_name(TransparencyType at);
-/// Name for the alpha-override combo, which needs to say more than the metadata panel's one-word label.
+/// The name in the alpha-override combo, which is longer than the metadata panel's one-word label.
 const char  *transparency_override_name(TransparencyType at);
 const char **transparency_type_names();
 
@@ -176,8 +176,8 @@ ColorGamut_ named_color_gamut(const Chromaticities &chr);
 
 /// Smallest gamma that still describes a power curve.
 /**
-    It is inverted before use, so zero divides by zero and a negative value sends a black pixel to
-    infinity; nothing above this needs a bound.
+    We invert the gamma before use, so zero would divide by zero and a negative value would map black to infinity.
+    Larger values need no bound.
 */
 constexpr float MIN_GAMMA = 1e-4f;
 
@@ -331,8 +331,8 @@ Chromaticities primaries_from_matrix(const float3x3 &rgb_to_XYZ);
 
 float3 RGB_to_YC(float3 input, float3 Yw);
 
-// The point-wise edits' color math, which the shaders share (src/shared/edits.h): hue, saturation and lightness,
-// L*a*b*, and the brightness/contrast curves.
+// The color math of the point-wise edits, shared with the shaders (src/shared/edits.h): hue, saturation and
+// lightness, L*a*b*, and the brightness/contrast curves.
 using shader::bias_Schlick;
 using shader::brightness_contrast_linear;
 using shader::brightness_contrast_rational;
@@ -347,18 +347,18 @@ using shader::XYZ_to_Lab;
 
 /// The matrix that scales saturation by \p saturation, moving each color toward or away from the gray of its luminance.
 /**
-    s I + (1 - s) 1 Yw^T, with the image's luminance weights \p Yw. It keeps grays and luminance, and being linear it
-    treats values above white and below black alike and commutes with premultiplied alpha.
+    The matrix is s I + (1 - s) 1 Yw^T, with the image's luminance weights \p Yw. It preserves grays and luminance.
+    Since it is linear, it treats values above white and below black alike and commutes with premultiplied alpha.
 */
 float3x3 saturation_matrix(float saturation, float3 Yw);
 
-/// XYZ for a chromaticity, scaled so Y is one: the form XYZ_to_Lab() wants a white in.
+/// XYZ for a chromaticity, scaled so that Y is one, as XYZ_to_Lab() expects for a white.
 inline float3 XYZ_from_xy(float2 xy)
 {
     return xy.y > 0.f ? float3{xy.x / xy.y, 1.f, (1.f - xy.x - xy.y) / xy.y} : float3{1.f, 1.f, 1.f};
 }
 
-/// The white L*a*b* is taken relative to when an image names none: D65's.
+/// The reference white for L*a*b* when an image specifies none: D65.
 inline float3 Lab_reference_white() { return XYZ_from_xy(white_point(WhitePoint_D65)); }
 
 // The shaders' own functions (src/shared/colorspace.h), so that a color computed here matches the one on screen
@@ -390,8 +390,8 @@ Color4 tonemap(Color4 color, float gamma, Tonemap_ tonemap_mode, Colormap_ color
 
 float2 blend(float2 top, float2 bottom, BlendMode blend_mode);
 
-// inline, unlike its float2 sibling: called per pixel from PixelStats::calculate(), in another translation
-// unit, and the project builds without LTO.
+// inline, unlike the float2 overload, since PixelStats::calculate() calls it per pixel from another translation
+// unit and the project builds without LTO
 inline float blend(float top, float bottom, BlendMode blend_mode)
 {
     using std::abs; // ::abs is the integer one on libstdc++, and would truncate
@@ -440,10 +440,10 @@ inline float dequantize_full<float>(float v)
 /// \p v quantized to the full range of an integer \p T, dithered at pixel (\p x, \p y) when \p dither.
 /**
     See https://registry.khronos.org/DataFormat/specs/1.3/dataformat.1.3.inline.html#QUANTIZATION_FULL. An
-    unsigned \p T may hold fewer bits than it has, which \p max_code, the largest code it stores (2^bits - 1),
-    says. Dithering adds up to a step of triangular noise, so that a value averages to itself rather than
-    rounding to its nearest code, except to a value within 1/64 of a step of a code, which is that code: data
-    already on the target's grid, such as an 8-bit image saved at 8 bits or 16, comes back exactly.
+    unsigned \p T may store fewer bits than its width; \p max_code gives the largest code (2^bits - 1).
+    Dithering adds triangular noise of up to one step, so that a value averages to itself instead of rounding to
+    the nearest code. We do not dither a value within 1/64 of a step of a code, so that data already on the
+    target's grid, such as an 8-bit image saved at 8 or 16 bits, round-trips exactly.
 */
 template <typename T>
 T quantize_full(float v, int x = 0, int y = 0, bool dither = true,
@@ -452,8 +452,8 @@ T quantize_full(float v, int x = 0, int y = 0, bool dither = true,
     constexpr auto min_val = std::numeric_limits<T>::min();
     constexpr auto max_val = std::numeric_limits<T>::max();
     const float    range   = float(max_val) - float(min_val);
-    // std::clamp lets a NaN through, both of its comparisons being false for one, and converting that to an
-    // integer type is undefined.
+    // std::clamp passes NaN through, since both of its comparisons are false for NaN, and converting NaN to an
+    // integer type is undefined
     if constexpr (!std::is_floating_point_v<T>)
         if (std::isnan(v))
             v = 0.f;
@@ -469,7 +469,7 @@ T quantize_full(float v, int x = 0, int y = 0, bool dither = true,
         float ci = v * max_code;
         if (dither && std::abs(ci - std::floor(ci + 0.5f)) > 1.f / 64.f)
             // triangular on [-1, 1], but uniform on [-0.5, 0.5] within a step of either end, where the clamp
-            // would otherwise fold the wider noise back onto the end code and bias it
+            // would otherwise map the wider noise onto the end code and bias it
             ci += (ci < 0.5f || ci + 1.5f >= max_code + 1.f) ? box_dither(x, y) : 2.f * tent_dither(x, y);
         return (T)std::clamp(ci + 0.5f, 0.f, max_code);
     }

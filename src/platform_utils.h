@@ -18,11 +18,11 @@ const std::string &folder_dialog_problem();
 #if !defined(__EMSCRIPTEN__)
 #include <vector>
 
-/// Sets up the native file dialogs once GLFW is, and returns why they cannot open, or an empty string when they can.
+/// Sets up the native file dialogs after GLFW, and returns why they cannot open, or an empty string when they can.
 /**
-    With NFDe's portal backend, which HDRView builds on Linux, the dialogs need an xdg-desktop-portal with a file
-    chooser. A desktop may lack one, which would otherwise surface only as a failed dialog once the user tries to open
-    or save.
+    With NFDe's portal backend, which HDRView builds on Linux, the dialogs require an xdg-desktop-portal with a file
+    chooser. We check for one here, since on a desktop without one the user would otherwise see only a failed dialog
+    when opening or saving.
 */
 const std::string &init_file_dialogs();
 
@@ -35,7 +35,7 @@ struct FileFilter
 
 /// The files a native open dialog over \p glfw_window returns, none if it was canceled or failed.
 /**
-    The dialog offers \p filters, the first chosen to begin with, and lets several files be chosen when \p multiple.
+    The dialog offers \p filters, with the first selected initially, and allows selecting several when \p multiple.
 */
 std::vector<std::string> open_file_paths(const char *title, const std::vector<FileFilter> &filters, bool multiple,
                                          void *glfw_window);
@@ -54,22 +54,22 @@ std::string folder_path(const char *title, void *glfw_window);
 /// Register the browser touch listeners that supply pinch-to-zoom, which no backend provides.
 void install_touch_handlers();
 
-/// Keep the settings file at \p path in the browser's storage, saving it, with \p save_app_settings, as the page hides.
+/// Persist the settings file at \p path in the browser's storage, saving it with \p save_app_settings on page hide.
 /**
-    A web page's files live in memory, gone when it closes, and it never exits, when a native build saves. So this
-    restores the file from the browser's storage now, before Hello ImGui reads it, and whenever the page is hidden,
-    the last moment a browser reliably reports, saves what Hello ImGui saves on exit, then calls
-    \p save_app_settings, then copies the file back. The storage is localStorage, which is synchronous, so the save
-    finishes as the page goes; each folder of a site keeps its own copy, so its development and release builds do
-    not share one.
+    A web page's files exist only in memory until it closes, and the page never exits, which is when a native build
+    saves. This function therefore restores the file from the browser's storage before Hello ImGui reads it.
+    Whenever the page is hidden, the last event a browser reliably reports, it saves what Hello ImGui saves on exit,
+    calls \p save_app_settings, and copies the file back to storage. We use localStorage, which is synchronous, so
+    the save completes before the page closes. Each folder of a site has its own copy, so a site's development and
+    release builds do not share one.
 */
 void keep_settings_in_browser(const std::string &path, std::function<void()> save_app_settings);
 
 /// Ask the browser to confirm before it navigates away while images are loaded.
 /**
-    The web build holds everything in memory, so leaving the page discards it. The GLFW port swallows most
-    keys that would leave, but the browser-reserved ones (Ctrl/Cmd+W everywhere, Cmd+R in Safari) never reach
-    the page at all, so the browser has to do the prompting.
+    The web build stores everything in memory, so leaving the page discards it. The GLFW port consumes most keys
+    that would leave the page, but the browser-reserved ones (Ctrl/Cmd+W everywhere, Cmd+R in Safari) never reach
+    the page, so only the browser can prompt.
 */
 void install_navigation_guard();
 
