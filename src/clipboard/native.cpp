@@ -56,7 +56,7 @@ struct Format
     const char *mime;
     const char *native;
 };
-// A read tries these in order, except on macOS (see formats_to_try()). A TIFF can store floats, and every
+// We try these in order when reading, except on macOS (see formats_to_try()). A TIFF can store floats, and every
 // application labels a PNG correctly, although it is at most 16-bit. The EXR comes last: it stores floats too, but an
 // application that renders every format it offers from one 8-bit image, such as Krita, stores linear 8-bit values in
 // it, which quantize the shadows far more coarsely than the same 8 bits through the PNG's sRGB transfer function.

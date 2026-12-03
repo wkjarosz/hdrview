@@ -229,8 +229,8 @@ enum class DialogResult
 
 // Draws a Cancel/<confirm_label> button pair on one line. With use_shortcuts, Escape or Ctrl+. also trigger
 // Cancel and Ctrl+Enter triggers Confirm (ignored while ImGui nav is active). Returns the button pressed this
-// frame, if any. The caller handles each and decides whether to call ImGui::CloseCurrentPopup(), so the Cancel
-// button can perform an in-place action that leaves the popup open.
+// frame, if any. The caller handles each button and calls ImGui::CloseCurrentPopup() where appropriate, so the
+// Cancel button can perform an in-place action that leaves the popup open.
 DialogResult DialogButtons(const char *confirm_label = "OK", const char *cancel_label = "Cancel",
                            bool use_shortcuts = true, bool confirm_enabled = true);
 

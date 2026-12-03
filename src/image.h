@@ -988,7 +988,7 @@ std::unique_ptr<T[]> Image::as_interleaved(int *w, int *h, int *n, TransferFunct
     *n = group.num_channels;
 
     // Alpha is not a color: it gets no transfer function, and we divide the group's other channels by it when
-    // the caller wants straight alpha.
+    // the caller requests straight alpha.
     const Channel *alpha = group_has_alpha(group.type) ? &channels[group.channels[*n - 1]] : nullptr;
 
     const bool luminance_chroma = group.type == ChannelGroup::YC_Channels || group.type == ChannelGroup::YCA_Channels;
