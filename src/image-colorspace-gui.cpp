@@ -39,8 +39,8 @@ Texture *Image::chromaticity_density_texture(const ChromaticityBins &bins)
             Texture::PixelFormat::RGBA, Texture::ComponentFormat::UInt8, grid.size,
             Texture::InterpolationMode::Bilinear, Texture::InterpolationMode::Bilinear, Texture::WrapMode::ClampToEdge);
 
-    // Log density, so a few pixels of a color show beside the millions of a flat background. An empty texel
-    // outside the locus is transparent black, so bilinear filtering blends no white into the locus's edge.
+    // Log density, so a few pixels of a color are visible beside the millions of a flat background. An empty
+    // texel outside the locus is transparent black, so bilinear filtering blends no white into the locus's edge.
     const float   scale = bins.max_count > 0 ? 1.f / std::log1p(float(bins.max_count)) : 0.f;
     vector<byte4> data(bins.counts.size(), byte4{0, 0, 0, 0});
     for (int y = 0; y < grid.size.y; ++y)
@@ -61,8 +61,9 @@ Texture *Image::chromaticity_density_texture(const ChromaticityBins &bins)
 
 /// The plot's legend, whose entries show and hide the overlays; call between SetupFinish() and EndPlot().
 /**
-    Each overlay is a dummy item, so its entry lists whether or not it has anything to draw; the drawing reads the
-    flags. Right-clicking "Pixel density" sets its opacity, and hovering "Display gamut" tells its source.
+    Each overlay is a dummy item, so its entry is listed whether or not it has anything to draw; the drawing code
+    reads the flags. Right-clicking "Pixel density" sets its opacity, and hovering "Display gamut" shows its
+    source.
 */
 static void show_overlay_legend(ChromaticityOverlays &shown)
 {
@@ -71,9 +72,9 @@ static void show_overlay_legend(ChromaticityOverlays &shown)
     for (const auto &o : k_chromaticity_overlays)
     {
         if (const ImPlotItem *item = ImPlot::GetItem(o.label))
-            shown.*o.flag = item->Show; // as a click on its entry left it
+            shown.*o.flag = item->Show; // as the last click on its entry set it
         else
-            ImPlot::HideNextItem(!(shown.*o.flag)); // first drawn: as the settings left it
+            ImPlot::HideNextItem(!(shown.*o.flag)); // first draw: as the settings specify
         ImPlot::PlotDummy(o.label, spec);
     }
 
@@ -151,7 +152,7 @@ void Image::draw_chromaticity_diagram(float width)
                           {1.f, 0.f});
         if (shown.density)
         {
-            // tinted, so what lies outside the locus takes the text's color, which shows against the plot
+            // tinted, so the region outside the locus has the text's color, which contrasts with the plot
             const ChromaticityBins &bins = *chromaticity_bins(hdrview()->roi());
             if (Texture *density = chromaticity_density_texture(bins))
             {
@@ -288,8 +289,8 @@ void Image::draw_chromaticity_diagram(float width)
                             ImGui::GetStyle().FontSizeBase * label_font_scale * scale / 2.f);
 
             constexpr int temp_step = 1000;
-            // Tracks the last tick actually drawn, so labels that would overlap it are skipped. Starts far
-            // off-plot so the first tick always draws.
+            // the last tick drawn, so we skip labels that would overlap it; it starts far off the plot so that
+            // the first tick is drawn
             float2 prev_tick_end = {-100000.f, -100000.f};
             for (int temp = 2000; temp <= 25000; temp += temp_step)
             {
@@ -331,7 +332,7 @@ void Image::draw_chromaticity_diagram(float width)
         }
 
         //
-        // the display's gamut, dashed and in the locus' color to tell it from the image's
+        // the display's gamut, dashed and in the locus's color to distinguish it from the image's
         //
         auto draw_display_gamut = [&]
         {
@@ -456,17 +457,16 @@ void Image::draw_colorspace()
 {
     auto bold_font = hdrview()->font("sans bold");
 
-    // what the widgets below change undoes as one entry per edit, though it changes no pixel values
+    // each edit made with the widgets below is one undo entry, although it changes no pixel values
     static ColorMetadataEdit color_edit;
     color_edit.begin(*this);
 
     static const ImGuiTableFlags table_flags = ImGuiTableFlags_Resizable | ImGuiTableFlags_NoBordersInBodyUntilResize;
-    // The enclosing window scrolls this panel (see the ImGuiWindowFlags_AlwaysVerticalScrollbar the
-    // Colorspace DockableWindow is created with), so the table itself neither scrolls nor sits in a
-    // scrolling child.
+    // The enclosing window scrolls this panel (see the ImGuiWindowFlags_AlwaysVerticalScrollbar of the
+    // Colorspace DockableWindow), so the table does not scroll and is not in a scrolling child.
     if (ImGui::PE::Begin("Colorspace", table_flags))
     {
-        // The diagram goes below the table, at its full width, when the value column is too narrow to show it legibly.
+        // We draw the diagram below the table, at its full width, when the value column is too narrow for it.
         const bool diagram_fits_in_value_column = ImGui::PE::ColumnWidth(1) > HelloImGui::EmSize(12.f);
         ImGui::Indent(ImGui::GetStyle().CellPadding.x);
         ImGui::PushStyleVarY(ImGuiStyleVar_FramePadding, 0.f);
@@ -478,7 +478,7 @@ void Image::draw_colorspace()
             "might come from various sources (ICC profiles, CICP tags, structured metadata provided by the image "
             "loading library). If no color profile is found, HDRView assumes BT.709/sRGB primaries with a D65 "
             "whitepoint, and an sRGB transfer function for SDR images.";
-        // a profile named by CICP codes carries them in its name, which the tooltip spells out in a table
+        // a profile named by CICP codes includes them in its name, which the tooltip lists in a table
         std::function<void()> cicp_table;
         if (const auto codes = CICPProfile::from_name(profile))
             cicp_table = [fields = codes->fields()]
@@ -688,9 +688,9 @@ void Image::draw_colorspace()
         ImGui::Unindent(ImGui::GetStyle().CellPadding.x);
         ImGui::PE::End();
 
-        // Otherwise the diagram follows the table rather than spanning a row of it, where the column boundary's
-        // resize handle, which runs the table's whole height, would take the drags meant for the plot. It is drawn
-        // under the IDs the row has, so the plot keeps its pan and zoom when the layout switches.
+        // Otherwise the diagram follows the table instead of spanning a row of it, where the column boundary's
+        // resize handle, which spans the table's height, would capture drags meant for the plot. We draw it under
+        // the row's IDs, so the plot keeps its pan and zoom when the layout changes.
         if (!diagram_fits_in_value_column)
         {
             ImGui::PushID("Colorspace");

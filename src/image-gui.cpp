@@ -45,8 +45,8 @@ void Image::draw_layer_groups(const Layer &layer, int img_idx, int &id_, bool is
         if (!group.visible)
             continue;
 
-        // The group on screen, and the group's membership of the multi-selection: two different things,
-        // and a row can be either without being the other.
+        // the displayed group and membership of the multi-selection are independent; a row can be either
+        // without the other
         bool is_current_channel   = is_current && selected_group == layer.groups[g];
         bool is_reference_channel = is_reference && reference_group == layer.groups[g];
         bool is_selected_channel  = is_group_selected(layer.groups[g]);
@@ -67,9 +67,9 @@ void Image::draw_layer_groups(const Layer &layer, int img_idx, int &id_, bool is
                                                 is_selected_channel);
                        });
 
-        // Right-clicking a group points at it without selecting it, so a lone depth channel can be deleted
-        // while a color stays on screen. Right-clicking one that is already selected covers the whole
-        // selection instead; see HDRViewApp::target_groups().
+        // Right-clicking a group targets it without selecting it, so the user can delete a lone depth channel
+        // while a color group stays displayed. Right-clicking a selected group targets the whole selection
+        // instead; see HDRViewApp::target_groups().
         const int this_group = layer.groups[g];
 
         if (ImGui::BeginPopupContextItem())
@@ -77,8 +77,8 @@ void Image::draw_layer_groups(const Layer &layer, int img_idx, int &id_, bool is
             ImGui::TextDisabled("%s", name.c_str());
             ImGui::Separator();
 
-            // Drawn as if the group were already pointed at, so what each item says and whether it is
-            // offered match what choosing it would do on this image, which need not be the current one.
+            // We draw the menu as if the group were already targeted, so each item's label and enabled state
+            // match its effect on this image, which may not be the current one.
             hdrview()->with_target_group(
                 img_idx, this_group,
                 [&]
@@ -87,19 +87,19 @@ void Image::draw_layer_groups(const Layer &layer, int img_idx, int &id_, bool is
                     {
                         const auto &a = hdrview()->action(command);
 
-                        // The label says whether it is about to delete one channel, a group, or several;
-                        // the action's name stays put, since that is what addresses it.
+                        // the label states whether it deletes one channel, a group, or several; the action's
+                        // name stays fixed, since it identifies the action
                         auto         target = hdrview()->target_image();
                         const string label  = string(command) == "Delete channel group"
                                                   ? delete_channels_label(target, hdrview()->target_groups(target))
                                                   : a.names[0];
 
-                        // Spelled out as strings: imgui_ext declares a MenuItemEx taking std::string, and a
-                        // null here would bind to that and construct a string from nullptr.
+                        // explicit strings, since imgui_ext declares a MenuItemEx taking std::string, and a
+                        // null here would construct a string from nullptr
                         if (ImGui::MenuItemEx(label, a.icon, ImGui::GetKeyChordNameTranslated(a.chord), nullptr,
                                               a.enabled()))
-                            // Next frame: deleting a group rebuilds the layers and groups this loop is
-                            // walking.
+                            // next frame, since deleting a group rebuilds the layers and groups this loop
+                            // iterates over
                             hdrview()->post_to_main_thread(
                                 [command, img_idx, this_group]
                                 { hdrview()->invoke_action_on_group(command, img_idx, this_group); });
@@ -110,8 +110,8 @@ void Image::draw_layer_groups(const Layer &layer, int img_idx, int &id_, bool is
 
         if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
         {
-            // Shift on its own is the reference modifier, as it has always been; everything else is the
-            // selection, with ctrl/cmd to toggle one group and ctrl/cmd+shift to take a range.
+            // Shift alone sets the reference; the other modifiers change the selection, with ctrl/cmd to
+            // toggle one group and ctrl/cmd+shift to select a range.
             auto &io = ImGui::GetIO();
             if (io.KeyShift && !io.KeyCtrl)
             {
@@ -140,8 +140,8 @@ void Image::draw_layer_groups(const Layer &layer, int img_idx, int &id_, bool is
                 else
                     hdrview()->select_group_alone(img_idx, this_group);
 
-                // whatever is current now, which taking the current target out of the selection can hand to
-                // another image entirely
+                // the current group now, which may be on another image after removing the current target from
+                // the selection
                 hdrview()->set_image_textures();
             }
         }
@@ -472,7 +472,7 @@ void Image::draw_info()
         ImGui::PushStyleVarY(ImGuiStyleVar_FramePadding, 0.f);
         if (ImGui::PE::Begin("Image info", ImGuiTableFlags_ScrollY))
         {
-            // The column cannot be resized, so it is sized to the longest property name, in the font labels use
+            // the column cannot be resized, so we size it to the longest property name, in the labels' font
             float col_width = ImGui::CalcTextSize("Transparency override").x + ImGui::GetStyle().CellPadding.x;
 
             ImGui::TableSetupColumn("Property", ImGuiTableColumnFlags_WidthFixed, col_width);
@@ -495,8 +495,8 @@ void Image::draw_info()
             filtered_property("Display window",
                               fmt::format("[{}, {}) {} [{}, {})", display_window.min.x, display_window.max.x,
                                           ICON_MY_TIMES, display_window.min.y, display_window.max.y));
-            // An override says what it displaced, since contradicting a kind the file stated is not the
-            // same as filling in one nothing ever did.
+            // an override shows what it replaced, since contradicting a kind the file stated differs from
+            // supplying one the file omitted
             const string from_file = fmt::format("{}{}", transparency_type_name(transparency_from_file),
                                                  transparency_assumed ? " (assumed)" : "");
             filtered_property(
@@ -550,15 +550,15 @@ void Image::draw_info()
 
                             ImGui::EndCombo();
                         }
-                        // The text rows around this one end in ItemSpacing.y below their text (see
-                        // PE::WrappedText()); end this row the same way, so the gaps above and below it match.
+                        // The text rows around this one end with ItemSpacing.y below their text (see
+                        // PE::WrappedText()), so we end this row the same way and the gaps above and below match.
                         ImGui::Spacing();
 
                         if (!changed)
                             return false;
 
-                        // The premultiply happens in-place on load, so switching interpretation means reading
-                        // the image again; reload_image() carries the new setting through.
+                        // We premultiply in place on load, so switching interpretation requires reading the
+                        // image again; reload_image() applies the new setting.
                         hdrview()->reload_image(hdrview()->current_image());
                         return true;
                     },
@@ -747,8 +747,8 @@ void Image::draw_channel_stats()
 
     float exposure_gain = pow(2.f, hdrview()->exposure_live());
 
-    // Persisted per-row display mode. Module-static, so shared across all images, which only one image's
-    // stats being shown at a time makes safe.
+    // Persistent per-row display mode. It is static, so all images share it, which is safe because only one
+    // image's stats are shown at a time.
     constexpr auto                   raw_mode = ImGui::ChannelDisplayMode_Raw;
     static ImGui::ChannelDisplayMode mode_min = raw_mode, mode_avg = raw_mode, mode_max = raw_mode,
                                      mode_stddev = raw_mode, mode_nan = raw_mode, mode_inf = raw_mode,
@@ -764,9 +764,9 @@ void Image::draw_channel_stats()
         float4 displayed{0.f, 0.f, 0.f, 1.f};
         if (show_swatch)
         {
-            // The swatch goes through the tonemap and, in false-color mode, a colormap lookup that indexes
-            // with an integer, neither of which a NaN sample survives. The numbers beside it come from
-            // `raw` and still report what the file holds.
+            // The swatch goes through the tonemap and, in false-color mode, a colormap lookup with an integer
+            // index, and neither handles a NaN sample. The numbers beside it come from `raw` and still show the
+            // file's values.
             float4 finite{raw[0], raw[1], raw[2], raw[3]};
             for (int c = 0; c < 4; ++c)
                 if (!std::isfinite(finite[c]))
@@ -788,8 +788,8 @@ void Image::draw_channel_stats()
             tooltip);
     };
 
-    // Channel names as a row of their own, positioned via the PE table's value-column width, since a PE
-    // table has no shared header row. No left-column label: "Statistics" is in the SeparatorText above.
+    // Channel names in a row of their own, positioned by the PE table's value-column width, since a PE table
+    // has no header row. The left column is empty, since "Statistics" is in the SeparatorText above.
     ImGui::PE::Entry("",
                      [&]
                      {
