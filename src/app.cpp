@@ -106,9 +106,9 @@ void HDRViewApp::setup_window_and_backend(optional<bool> force_sdr)
     // m_params.dpiAwareParams.fontRenderingScale  = 0.5f;
 #endif
 
-    // Whether it is worth asking for a floating-point framebuffer at all. Only macOS can answer up front:
-    // hasEdrSupport() inspects the attached NSScreens' EDR headroom. Elsewhere the display's capabilities are
-    // window-scoped and there is no window yet, so we ask and find out afterwards (see m_float_buffer, set in
+    // Whether to request a floating-point framebuffer. Only macOS can tell in advance: hasEdrSupport() inspects
+    // the attached NSScreens' EDR headroom. Elsewhere the display's capabilities are window-scoped and there is
+    // no window yet, so we request one and check afterwards (see m_float_buffer, set in
     // PostInit_AddPlatformBackendCallbacks below).
     m_force_sdr = force_sdr.value_or(false);
     if (m_force_sdr)
@@ -123,22 +123,22 @@ void HDRViewApp::setup_window_and_backend(optional<bool> force_sdr)
     m_params.rendererBackendOptions.requestFloatBuffer = want_float_buffer;
 
 #if defined(GLFW_WAYLAND_COLOR_MANAGEMENT)
-    // Wayland only negotiates a color space for our surface if color management is enabled before
-    // glfwInit(), and it defaults off. Init hints are written to a file-static that glfwInit() copies in, so
-    // setting it here -- before HelloImGui::Run() -- is the documented way to do this from an application
-    // and needs no cooperation from Hello ImGui.
+    // Wayland negotiates a color space for our surface only if color management is enabled before glfwInit(),
+    // and it is off by default. Init hints are stored in a file-static that glfwInit() reads, so setting the
+    // hint here, before HelloImGui::Run(), is the documented way for an application to do this and requires no
+    // support from Hello ImGui.
     //
-    // Gated on wanting a float buffer: once color management is on, the compositor tags every surface's
-    // color space, not just float-buffer ones, so an ordinary SDR window could get negotiated into a
-    // non-default color space for no benefit.
+    // We enable it only with a float buffer: with color management on, the compositor tags every surface's
+    // color space, not only float-buffer ones, so an ordinary SDR window could end up in a non-default color
+    // space for no benefit.
     if (want_float_buffer)
         glfwInitHint(GLFW_WAYLAND_COLOR_MANAGEMENT, GLFW_TRUE);
 #endif
 
 #if defined(HELLOIMGUI_HAS_OPENGL) && !defined(__EMSCRIPTEN__)
-    // Our generated desktop shaders are GLSL 4.10 (see sokol_shdc_generate() in CMakeLists.txt), so
-    // request a matching context instead of Hello ImGui's default 3.3 core. GlslVersion is left
-    // alone: it configures ImGui's own shaders, whose default is still valid under 4.1 core.
+    // Our generated desktop shaders are GLSL 4.10 (see sokol_shdc_generate() in CMakeLists.txt), so we
+    // request a matching context instead of Hello ImGui's default 3.3 core. We leave GlslVersion unchanged,
+    // since it configures ImGui's own shaders, whose default is valid under 4.1 core.
     m_params.rendererBackendOptions.openGlOptions.MajorVersion = 4;
     m_params.rendererBackendOptions.openGlOptions.MinorVersion = 1;
 #endif
@@ -213,17 +213,17 @@ HDRViewApp::WindowSetupInfo HDRViewApp::setup_dockable_windows()
                                          if (auto img = current_image())
                                              return img->draw_colorspace();
                                      }};
-    // The vertical scrollbar is unconditional: the chromaticity diagram's height is locked to the available
-    // width, so a scrollbar toggling in and out would resize the diagram, which can toggle it again every frame.
+    // The vertical scrollbar is always shown: the chromaticity diagram's height follows the available width, so a
+    // scrollbar that appears and disappears would resize the diagram, which could toggle it again every frame.
     colorspace_window.imGuiWindowFlags =
         ImGuiWindowFlags_HorizontalScrollbar | ImGuiWindowFlags_AlwaysVerticalScrollbar;
 
-    // Hidden by default, like the log: an image with no history has nothing to show, and the Edit menu
-    // already names what undo and redo would do.
+    // hidden by default, like the log: an image without history has nothing to show, and the Edit menu already
+    // names what undo and redo would do
     DockableWindow history_window{"History", "RightBottomSpace", [this] { draw_history_window(); }, false};
 
-    // Hidden by default, like the history: an image with no annotations has nothing to show, and the tool
-    // palette is how the feature is reached.
+    // hidden by default, like the history: an image without annotations has nothing to show, and the user reaches
+    // the feature through the tool palette
     DockableWindow annotations_window{"Annotations", "RightBottomSpace",
                                       [this]
                                       {
@@ -232,8 +232,8 @@ HDRViewApp::WindowSetupInfo HDRViewApp::setup_dockable_windows()
                                       },
                                       false};
 
-    // Hidden by default: the toolbar's highlights button shows the same settings as a popup, and their pop-out
-    // button opens this panel in its place until it is closed.
+    // hidden by default: the toolbar's highlights button shows the same settings as a popup, whose pop-out
+    // button opens this panel instead until it is closed
     DockableWindow highlights_window{"Highlights", "RightSpace", [this] { draw_highlight_settings(true); }, false};
 
     DockableWindow log_window{
@@ -241,8 +241,8 @@ HDRViewApp::WindowSetupInfo HDRViewApp::setup_dockable_windows()
         [this] { ImGui::GlobalSpdLogWindow().draw(font("mono regular"), ImGui::GetStyle().FontSizeBase); }, false};
 
 #if !defined(__EMSCRIPTEN__)
-    // Both halves of this window are images that arrive without being opened: a folder being watched, and a
-    // renderer pushing pixels in. The window keeps its name so existing saved layouts still place it.
+    // Both halves of this window list images that arrive without being opened: a watched folder, and a renderer
+    // sending pixels. The window keeps its old name so that existing saved layouts still place it.
     DockableWindow watched_folders_window{"Watched Folders", "WatchedFoldersSpace", [this]
                                           {
 #if HDRVIEW_ENABLE_IPC
@@ -283,7 +283,7 @@ HDRViewApp::WindowSetupInfo HDRViewApp::setup_dockable_windows()
     m_highlights_window =
         highlights_window_it != m_params.dockingParams.dockableWindows.end() ? &*highlights_window_it : nullptr;
 
-    // Order here must match the order of dockableWindows above.
+    // the order here must match the order of dockableWindows above
     vector<DockableWindowExtraInfo> window_info = {{ImGuiKey_F6, ICON_MY_STATISTICS_WINDOW},
                                                    {ImGuiKey_F7, ICON_MY_FILES_WINDOW},
                                                    {ImGuiMod_Ctrl | ImGuiKey_I, ICON_MY_INFO_WINDOW},
@@ -298,9 +298,9 @@ HDRViewApp::WindowSetupInfo HDRViewApp::setup_dockable_windows()
 #endif
     };
 
-    // Left column: "Images" occupies the top 80%, "Watched Folders" the bottom 20%. Each dock space holds a
-    // single window, so auto-hide their tab bars. The right column is split off before the log, so the log
-    // runs under the image alone; its own bottom fifth holds the panels that belong to an image.
+    // Left column: "Images" in the top 80%, "Watched Folders" in the bottom 20%. Each dock space holds a single
+    // window, so we auto-hide their tab bars. We split off the right column before the log, so the log spans only
+    // the image; the right column's bottom fifth holds the per-image panels.
     std::vector<DockingSplit> docking_splits = {
         DockingSplit{"MainDockSpace", "ImagesSpace", ImGuiDir_Left, 0.2f, ImGuiDockNodeFlags_AutoHideTabBar},
         DockingSplit{"ImagesSpace", "WatchedFoldersSpace", ImGuiDir_Down, 0.2f, ImGuiDockNodeFlags_AutoHideTabBar},
@@ -309,8 +309,8 @@ HDRViewApp::WindowSetupInfo HDRViewApp::setup_dockable_windows()
         DockingSplit{"MainDockSpace", "LogSpace", ImGuiDir_Down, 0.25f}};
     m_params.dockingParams.dockingSplits = docking_splits;
 
-    // Builds an alternate layout from the same dockable windows as the default one, letting `customize`
-    // override each copy's dockSpaceName/isVisible/etc.
+    // Builds an alternate layout from the same dockable windows as the default one, where `customize` can
+    // override each copy's dockSpaceName, isVisible, etc.
     auto make_layout = [&](string name, vector<DockingSplit> splits, auto &&customize)
     {
         DockingParams p;
@@ -354,8 +354,8 @@ void HDRViewApp::setup_platform_backend_callbacks(vector<string> in_files)
 #if defined(HELLOIMGUI_USE_GLFW3)
     m_params.callbacks.PostInit_AddPlatformBackendCallbacks = [this, in_files]
     {
-        // GLFW's messages join HDRView's log, where a platform's lacking a feature (the web's GLFW reports each one
-        // as a warning, code 0) is a detail for the debug log rather than an error
+        // GLFW's messages go to HDRView's log, where a missing platform feature (the web's GLFW reports each one
+        // as a warning, code 0) is a debug message rather than an error
         glfwSetErrorCallback(
             [](int code, const char *description)
             {
@@ -372,7 +372,7 @@ void HDRViewApp::setup_platform_backend_callbacks(vector<string> in_files)
             });
 
 #if !defined(__EMSCRIPTEN__)
-        // a web page's drops reach hdrview_loadfile() through the page's own handler instead
+        // on the web, the page's own handler passes drops to hdrview_loadfile()
         spdlog::trace("Registering glfw drop callback");
         glfwSetDropCallback((GLFWwindow *)m_params.backendPointers.glfwWindow,
                             [](GLFWwindow *, int count, const char **filenames)
@@ -385,8 +385,8 @@ void HDRViewApp::setup_platform_backend_callbacks(vector<string> in_files)
 #endif
 
 #if !defined(__EMSCRIPTEN__)
-        // Without file dialogs no file can be opened or saved through the menus, which is better learned now than
-        // with work to save, so this is an error, and their actions are disabled saying why.
+        // Without file dialogs, the menus cannot open or save files, which the user should learn now rather than
+        // with work to save, so we log an error and disable their actions with the reason.
         const auto disable = [this](std::initializer_list<const char *> names, const std::string &why)
         {
             for (const char *name : names)
@@ -413,12 +413,12 @@ void HDRViewApp::setup_platform_backend_callbacks(vector<string> in_files)
         }
 #endif
 
-        // Hello ImGui clears requestFloatBuffer when the request could not be satisfied, so by now this is
-        // the achieved framebuffer, not the one we asked for.
+        // Hello ImGui clears requestFloatBuffer when the request could not be satisfied, so this is now the
+        // framebuffer we got, not the one we requested.
         m_float_buffer = m_params.rendererBackendOptions.requestFloatBuffer;
         spdlog::info("Got a {} framebuffer.", m_float_buffer ? "floating-point precision" : "standard precision");
 
-        // Seed the display color space before the first frame; update_colorpass() re-queries it every frame.
+        // initialize the display color space before the first frame; update_colorpass() queries it every frame
         m_display_cs = query_display_colorspace(m_params.backendPointers.glfwWindow);
         spdlog::info("Display color space is {} ({} HDR).", m_display_cs.name(),
                      supports_hdr() ? "supports" : "does not support");
@@ -502,8 +502,8 @@ void HDRViewApp::setup_persistence_callbacks(optional<float> force_exposure, opt
 
         if (force_exposure.has_value())
             m_exposure_live = m_exposure = *force_exposure;
-        // Only the floor: gamma is inverted before use, so zero divides by zero and a negative value sends
-        // a black pixel to infinity. Large values are just steep curves and are left alone.
+        // Only a lower bound: we invert gamma before use, so zero would divide by zero and a negative value would
+        // map black to infinity. Large values give steep power curves and need no bound.
         if (force_gamma.has_value())
             m_gamma_live = m_gamma = std::max(MIN_GAMMA, *force_gamma);
         if (force_dither.has_value())
@@ -524,9 +524,9 @@ void HDRViewApp::setup_persistence_callbacks(optional<float> force_exposure, opt
                      ImGui::GetIO().ConfigMacOSXBehaviors ? "Apple" : "Windows/Linux");
     };
 
-    // Every request to quit (the Quit command, and the window's close button, Cmd-Q or Alt-F4, which Hello ImGui
-    // passes here from its event polling) asks first when images have unsaved edits: it is refused, and the
-    // "Discard unsaved changes?" prompt quits once answered. No ImGui calls here, since polling precedes the frame.
+    // When images have unsaved edits, we refuse every request to quit (the Quit command, and the window's close
+    // button, Cmd-Q or Alt-F4, which Hello ImGui passes here from its event polling) and show the "Discard unsaved
+    // changes?" prompt, which quits once confirmed. This makes no ImGui calls, since polling precedes the frame.
     m_params.callbacks.ConfirmExit = [this]
     {
         if (!any_image_modified())
@@ -552,10 +552,10 @@ void HDRViewApp::setup_persistence_callbacks(optional<float> force_exposure, opt
 
         save_user_settings();
 
-        // Stop the thread pool here rather than in its static destructor: that destructor's ordering against
-        // other statics (e.g. spdlog's logger registry, which worker threads touch) is unspecified, so a
-        // shutting-down worker could race the destruction of globals it depends on. try_singleton() is a
-        // no-op if the pool was never used.
+        // We stop the thread pool here rather than in its static destructor, since the order of that destructor
+        // relative to other statics (e.g. spdlog's logger registry, which worker threads use) is unspecified, and
+        // a worker shutting down could race the destruction of globals it uses. try_singleton() does nothing if
+        // the pool was never used.
         if (auto *pool = stp::ThreadPool::try_singleton())
             pool->stop();
     };
@@ -625,8 +625,8 @@ void HDRViewApp::apply_user_settings(const json &j)
     m_dither         = j.value<bool>("dither", m_dither);
     m_file_list_mode = clamp<int>(j.value<int>("file list mode", m_file_list_mode), 0, 2);
     m_short_names    = j.value<bool>("short names", m_short_names);
-    // "draw clip warnings" is the older key, a single toggle covering both ends; fall back to it
-    // so settings written by an earlier version still take effect
+    // "draw clip warnings" is the older key, a single toggle for both ends; we read it as a fallback so that
+    // settings from an earlier version still apply
     if (j.contains("draw clip warnings"))
         m_clip_warnings = bool2{j.value<bool>("draw clip warnings", false)};
     m_clip_warnings    = j.value<bool2>("clip warnings", m_clip_warnings);
@@ -634,8 +634,8 @@ void HDRViewApp::apply_user_settings(const json &j)
     m_clip_range       = j.value<float2>("clip range", m_clip_range);
     m_histogram_height = j.value<float>("histogram height", m_histogram_height);
     chromaticity_overlays().from_json(j.value<json>("chromaticity diagram", json::object()));
-    // Clamped: it indexes pixel_color_widget()'s current/reference/composite choices, and the
-    // settings file is ordinary user-editable text.
+    // clamped, since it indexes pixel_color_widget()'s current/reference/composite choices, and the user can
+    // edit the settings file
     m_status_pixel_target = clamp<int>(j.value<int>("status pixel target", m_status_pixel_target), 0, 2);
     m_x_scale             = clamp<int>(j.value<int>("histogram x scale", m_x_scale), 0, AxisScale_COUNT - 1);
     m_y_scale             = clamp<int>(j.value<int>("histogram y scale", m_y_scale), 0, AxisScale_COUNT - 1);
@@ -682,11 +682,11 @@ void HDRViewApp::setup_imgui_style_callbacks()
 
 void HDRViewApp::wake_event_loop()
 {
-    // glfwPostEmptyEvent() is the one GLFW entry point documented as callable from any thread, which is what
-    // makes this usable from the IPC receive thread. The web build has no GLFW here, and its frame loop is
-    // driven by the browser rather than by events.
+    // glfwPostEmptyEvent() is the only GLFW function documented as callable from any thread, so this works from
+    // the IPC receive thread. The web build has no GLFW here, and the browser runs its frame loop instead of
+    // window events.
 #if defined(HELLOIMGUI_USE_GLFW3)
-    // Nothing to wake before the window exists, and calling into GLFW that early is an error.
+    // there is nothing to wake before the window exists, and calling GLFW that early is an error
     if (m_params.backendPointers.glfwWindow)
         glfwPostEmptyEvent();
 #endif
@@ -703,7 +703,7 @@ void HDRViewApp::post_to_main_thread(std::function<void()> f)
 
 void HDRViewApp::drain_main_thread_queue()
 {
-    // Swap the queue out under the lock and run the callables without it: they reach back into the app, and
+    // We swap the queue out under the lock and run the callables without it, since they call into the app, and
     // work they post belongs to the next frame.
     std::vector<std::function<void()>> todo;
     {
@@ -719,7 +719,7 @@ void HDRViewApp::drain_main_thread_queue()
         }
         catch (const std::exception &e)
         {
-            // one bad task must not take the frame down with it
+            // one failing task must not abort the frame
             spdlog::error("Exception while running main-thread task: {}", e.what());
         }
     }
@@ -735,7 +735,7 @@ void HDRViewApp::setup_frame_callbacks()
             m_clipboard = nullptr;
 
 #if HDRVIEW_ENABLE_IPC
-        // See m_ipc_listen_requested: the toggle's Action needs a bool, but the socket is the truth.
+        // see m_ipc_listen_requested: the toggle's Action needs a bool, but the socket determines the state
         m_ipc_listen_requested = m_ipc_server.is_listening();
 #endif
 
@@ -743,7 +743,7 @@ void HDRViewApp::setup_frame_callbacks()
 
         for (auto &d : m_dialogs) d->draw(d->open);
 
-        // a tool's icon is that of its selected variant, as the annotate tool's is the shape it draws
+        // a tool's icon is that of its selected variant, e.g. the annotate tool shows the shape it draws
         for (const auto &tool : m_toolbox.tools) action(tool->info().name).icon = tool->info().icon;
         ToolContext ctx = tool_context();
         annotate_tool(m_toolbox).frame(ctx);
@@ -764,8 +764,8 @@ void HDRViewApp::setup_frame_callbacks()
         m_image_loader.get_loaded_images(
             [this](ImagePtr new_image, ImagePtr to_replace, bool should_select)
             {
-                // A replacement whose target has gone was a reload of an image closed while it was still
-                // loading; appending it would put back the image that was just closed.
+                // a replacement without its target is a reload of an image the user closed while it was loading;
+                // appending it would restore the closed image
                 const int idx = to_replace ? image_index(to_replace) : -1;
                 if (to_replace && !is_valid(idx))
                 {
@@ -784,7 +784,7 @@ void HDRViewApp::setup_frame_callbacks()
 
                 if (is_valid(idx))
                 {
-                    // The reloaded file is the same picture, so the user's markup over it still applies.
+                    // the reloaded file shows the same picture, so the user's annotations still apply
                     new_image->annotations = to_replace->annotations;
                     m_images[idx]          = new_image;
                 }
@@ -839,8 +839,8 @@ void HDRViewApp::setup_dialogs(const vector<string> &in_files)
         make_unique<PopupDialog>("Replace session?", [this](bool &open) { draw_confirm_load_session_dialog(open); }));
     m_dialogs.push_back(make_unique<PopupDialog>("Discard unsaved changes?",
                                                  [this](bool &open) { draw_confirm_discard_dialog(open); }));
-    // Taken before PostInit loads the saved settings, so these are the defaults a reset returns to; only the
-    // verbosity is set by then, from the command line.
+    // We take these before PostInit loads the saved settings, so a reset restores them; by then only the
+    // verbosity is set, from the command line.
     json defaults         = user_settings();
     defaults["verbosity"] = ImGui::DefaultLogVerbosity;
     m_dialogs.push_back(make_unique<PopupDialog>(
@@ -885,8 +885,8 @@ void HDRViewApp::setup_dialogs(const vector<string> &in_files)
                 ImGui::CloseCurrentPopup();
             ImGui::EndPopup();
         }));
-    // Every command that has one, so a dialog cannot be forgotten when a command is added, and all of
-    // them wear the same shell, subject selector and footer; see draw_edit_command_dialog().
+    // We register every command's dialog here, so a new command's dialog is not forgotten, and all of them use
+    // the same shell, subject selector and footer; see draw_edit_command_dialog().
     for (auto &cmd : m_edit_commands)
         if (cmd->info().has_dialog || cmd->info().may_ask)
         {
@@ -1061,10 +1061,9 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
         const auto always_enabled = []() { return true; };
         const auto if_img         = [this]() { return current_image() != nullptr; };
 
-        // The emscripten GLFW port calls preventDefault() on every key it receives except cut/copy/paste, so
-        // on the web HDRView's chords reach it -- but only the ones the browser delivers at all. Ctrl/Cmd+Q,
-        // +W and +Shift+W never reach the page, so leaving them bound would advertise a shortcut that quits
-        // the browser or closes the tab.
+        // The emscripten GLFW port calls preventDefault() on every key it receives except cut/copy/paste, so on
+        // the web HDRView receives its chords, but only those the browser delivers. Ctrl/Cmd+Q, +W and +Shift+W
+        // never reach the page, so binding them would show a shortcut that quits the browser or closes the tab.
 #if defined(__EMSCRIPTEN__)
         constexpr bool k_browser_reserved = true;
 #else
@@ -1073,14 +1072,14 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
         using ImGui::Action;
         auto add = [this](const Action &a)
         {
-            // Actions are keyed by their primary name, so registering one twice silently replaces the first.
+            // actions are keyed by their primary name, so registering one twice replaces the first
             if (m_actions.count(a.names[0]))
                 spdlog::error("Action '{}' is registered more than once; the earlier one is unreachable.", a.names[0]);
             m_actions[a.names[0]] = a;
         };
         add(Action{{"Open image..."}, ICON_MY_OPEN_IMAGE, ImGuiMod_Ctrl | ImGuiKey_O, 0, [this]() { open_image(); }});
 
-        // Paste does the same when no image is open
+        // paste does the same when no image is open
         add(Action{{"From clipboard", "New image from clipboard", "Create image from clipboard", "Paste as new image"},
                    ICON_MY_PASTE,
                    ImGuiKey_None,
@@ -1376,8 +1375,8 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    "Reset the exposure and blackpoint offset to 0."});
         add(Action{
             {"Reverse colormap"}, ICON_MY_INVERT_COLORMAP, 0, 0, []() {}, always_enabled, false, &m_reverse_colormap});
-        // Registered unconditionally: there is no window yet to ask about HDR, and the answer changes as the
-        // window moves between monitors. The enabled predicate consults supports_hdr() live instead.
+        // We always register this, since there is no window yet to query for HDR, and the answer changes as the
+        // window moves between monitors. The enabled predicate calls supports_hdr() instead.
         add(Action{{"Clamp to LDR"},
                    ICON_MY_CLAMP_TO_LDR,
                    ImGuiMod_Ctrl | ImGuiKey_L,
@@ -1390,7 +1389,7 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    ICON_MY_BRIGHTNESS_CONTRAST,
                    0,
                    0,
-                   // turning the rolloff on turns the clip off, which would otherwise hide it
+                   // enabling the rolloff disables the clip, which would otherwise hide it
                    [this]()
                    {
                        if (m_rolloff_settings.enabled)
@@ -1495,8 +1494,8 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    },
                    always_enabled});
 
-        // The tools are a radio group: each callback routes through Toolbox::select(), which clears the other
-        // tools' selected flags.
+        // the tools are a radio group: each callback calls Toolbox::select(), which clears the other tools'
+        // selected flags
         for (int i = 0; i < MouseMode_COUNT; ++i)
         {
             const Tool::Info &info = m_toolbox[i].info();
@@ -1511,7 +1510,7 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                                m_toolbox[i].next_variant();
                                action(m_toolbox[i].info().name).icon = m_toolbox[i].info().icon;
                            }
-                           // also for the selected tool, whose button has just toggled its selected flag off
+                           // also for the selected tool, whose button just cleared its selected flag
                            m_toolbox.select(i);
                        },
                        always_enabled,
@@ -1576,8 +1575,8 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    "Regularly monitor opened files and folders, loading new files, and reloading existing files when "
                    "changes are detected."});
 #if HDRVIEW_ENABLE_IPC
-        // The generic action-to-palette mapping flips p_selected and then calls this, so the callback acts
-        // on the flipped value and set_ipc_listening() settles it back if the port could not be bound.
+        // The generic action-to-palette mapping toggles p_selected and then calls this, so the callback uses
+        // the toggled value, and set_ipc_listening() restores it if the port could not be bound.
         add(Action{{"Listen for image updates"},
                    ICON_MY_WATCH_CHANGES,
                    ImGuiKey_None,
@@ -1660,9 +1659,9 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                            {
                                if (group.num_channels >= 3 && !should_include[m_channel][c])
                                    continue;
-                               // A summary's min/max already leave out NaNs, infinities and FLT_MAX-style
-                               // markers (see PixelStats::is_marker()); a channel with no measurements at
-                               // all still holds the infinities its summary starts at.
+                               // A summary's min/max already exclude NaNs, infinities and FLT_MAX-style
+                               // markers (see PixelStats::is_marker()); a channel without measurements still
+                               // has the infinities its summary is initialized with.
                                const auto &s = img->channels[group.channels[c]].get_stats()->summary;
                                if (!isfinite(s.minimum) || !isfinite(s.maximum))
                                    continue;
@@ -1670,8 +1669,8 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                                maximum = std::max(maximum, s.maximum);
                            }
 
-                           // Nothing measured, or every measurement the same value: dividing by that span
-                           // sends the exposure to infinity or NaN, from which no adjustment recovers.
+                           // With no measurements, or all of equal value, dividing by the span would make the
+                           // exposure infinite or NaN, which no later adjustment can undo.
                            if (!(maximum > minimum))
                                return;
 
@@ -1828,7 +1827,7 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    if_img});
 
         //
-        // Editing. Every one of these goes through modify_image(); see src/app-edit.cpp.
+        // Editing. Each of these goes through modify_image(); see src/app-edit.cpp.
         //
         add(Action{{"Undo"},
                    ICON_MY_UNDO,
@@ -1843,8 +1842,8 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    [this]() { redo(); },
                    [this]() { return can_step_history(current_image(), true); }});
 
-        // Every edit, from the one list that owns them. What each is called, what it looks like and what
-        // it does are the command's own business; all that is registered here is the way in.
+        // every edit, from the list that stores them; each command defines its name, appearance and effect,
+        // and we only register the action here
         for (auto &cmd : m_edit_commands)
         {
             EditCommand *c    = cmd.get();
@@ -2061,7 +2060,7 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    [if_img, this]() { return if_img() && m_roi.has_volume(); },
                    false,
                    &m_auto_fit_selection});
-        // the view's, which leaves the image as it is; the Edit menu's Flip image commands mirror the pixels
+        // the view's flip, which leaves the image unchanged; the Edit menu's Flip image commands mirror the pixels
         add(Action{{"Mirror view horizontally", "Flip view horizontally"},
                    ICON_MY_MIRROR_VIEW_HORIZ,
                    ImGuiKey_H,
@@ -2085,9 +2084,9 @@ void HDRViewApp::process_shortcuts()
 {
     // spdlog::trace("Processing shortcuts (frame: {})", ImGui::GetFrameCount());
 
-    // Keyboard navigation (Tab, the arrows, Space) only while a modal dialog is open, when the shortcuts below stand
-    // down: elsewhere the arrows are the app's own, which navigation would take over in a focused panel. The
-    // dialogs this reads are the previous frame's, so navigation starts the frame after one opens.
+    // We enable keyboard navigation (Tab, the arrows, Space) only while a modal dialog is open, when the shortcuts
+    // below are disabled; elsewhere the arrows are the app's shortcuts, which navigation would capture in a focused
+    // panel. We check the previous frame's dialogs, so navigation starts the frame after one opens.
     auto &io = ImGui::GetIO();
     if (ImGui::AnyModalDialogOpen())
         io.ConfigFlags |= ImGuiConfigFlags_NavEnableKeyboard;
@@ -2096,10 +2095,9 @@ void HDRViewApp::process_shortcuts()
 
     for (auto &a : m_actions)
         if (a.second.chord)
-            // Held off while something is taking typed characters, so a letter meant for a text field is not
-            // also read as a shortcut, and while a modal dialog is open, so its keys do not also act behind it.
-            // Not conditioned on keyboard navigation being idle: arriving from the command palette or a dialog
-            // leaves navigation showing.
+            // Disabled during text entry, so a letter typed into a text field does not also trigger a shortcut,
+            // and while a modal dialog is open, so its keys do not also act behind it. Keyboard navigation need
+            // not be idle, since coming from the command palette or a dialog leaves navigation active.
             if (a.second.enabled() && !ImGui::GetIO().WantTextInput && !ImGui::AnyModalDialogOpen() &&
                 ImGui::GlobalShortcut(a.second.chord, a.second.flags))
             {

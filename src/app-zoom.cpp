@@ -24,8 +24,8 @@ Box2f previewed_window(const EditPreview &preview, const ConstImagePtr &img)
     Mirrors a pixel coordinate about a display window, along whichever axes are flipped.
 
     Pixel coordinates are continuous, with pixel \c i covering <tt>[i, i+1)</tt>, so the mirror of the
-    whole window <tt>[0, max)</tt> is <tt>max - p</tt> -- the same convention image_position() hands the
-    shader. The involution makes pixel_at_vp_pos() and vp_pos_at_pixel() inverses whether flipped or not.
+    whole window <tt>[0, max)</tt> is <tt>max - p</tt>, the same convention image_position() passes to the
+    shader. Since this is an involution, pixel_at_vp_pos() and vp_pos_at_pixel() are inverses, flipped or not.
 */
 float2 HDRViewApp::flip_pixel(float2 pixel, const Box2f &display_window) const
 { return select(m_flip, display_window.max - pixel, pixel); }
@@ -44,8 +44,8 @@ float2 HDRViewApp::vp_pos_at_pixel(float2 pixel, const Box2f &display_window) co
 
 void HDRViewApp::set_zoom(float zoom)
 {
-    // The fit-to-window ratios divide by a window's size, zero for a degenerate one, and clamp() passes the
-    // resulting NaN straight through, since both of its comparisons are false for one.
+    // The fit-to-window ratios divide by a window's size, which is zero for a degenerate window, and clamp()
+    // passes the resulting NaN through, since both of its comparisons are false for NaN.
     m_zoom = std::isfinite(zoom) ? clamp(zoom, MIN_ZOOM, MAX_ZOOM) : 1.f;
 }
 
@@ -108,8 +108,8 @@ void HDRViewApp::zoom_at_vp_pos(float amount, float2 focus_vp_pos)
     reposition_pixel_to_vp_pos(focus_vp_pos, focused_pixel);
 }
 
-/// Nudge that keeps float error in log2() from rounding a power-of-two zoom to the wrong side of itself.
-/** Far too small to reach the neighboring stop. */
+/// An offset that prevents float error in log2() from rounding a power-of-two zoom to the wrong side.
+/** It is far too small to reach the neighboring stop. */
 static constexpr float k_zoom_step_epsilon = 1e-4f;
 
 void HDRViewApp::zoom_in()
@@ -146,15 +146,15 @@ float HDRViewApp::pixel_ratio() const { return ImGui::GetIO().DisplayFramebuffer
 float2 HDRViewApp::center_offset(const Box2f &display_window) const
 {
     const Box2f dw{display_window.min * m_zoom, display_window.max * m_zoom};
-    // Center the display window in the viewport. Unflipped, the mapping is zoom*pixel + offset, so the
-    // window's min corner has to be pulled back to the viewport's margin; flipped, it is
+    // We center the display window in the viewport. Unflipped, the mapping is zoom*pixel + offset, so we must
+    // shift the window's min corner back to the viewport's margin; flipped, it is
     // zoom*(display_window.max - pixel) + offset, which already puts that corner at zero.
     return (viewport_size() - dw.size()) / 2.f - select(m_flip, float2{0.f}, dw.min);
 }
 
-// The quad the image shader samples an image over spans its data window, uv 0 at the min corner and uv 1 at
-// the max one. Both ends come from vp_pos_at_pixel(), so the drawn image, the overlays and the pixel readouts
-// share one transform, including the display window a flip mirrors about, always the current image's.
+// The quad over which the image shader samples an image spans its data window, with uv 0 at the min corner and
+// uv 1 at the max corner. Both ends come from vp_pos_at_pixel(), so the drawn image, the overlays and the pixel
+// readouts share one transform, including the display window a flip mirrors about, always the current image's.
 float2 HDRViewApp::image_position(ConstImagePtr img) const
 {
     const Box2f dw = img ? Box2f{img->data_window} : Box2f{{0, 0}, {0, 0}};
@@ -228,8 +228,8 @@ float4 HDRViewApp::tonemap_value(float4 value, const Rolloff &rolloff) const
 void HDRViewApp::calculate_viewport()
 {
     auto &io = ImGui::GetIO();
-    // The viewport is the central dockspace node, falling back to the whole window before the dockspace
-    // exists. Both are in logical pixels, the same space as io.DisplaySize and ImGui's MousePos.
+    // The viewport is the central dockspace node, or the whole window before the dockspace exists. Both are in
+    // logical pixels, the same space as io.DisplaySize and ImGui's MousePos.
     spdlog::trace("DisplayFramebufferScale: {}, DpiWindowSizeFactor: {}, FontScaleDpi: {}",
                   float2{io.DisplayFramebufferScale}, DpiWindowSizeFactor(), ImGui::GetStyle().FontScaleDpi);
     m_viewport_min  = {0.f, 0.f};
@@ -245,16 +245,16 @@ void HDRViewApp::calculate_viewport()
 /// One notch of a discrete mouse wheel, in the units a precise scrolling device reports.
 static constexpr float k_units_per_notch = 10.f;
 
-/// Frames without any wheel input after which the next event is taken to start a fresh gesture.
+/// The number of frames without wheel input after which we treat the next event as a new gesture.
 static constexpr int k_scroll_gesture_gap = 10;
 
-/// Puts a wheel delta on one scale, whichever kind of device produced it.
+/// Converts a wheel delta to one scale, for any kind of device.
 /**
-    Every backend HDRView builds against reports a discrete wheel as one whole unit per notch, and a precise
-    device (a trackpad) as a stream of small fractions adding up to many units over a gesture. Nothing but
-    the magnitude tells the two apart, so a whole-numbered delta is taken for notches and brought up to the
-    rate the fractions arrive at. The classification is latched for the length of a gesture, so a precise
-    device landing on a whole unit part way through one doesn't jump a frame.
+    Every backend HDRView supports reports a discrete wheel as one whole unit per notch, and a precise device
+    (a trackpad) as a stream of small fractions adding up to many units over a gesture. Only the magnitude
+    distinguishes the two, so we treat a whole-numbered delta as notches and scale it to the rate of the
+    fractions. We keep the classification for the length of a gesture, so a precise device that reports a
+    whole unit partway through does not cause a jump.
 */
 static float2 scroll_units(float2 wheel)
 {
@@ -290,7 +290,7 @@ void HDRViewApp::handle_mouse_interaction()
     if (!current_image())
         return;
 
-    // let the selected tool respond to this frame's input
+    // the selected tool processes this frame's input
     auto update_tool = [this]
     {
         // A dialog may edit the image, so we first finish what the tool has in progress. We do not for a menu or
@@ -301,9 +301,9 @@ void HDRViewApp::handle_mouse_interaction()
         m_toolbox.current().update(ctx);
     };
 
-    // A save or edit dialog is modal but lets the viewport be panned and zoomed around it: where the mouse is over the
-    // viewport and no window (under a modal, only it and its popups can be hovered), and for a drag only if it began
-    // there. The dialog is the one shown last frame, since this runs before this frame's dialogs.
+    // A save or edit dialog is modal, but the user can still pan and zoom the viewport around it: when the mouse is
+    // over the viewport and no window (under a modal, only it and its popups can be hovered), and for a drag only if
+    // it began there. We check last frame's dialog, since this runs before this frame's dialogs.
     bool navigate_only = false, may_scroll = true, may_drag = true;
     if (io.WantCaptureMouse)
     {
@@ -312,7 +312,7 @@ void HDRViewApp::handle_mouse_interaction()
         if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         {
             m_dragging_around_dialog = around;
-            // a drag begun on a preview that takes drags steers it to the end, and one begun beside it pans
+            // a drag that begins on a preview that responds to drags controls it until release; one beside it pans
             const auto at      = preview_uv(vp_pos_at_app_pos(io.MousePos));
             m_steering_preview = around && at && all(gequal(*at, float2{0.f})) && all(lequal(*at, float2{1.f}));
         }
@@ -324,7 +324,7 @@ void HDRViewApp::handle_mouse_interaction()
             update_tool();
             return;
         }
-        // a drag of one of the dialog's own widgets, carried out over the viewport, is the widget's
+        // a drag of one of the dialog's widgets that moves over the viewport belongs to the widget
         may_drag   = m_dragging_around_dialog;
         may_scroll = around && (m_dragging_around_dialog || !ImGui::IsMouseDown(ImGuiMouseButton_Left));
     }
@@ -347,15 +347,15 @@ void HDRViewApp::handle_mouse_interaction()
     // under a dialog or while Space is held, ctx.hovered is false and a drag pans the view, as under the pan and
     // zoom tool
     update_tool();
-    // the cursor for moving something: an open hand on macOS, four arrows elsewhere
+    // the move cursor: an open hand on macOS, four arrows elsewhere
     if ((space_pans() || m_toolbox.mode == MouseMode_PanZoom) && mouse_over_viewport())
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
     if (navigate_only || space_pans() || m_toolbox.mode == MouseMode_PanZoom)
     {
         if (may_drag && ImGui::IsMouseDragging(ImGuiMouseButton_Left))
         {
-            // A drag begun on a preview that takes drags steers it, from where the drag last was to where it is, in
-            // the uv of the image previewed; Alt pans the view over it instead.
+            // A drag that began on a preview that responds to drags moves it by the drag's motion, in the uv of
+            // the previewed image; with Alt, the drag pans the view instead.
             const float2 delta{ImGui::GetMouseDragDelta(ImGuiMouseButton_Left)};
             bool         steered = false;
             if (m_steering_preview && !ImGui::IsKeyDown(ImGuiMod_Alt) && m_active_touches < 2)
@@ -367,9 +367,9 @@ void HDRViewApp::handle_mouse_interaction()
                               p->command->drag_preview(*from, *to, previewed_window(*p, current_image()).size());
                 }
 
-            // A second finger means a pinch, while the first still drives a synthesized left-drag, so
-            // panning would fight the zoom. The drag is consumed meanwhile: left to accumulate, it would
-            // pan by the whole pinch's travel the moment a finger lifts.
+            // A second finger means a pinch, while the first still produces a synthesized left-drag, so panning
+            // would conflict with the zoom. We consume the drag meanwhile; otherwise it would accumulate and pan
+            // by the whole pinch's motion when a finger lifts.
             if (!steered && m_active_touches < 2)
             {
                 cancel_autofit = true;
@@ -390,8 +390,8 @@ void HDRViewApp::touch_gesture(int num_touches, float scale, float2 from_app_pos
     if (scale == 1.f && from_app_pos == to_app_pos)
         return;
 
-    // Pin whatever the fingers' midpoint was over to wherever that midpoint has moved, and magnify by the
-    // ratio their separation grew by, so the image stays under the fingers.
+    // We move the point under the fingers' previous midpoint to the new midpoint, and scale by the ratio of
+    // their separations, so the image stays under the fingers.
     const float2 to    = vp_pos_at_app_pos(to_app_pos);
     const float2 pixel = pixel_at_vp_pos(vp_pos_at_app_pos(from_app_pos));
     set_zoom(scale * m_zoom);

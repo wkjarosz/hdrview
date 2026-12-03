@@ -43,9 +43,9 @@ using namespace HelloImGui;
 void HDRViewApp::pixel_color_widget(const int2 &pixel, int &color_mode, int which_image, bool allow_copy, float width,
                                     const string &trailing_label, const std::function<void()> &extra_popup_items) const
 {
-    // Shares ImGui::ChannelValuesRow with Image::draw_channel_stats(). Pixel rows offer the full mode set:
-    // a "displayed color" is well-defined for any channel selection here, since rgba_pixel() reconstructs
-    // per group before tonemapping.
+    // Shares ImGui::ChannelValuesRow with Image::draw_channel_stats(). Pixel rows offer every mode, since a
+    // "displayed color" is well defined for any channel selection here: rgba_pixel() reconstructs each group
+    // before tonemapping.
     float4 raw           = pixel_value(pixel, true, which_image);
     float4 displayed     = linear_to_sRGB(pixel_value(pixel, false, which_image));
     float  exposure_gain = powf(2.f, m_exposure_live);
@@ -64,8 +64,8 @@ void HDRViewApp::pixel_color_widget(const int2 &pixel, int &color_mode, int whic
     }
     else if (which_image == 1)
     {
-        // Unlike Current, this doesn't early-return when absent: the row stays visible, just disabled --
-        // a null reference_image() already makes `inside` false below, as an out-of-bounds pixel does.
+        // Unlike Current, this does not return early when absent; the row stays visible but disabled, since a
+        // null reference_image() makes `inside` false below, as an out-of-bounds pixel does.
         if (reference_image())
         {
             auto &group = reference_image()->groups[reference_image()->active_group_index(Target_Secondary)];
@@ -77,13 +77,12 @@ void HDRViewApp::pixel_color_widget(const int2 &pixel, int &color_mode, int whic
             show_swatch = false;
     }
     else
-        // Composite is always the 4-channel blended visualization buffer, whatever the current image's
-        // channel groups are.
+        // Composite is always the 4-channel blended buffer, for any channel groups of the current image.
         inside = (current_image() && current_image()->contains(pixel)) ||
                  (reference_image() && reference_image()->contains(pixel));
 
-    // content_disabled, not an outer BeginDisabled: the row's popup (mode switching, copy) stays clickable
-    // when the sample itself is meaningless, and only the displayed values gray out.
+    // content_disabled, not an outer BeginDisabled, so the row's popup (mode switching, copy) stays clickable
+    // when the sample itself is meaningless, and only the displayed values are grayed out.
     ImGui::ChannelValuesRow(fmt::format("##pixel_color_{}", which_image).c_str(), &raw.x, &displayed.x, components,
                             ImGuiDataType_Float, "%g", exposure_gain, &color_mode, ImGui::ChannelDisplayMode_AllMask,
                             allow_copy, show_swatch, ImVec4{displayed.x, displayed.y, displayed.z, displayed.w},
@@ -94,7 +93,7 @@ void HDRViewApp::pixel_color_widget(const int2 &pixel, int &color_mode, int whic
 void HDRViewApp::draw_status_bar()
 {
     // HelloImGui applies the theme's default WindowPadding.y (8px, see theme.cpp) to this window before this
-    // callback runs, so set the starting cursor position from our own top margin.
+    // callback runs, so we set the starting cursor position from our own top margin.
     const float top_margin = HelloImGui::EmSize(0.25f);
 
     const float item_spacing = ImGui::GetStyle().ItemSpacing.x;
@@ -104,16 +103,16 @@ void HDRViewApp::draw_status_bar()
     ImGui::PushStyleVarY(ImGuiStyleVar_FramePadding, 1.f);
     ImGui::SetCursorPosY(top_margin + fpy);
     {
-        // drawn first so it sits at a fixed position at the far left, whatever transient content follows
+        // drawn first so it has a fixed position at the far left, regardless of the content that follows
         auto badge      = ImGui::GlobalSpdLogWindow().badge_state();
         bool has_unseen = badge.count > 0;
-        // Only warnings and above are surfaced in the bar itself; quieter activity still counts towards the
-        // tooltip and the click's scroll target.
+        // the bar shows only warnings and above; lower levels still count toward the tooltip and the click's
+        // scroll target
         bool show_badge  = has_unseen && badge.level >= spdlog::level::warn;
         bool log_visible = m_log_window && m_log_window->isVisible;
 
-        // the leading icon identifies this as "the log" (matching the Log window's menu-bar toggle icon) and
-        // is always an active button; only the message that follows is colored and iconed by severity
+        // the leading icon identifies the log (matching the Log window's menu-bar toggle icon) and is always an
+        // active button; only the message after it has a severity color and icon
         const string open_icon  = ICON_MY_LOG_WINDOW;
         const ImU32  open_color = ImGui::GetColorU32(ImGuiCol_Text);
 
@@ -126,8 +125,8 @@ void HDRViewApp::draw_status_bar()
         {
             msg_color = ImGui::GlobalSpdLogWindow().get_level_color(badge.level);
 
-            // truncated against its own fixed budget, not the space remaining on the line, so the message's
-            // width depends only on the badge's own state
+            // truncated to a fixed width, not to the space remaining on the line, so the message's width depends
+            // only on the badge's state
             string shown = badge.message;
             string ellipsis;
             while (!shown.empty() && ImGui::CalcTextSize((shown + ellipsis).c_str()).x > max_msg_w)
@@ -139,7 +138,7 @@ void HDRViewApp::draw_status_bar()
                                   shown.empty() ? "" : (" " + shown + ellipsis));
         }
 
-        // laid out and drawn manually: the leading icon and the message need different colors within one
+        // laid out and drawn manually, since the leading icon and the message have different colors within one
         // clickable region
         const ImVec2 open_size = ImGui::CalcTextSize(open_icon.c_str());
         const ImVec2 msg_size  = show_badge ? ImGui::CalcTextSize(message.c_str()) : ImVec2(0.f, 0.f);
@@ -147,8 +146,8 @@ void HDRViewApp::draw_status_bar()
                                   2 * ImGui::GetStyle().FramePadding.x,
                               ImGui::GetFrameHeight());
 
-        // reserve room for the worst case -- an icon-prefixed count plus a full-width message -- so whatever
-        // follows always lands at the same x as the badge's state changes
+        // reserve room for the widest case (an icon-prefixed count plus a full-width message), so the content
+        // after it stays at the same x as the badge's state changes
         badge_x    = ImGui::GetCursorPosX();
         reserved_w = open_size.x + inner_spacing + ImGui::CalcTextSize(ICON_MY_LOG_LEVEL_ERROR " 999").x + max_msg_w +
                      2 * ImGui::GetStyle().FramePadding.x;
@@ -202,7 +201,7 @@ void HDRViewApp::draw_status_bar()
     }
 
     // fixed zone right after the progress bar; drawn only if it fits before the right-aligned zone below,
-    // which it would otherwise overlap on a narrow window
+    // which it would otherwise overlap in a narrow window
     const float hover_x = progress_x + progress_w + item_spacing;
 
     // right-aligned zone: zoom info, plus (if shown) the idling checkbox and FPS counter
@@ -222,16 +221,16 @@ void HDRViewApp::draw_status_bar()
 
     if (current_image())
     {
-        // sized_text() right-aligns the zoom text within its reserved EmSize(10.f) column, so the boundary
-        // the hover info must clear is the text's visual start, not the column's (right_zone_x)
+        // sized_text() right-aligns the zoom text within its EmSize(10.f) column, so the hover info must end
+        // before the text's visual start, not the column's (right_zone_x)
         float  real_zoom     = m_zoom * pixel_ratio();
         int    numer         = (real_zoom < 1.0f) ? 1 : (int)round(real_zoom);
         int    denom         = (real_zoom < 1.0f) ? (int)round(1.0f / real_zoom) : 1;
         string zoom_str      = fmt::format("{:7.2f}% ({:d}:{:d})", real_zoom * 100, numer, denom);
         float  zoom_visual_x = right_zone_x + EmSize(10.f) - ImGui::CalcTextSize(zoom_str.c_str()).x;
 
-        // Just left of the zoom, a button for each axis the view mirrors, which the image itself does not, so a
-        // mirrored view is not taken for flipped pixels; clicking one stops mirroring that axis.
+        // Left of the zoom, we show a button for each axis the view mirrors, so a mirrored view is not mistaken for
+        // flipped pixels; clicking one stops mirroring that axis.
         struct Mirror
         {
             bool       &on;
@@ -258,13 +257,13 @@ void HDRViewApp::draw_status_bar()
 
         const float drag_size = EmSize(5.f);
         const float inner_sp  = ImGui::GetStyle().ItemInnerSpacing.x;
-        // width the color row is given below; also part of the fit test, so the zone is only drawn when
-        // coordinates, "=" and color row together clear the right-aligned zoom text
+        // the color row's width below; the fit test also uses it, so we draw the zone only when the
+        // coordinates, "=" and color row together fit before the right-aligned zoom text
         const float color_w = EmSize(18.f);
         const float hover_w = 2.f * drag_size + 2.f * inner_sp + EmSize(0.5f) + inner_sp + color_w;
 
-        // last_hovered_pixel() freezes at the last real hover, so the color widget below stays reachable
-        // while the cursor travels to it
+        // last_hovered_pixel() keeps the last hovered pixel, so the color widget below stays usable while the
+        // cursor moves to it
         if (hover_x + hover_w + item_spacing <= zoom_visual_x)
         {
             if (auto hp = last_hovered_pixel())
@@ -273,7 +272,7 @@ void HDRViewApp::draw_status_bar()
 
                 ImGui::SameLine(hover_x);
                 // ReadOnly blocks only keyboard entry, not DragInt's drag gesture, and these coordinates
-                // track the live hover position.
+                // follow the hover position.
                 ImGui::BeginDisabled();
                 ImGui::SetNextItemWidth(drag_size);
                 ImGui::DragInt("##pixel x coordinates", &hovered_pixel.x, 1.f, 0, 0, "X: %d",
@@ -287,8 +286,8 @@ void HDRViewApp::draw_status_bar()
                 float x = hover_x + 2.f * drag_size + 2.f * inner_sp;
                 sized_text(x, 0.5f, "=", 0.5f);
 
-                // Which pixel this reports goes in the popup the numbers already open for their format.
-                // See m_status_pixel_target.
+                // the choice of reported pixel is in the popup the numbers open for their format; see
+                // m_status_pixel_target
                 static const char *target_names[] = {"Current", "Reference", "Composite"};
                 auto               choose_target  = [this]
                 {
@@ -385,15 +384,15 @@ void HDRViewApp::draw_menus()
 
         ImGui::Separator();
 
-        // Reloading is offered on the web too, where it re-downloads a URL-loaded image; the actions
-        // disable themselves for anything the browser handed over as bytes.
+        // We also offer reloading on the web, where it downloads a URL-loaded image again; the actions are
+        // disabled for images the browser provided as bytes.
         MenuItem(action("Reload image"));
         MenuItem(action("Reload all images"));
 
         ImGui::Separator();
 
-        // Named for what it will do, since with a selection in force it copies just that. The "###" fixes
-        // the item's id the way Undo's does below, so the label can change without the id moving with it.
+        // The label names the effect, since with a selection it copies only the selection. The "###" fixes the
+        // item's id, as for Undo below, so the label can change without changing the id.
         MenuItem(action("Duplicate image"), m_roi.has_volume() ? string{"Duplicate selection###Duplicate image"}
                                                                : string{"Duplicate image###Duplicate image"});
 
@@ -431,12 +430,12 @@ void HDRViewApp::draw_menus()
 
     if (ImGui::BeginMenu("Edit"))
     {
-        // Undo/Redo name the edit they would reverse or reapply; the Action keeps its own name, which is
-        // what the registry and the command palette key on.
+        // Undo/Redo name the edit they would reverse or reapply; the Action keeps its own name, which the
+        // registry and the command palette use as the key.
         auto img = current_image();
 
-        // "###Undo" fixes the item's ImGui id to the part after it, so the visible half can name the edit
-        // without the id moving with it and losing the item's hover and keyboard-navigation state.
+        // "###Undo" fixes the item's ImGui id to the part after it, so the visible part can name the edit without
+        // changing the id and losing the item's hover and keyboard-navigation state.
         MenuItem(action("Undo"), action("Undo").enabled()
                                      ? fmt::format("Undo {}###Undo", img->history.undo_name())
                                      : string{"Undo###Undo"});
@@ -457,7 +456,7 @@ void HDRViewApp::draw_menus()
         MenuItem(action("Select all"));
         MenuItem(action("Deselect"));
 
-        // the rest in submenus, which keep the menu short enough to take in
+        // the rest in submenus, which keep the menu short
         ImGui::SeparatorText("Filters");
 
         for (const auto &submenu : edit_submenus())
@@ -547,8 +546,8 @@ void HDRViewApp::draw_menus()
         ImGui::SameLine();
         ImGui::TextUnformatted("Clip warnings");
         ImGui::SameLine();
-        // Each end's checkbox is followed by its own bound, so enabling one end never hands the user the
-        // other's draggable. The two bounds still can't cross.
+        // Each end's checkbox is followed by its own bound, so enabling one end shows only that end's drag
+        // control. The two bounds still cannot cross.
         const float inner_sp = ImGui::GetStyle().ItemInnerSpacing.x;
         const float drag_w   = ImMax(
             0.5f * (ImGui::GetContentRegionAvail().x - 2.f * ImGui::GetFrameHeight() - 4.f * inner_sp), EmSize(4.f));
@@ -758,12 +757,12 @@ void HDRViewApp::draw_top_toolbar()
             m_gamma = m_gamma_live;
         ImGui::SetItemTooltip("Set the exponent for gamma correction.");
 
-        // What happens to values above SDR white, behind one button whose icon says only whether the output
-        // reaches past SDR white. The colormaps never do, so only the gamma tonemap has the button.
+        // The handling of values above SDR white, behind one button whose icon shows only whether the output
+        // exceeds SDR white. The colormaps never do, so only the gamma tonemap has the button.
         ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
         const bool sdr = m_clamp_to_LDR || (m_rolloff_settings.enabled && m_rolloff.ceiling < 0.05f);
-        // While the Highlights panel is open the button brings it forward; otherwise it is a combo, so it opens,
-        // lights up and closes as one, as the log panel's verbosity button does.
+        // While the Highlights panel is open, the button brings it to the front; otherwise it is a combo, which
+        // opens, highlights and closes like the log panel's verbosity button.
         const char *icon = sdr ? ICON_MY_HDR_OFF : ICON_MY_HDR_ON;
         if (m_highlights_window && m_highlights_window->isVisible)
         {
@@ -784,7 +783,7 @@ void HDRViewApp::draw_top_toolbar()
     case Tonemap_FalseColor: [[fallthrough]];
     case Tonemap_PositiveNegative:
     {
-        // as wide as the gamma slider, so the buttons after it hold their place across the modes
+        // as wide as the gamma slider, so the buttons after it stay in place across the modes
         ImGui::SetNextItemWidth(tonemap_width);
         ImGuiComboFlags combo_flags = ImGuiComboFlags_HeightLargest | ImGuiComboFlags_NoArrowButton;
 
@@ -1036,16 +1035,16 @@ void HDRViewApp::draw_command_palette(bool &open)
 
 #if HDRVIEW_ENABLE_IPC
             // A two-step command for the port the image-update listener binds. PromptInt's buffer starts
-            // empty and nothing can seed it, so the port would have to be retyped; a widget can be handed
-            // the current value.
+            // empty and cannot be initialized, so the user would have to retype the port; a widget can show the
+            // current value.
             static int  set_ipc_port_last_used = 0;
             static bool first_frame_port       = true;
             ImCmd::AddCommand({{"Set image update port", "Set IPC port", "Set listening port"},
                                []()
                                {
                                    first_frame_port = true;
-                                   // Captures nothing: the widget outlives this callback, so a reference
-                                   // capture would dangle.
+                                   // captures nothing, since the widget outlives this callback and a
+                                   // reference would dangle
                                    ImCmd::PromptWidget(
                                        []() -> bool
                                        {
@@ -1063,7 +1062,7 @@ void HDRViewApp::draw_command_palette(bool &open)
                                                ImGuiInputTextFlags_CharsDecimal | ImGuiInputTextFlags_EnterReturnsTrue);
 
                                            if (ImGui::IsKeyPressed(ImGuiKey_Escape))
-                                               return true; // dismissed; the port is left as it was
+                                               return true; // dismissed; the port is unchanged
 
                                            if (!entered)
                                                return false;
@@ -1560,8 +1559,8 @@ void HDRViewApp::draw_about_dialog(bool &open)
                     info += fmt::format("{:<16} : {}\n", "ImGui version", ImGui::GetVersion());
                     info += fmt::format("{:<16} : {}\n", "HDR support", supports_hdr() ? "yes" : "no");
                     info += fmt::format("{:<16} : {}\n", "Display", m_display_cs.name());
-                    // Worth showing even though the histogram already draws it: the one display property
-                    // that moves on its own.
+                    // shown although the histogram also draws it, since it is the only display property
+                    // that changes without user action
                     const float headroom = display_headroom();
                     info += fmt::format("{:<16} : {}\n", "Display headroom",
                                         headroom > 0.f ? fmt::format("{:.3g}x SDR white", headroom) : "unknown");
@@ -1659,8 +1658,8 @@ void HDRViewApp::draw_about_dialog(bool &open)
                                 auto val   = it.value();
                                 bool dec   = val.value("decoder", false);
                                 bool enc   = val.value("encoder", false);
-                                // Which plugin decodes matters where more than one can: AVIF is decoded by
-                                // dav1d when it is available and by libaom otherwise, several times slower.
+                                // The decoding plugin matters where several can decode: dav1d decodes AVIF
+                                // when available, and libaom otherwise, several times slower.
                                 info += fmt::format("{:<13} {:<8} {:<8} {}\n", codec, dec ? "yes" : "no",
                                                     enc ? "yes" : "no", val.value("decoder_used", ""));
                             }

@@ -31,7 +31,7 @@ void HDRViewApp::run(bool reset_settings)
 {
     m_params.iniClearPreviousSettings = reset_settings;
 #if defined(__EMSCRIPTEN__)
-    // a web page neither keeps its files nor exits, when a native build saves its settings
+    // a web page does not keep its files and never exits, which is when a native build saves its settings
     if (const auto ini = IniSettingsLocation(m_params))
         keep_settings_in_browser(*ini, [this] { save_user_settings(); });
 #endif
@@ -45,21 +45,20 @@ void HDRViewApp::run(bool reset_settings)
 #if defined(HELLOIMGUI_HAS_OPENGL)
 /// Screen capture that reads the colorpass's offscreen target instead of the window's framebuffer.
 /**
-    Hello ImGui's default capture reads the window, which is display-referred: whenever the colorpass runs,
-    that holds whatever transfer function the display asked for (linear light, PQ, ...), and a PNG of linear
-    light is read back as sRGB and comes out markedly too dark.
+    Hello ImGui's default capture reads the window, which is display-referred: whenever the colorpass runs, the
+    window holds the display's transfer function (linear light, PQ, ...), and a PNG of linear light, read as
+    sRGB, is much too dark.
 
     The pass's own target holds HDRView's extended sRGB, already sRGB-encoded with 1.0 at SDR white (see the
-    tail of assets/shaders/image-shader.sglsl). Reading it as fixed-point clamps to [0, 1] and quantizes,
-    which is the SDR rendition a screenshot wants, while the app goes on rendering in HDR.
+    end of assets/shaders/image-shader.sglsl). Reading it as fixed-point clamps to [0, 1] and quantizes, which
+    gives the SDR rendition a screenshot requires, while the app continues to render in HDR.
 
-    Everything else -- the y-flip, the framebuffer scale -- is Hello ImGui's.
+    The rest, such as the y-flip and the framebuffer scale, follows Hello ImGui.
 */
 static bool capture_colorpass_framebuffer(ImGuiID viewport_id, int x, int y, int w, int h, unsigned int *pixels,
                                           void *user_data)
 {
-    // Null whenever the frame went straight to the window, in which case its framebuffer is already the
-    // sRGB one to read.
+    // null whenever the frame went directly to the window, whose framebuffer then holds sRGB
     const RenderPass *pass = ((const HDRViewApp *)user_data)->capture_source();
     const uint32_t    fbo  = pass ? pass->framebuffer_handle() : 0;
 
@@ -81,24 +80,23 @@ static bool capture_colorpass_framebuffer(ImGuiID viewport_id, int x, int y, int
 
 void HDRViewApp::enable_gui_test_engine(void (*register_tests)(ImGuiTestEngine *))
 {
-    // The test binary drives a real HDRViewApp, which would otherwise read and rewrite the settings file the
-    // installed HDRView uses. iniDisable makes IniSettingsLocation() return nothing, which both the ImGui
-    // layout and HelloImGui's LoadUserPref/SaveUserPref treat as "don't", so tests start from the built-in
-    // defaults every run.
+    // The test binary runs a real HDRViewApp, which would otherwise read and rewrite the installed HDRView's
+    // settings file. With iniDisable, IniSettingsLocation() returns nothing, so the ImGui layout and HelloImGui's
+    // LoadUserPref/SaveUserPref skip the file, and tests start from the built-in defaults every run.
     m_params.iniDisable = true;
-    // Likewise the tests copy into a clipboard of their own, so they never replace what the user copied.
+    // likewise, the tests copy into a private clipboard, so they leave the user's clipboard unchanged
     use_private_clipboard();
 
-    // The suite is a long sequence of "yield until this becomes true", so what it costs is frames, and both
-    // idling and vsync make a frame wait: idling throttles the rate whenever nothing is animating, which
-    // during a test run is nearly always, and vsync blocks every remaining frame until the monitor is ready.
-    // rememberEnableIdling is off so a run cannot inherit the user's own setting.
+    // The suite is a long sequence of "yield until this becomes true", so its cost is in frames, and idling and
+    // vsync both delay frames: idling lowers the rate whenever nothing is animating, which during a test run is
+    // nearly always, and vsync blocks every frame until the monitor is ready. rememberEnableIdling is off so that
+    // a run does not inherit the user's setting.
     m_params.fpsIdling.enableIdling         = false;
     m_params.fpsIdling.rememberEnableIdling = false;
     m_params.fpsIdling.vsyncToMonitor       = false;
 
-    // A screenshot run wants a window of a stated size: the pictures sit next to each other in the README,
-    // and a layout that reflows with the window would make every one a different composition.
+    // A screenshot run requires a window of a given size, since the pictures are side by side in the README, and
+    // a layout that reflows with the window would give each a different composition.
     if (const char *size = getenv("HDRVIEW_SCREENSHOT_SIZE"))
     {
         int w = 0, h = 0;
@@ -108,8 +106,8 @@ void HDRViewApp::enable_gui_test_engine(void (*register_tests)(ImGuiTestEngine *
             spdlog::warn("Ignoring HDRVIEW_SCREENSHOT_SIZE='{}'; expected e.g. '1400x880'.", size);
     }
 
-    // The size above is in 96-PPI units, which this factor turns into pixels, scaling fonts and widget
-    // paddings with them: a factor of 2 gives a 2x-density picture, not the same interface stretched.
+    // The size above is in 96-PPI units, which this factor converts to pixels, scaling fonts and widget
+    // paddings too: a factor of 2 gives a 2x-density picture, not the same interface stretched.
     if (const char *scale = getenv("HDRVIEW_SCREENSHOT_SCALE"))
     {
         const float f = strtof(scale, nullptr);
@@ -130,28 +128,28 @@ void HDRViewApp::enable_gui_test_engine(void (*register_tests)(ImGuiTestEngine *
         ImGuiTestEngine   *engine = GetImGuiTestEngine();
         ImGuiTestEngineIO &io     = ImGuiTestEngine_GetIO(engine);
 #if defined(HELLOIMGUI_HAS_OPENGL)
-        // Hello ImGui's Setup() has already pointed this at the window's framebuffer; redirect it to the
-        // buffer that still holds sRGB. This callback runs after that Setup(), so the override sticks.
+        // Hello ImGui's Setup() has already set this to the window's framebuffer; we redirect it to the buffer
+        // that holds sRGB. This callback runs after that Setup(), so the override persists.
         io.ScreenCaptureFunc     = capture_colorpass_framebuffer;
         io.ScreenCaptureUserData = this;
 #endif
-        // Defaults to off, since it's meant for the interactive Test Engine UI; the terminal is this
-        // binary's only way to report why a test failed under CI.
+        // off by default, since it is meant for the interactive Test Engine UI, but under CI the terminal is
+        // this binary's only way to report why a test failed
         io.ConfigLogToTTY            = true;
         io.ConfigVerboseLevelOnError = ImGuiTestVerboseLevel_Debug;
-        // Hello ImGui's own test-engine Setup() (called before this callback runs) hardcodes ConfigRunSpeed
-        // = Normal ("slowest mode in this demo"), which animates every simulated mouse move over many real
-        // frames (see MouseMoveToPos() in imgui_te_context.cpp); Fast teleports it in 2 frames.
+        // Hello ImGui's own test-engine Setup() (called before this callback) hardcodes ConfigRunSpeed = Normal
+        // ("slowest mode in this demo"), which animates every simulated mouse move over many frames (see
+        // MouseMoveToPos() in imgui_te_context.cpp); Fast moves the mouse in 2 frames.
         io.ConfigRunSpeed = ImGuiTestRunSpeed_Fast;
         register_tests(engine);
-        // HDRVIEW_GUI_TEST_FILTER picks tests by the engine's filter syntax: comma-separated substrings of a test's
-        // name or category, '^' anchoring one to the start and '-' excluding; unset, every test runs
+        // HDRVIEW_GUI_TEST_FILTER selects tests in the engine's filter syntax: comma-separated substrings of a
+        // test's name or category, with '^' to anchor and '-' to exclude; when unset, every test runs
         const char *filter = getenv("HDRVIEW_GUI_TEST_FILTER");
         ImGuiTestEngine_QueueTests(engine, ImGuiTestGroup_Tests, filter && *filter ? filter : nullptr,
                                    ImGuiTestRunFlags_RunFromCommandLine);
     };
-    // HelloImGui's own PostSwap hook steps the running test forward each frame; this watches for the queue
-    // draining and asks the app to exit via m_params.appShallExit, as a window-close request does.
+    // HelloImGui's own PostSwap hook advances the running test each frame; this checks whether the queue is empty
+    // and then sets m_params.appShallExit, as a window-close request does.
     m_params.callbacks.AfterSwap = [this]()
     {
         ImGuiTestEngine *engine = GetImGuiTestEngine();
@@ -355,7 +353,7 @@ void HDRViewApp::draw_history_window()
     ImGui::IconButton(action("Redo"));
     ImGui::SameLine();
 
-    // Only worth saying once there is one: most steps are a pair of lambdas and hold nothing.
+    // shown only when nonzero, since most steps are a pair of lambdas that store no data
     if (const size_t held = history.memory_usage(); held > 0)
         ImGui::TextDisabled("%d step%s, %s", history.size(), history.size() == 1 ? "" : "s",
                             fmt::format("{:.1H}", human_readible{held}).c_str());
@@ -364,14 +362,13 @@ void HDRViewApp::draw_history_window()
 
     ImGui::Separator();
 
-    // The state to move to once the list has been drawn: stepping mid-list would renumber the rows still
-    // to be drawn.
+    // the state to step to after drawing the list, since stepping mid-list would renumber the remaining rows
     int target = -1;
 
     if (ImGui::BeginChild("##History list", ImVec2(0, 0), ImGuiChildFlags_None))
     {
-        // One row per state, not per entry: state 0 is the image as it was opened, and state k is the image
-        // after entries 0 through k-1. The cursor is numbered the same way.
+        // One row per state, not per entry: state 0 is the image as opened, and state k is the image after
+        // entries 0 through k-1. The cursor uses the same numbering.
         for (int state = 0; state <= history.size(); ++state)
         {
             ImGui::PushID(state);
@@ -379,7 +376,7 @@ void HDRViewApp::draw_history_window()
             const bool current = state == history.current_state();
             const bool undone  = state > history.current_state();
 
-            // Everything past the cursor is what redo would reapply; faded, since it is still reachable.
+            // entries past the cursor are those redo would reapply, shown faded since they are still reachable
             if (undone)
                 ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetStyleColorVec4(ImGuiCol_TextDisabled));
 
@@ -389,7 +386,7 @@ void HDRViewApp::draw_history_window()
             if (ImGui::Selectable(fmt::format("{} {}", icon, name).c_str(), current, ImGuiSelectableFlags_AllowOverlap))
                 target = state;
 
-            // Which state the file on disk holds, so it is clear how far back a save can be undone to.
+            // the state the file on disk holds, so the user can see which state was saved
             if (state == history.saved_state())
             {
                 ImGui::SameLine();
@@ -397,8 +394,8 @@ void HDRViewApp::draw_history_window()
                 ImGui::Tooltip("This is the state the image was last saved in.");
             }
 
-            // What this step costs to be able to go back past, right-aligned so the names stay readable.
-            // Blank, not "0 B", for a step that stores no pixels, as a flip undone by flipping back does.
+            // the memory this step uses for undo, right-aligned so the names stay readable; blank, not "0 B",
+            // for a step that stores no pixels, such as a flip, which is undone by flipping back
             if (const size_t held = state > 0 ? history.entry_memory_usage(state - 1) : 0; held > 0)
             {
                 const string text = fmt::format("{:.1H}", human_readible{held});
@@ -415,9 +412,9 @@ void HDRViewApp::draw_history_window()
     }
     ImGui::EndChild();
 
-    // Clicking a row walks there one entry at a time: each entry knows how to reverse the one edit it
-    // describes and nothing knows how to skip. The cursor read here is the current image's, whose history
-    // this window shows, while undo()/redo() step every selected image.
+    // Clicking a row steps there one entry at a time, since each entry can reverse only its own edit. We read
+    // the cursor of the current image, whose history this window shows, while undo()/redo() step every
+    // selected image.
     if (target >= 0)
     {
         while (history.current_state() > target && undo()) {}
@@ -435,8 +432,8 @@ void HDRViewApp::draw_statistics_window()
 
     current_image()->draw_histogram();
 
-    // Label column of the Statistics and Watched pixels tables below: bold, to read as a header against the
-    // values beside it.
+    // Label column of the Statistics and Watched pixels tables below: bold, so it looks like a header beside
+    // the values.
     auto bold_font = font("sans bold");
 
     // ImGui::SeparatorText("Selection");
@@ -449,9 +446,9 @@ void HDRViewApp::draw_statistics_window()
         ImGui::PE::Entry("Selection",
                          [&]
                          {
-                             // Same width budget as ChannelValuesRow (N boxes + a trailing swatch-sized
-                             // slot), but these boxes are editable DragInts and the trailing slot holds a
-                             // "clear the selection" close button.
+                             // the same width as ChannelValuesRow (N boxes and a trailing swatch-sized
+                             // slot), but these boxes are editable DragInts and the trailing slot has a
+                             // "clear the selection" close button
                              float col_w   = ImGui::PE::ColumnWidth(1);
                              float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
                              float sz      = ImGui::GetFontSize();
@@ -469,8 +466,8 @@ void HDRViewApp::draw_statistics_window()
                                  if (ImGui::IsItemDeactivatedAfterEdit())
                                      committed = true;
                              }
-                             // A cleared selection is the inverted box, whose corners are INT_MAX and
-                             // INT_MIN, and size() is max minus min, which overflows on it.
+                             // a cleared selection is the inverted box, whose corners are INT_MAX and
+                             // INT_MIN, and size() computes max minus min, which overflows for it
                              const int2 extent = m_roi_live.has_volume() ? m_roi_live.size() : int2{0};
                              ImGui::SetItemTooltip("W x H: (%d x %d)", extent.x, extent.y);
                              if (committed)
@@ -492,33 +489,31 @@ void HDRViewApp::draw_statistics_window()
 
     ImGui::SeparatorText("Statistics");
 
-    // Draws one PE::TreeNode row: the value column holds X/Y coordinate boxes (draggable for watched pixels,
-    // disabled for the hovered pixel, since ReadOnly blocks only keyboard entry) plus, for watched pixels, a
-    // trailing delete button. Children, when open, are Current/Reference/Composite ChannelValuesRow entries.
+    // Draws one PE::TreeNode row: the value column has X/Y coordinate boxes (draggable for watched pixels,
+    // disabled for the hovered pixel, since ReadOnly blocks only keyboard entry) and, for watched pixels, a
+    // trailing delete button. When open, the children are Current/Reference/Composite ChannelValuesRow entries.
     // Returns true if the delete button was clicked.
     auto PixelTreeNodePE = [&](const string &icon_title, int2 &pixel, int3 &color_mode, bool editable, bool show_delete)
     {
         bool deleted = false;
         // SpanAllColumns extends the tree node's click rect across the whole row (see TreeNodeBehavior() in
-        // imgui_widgets.cpp), claiming it before the X/Y/delete controls below are drawn; AllowOverlap defers
-        // that claim so a later overlapping widget can take the click, as CollapsingHeader's own close button
-        // does.
+        // imgui_widgets.cpp) before the X/Y/delete controls below are drawn; with AllowOverlap, a later
+        // overlapping widget can receive the click, as CollapsingHeader's own close button does.
         bool open = ImGui::PE::TreeNode(icon_title.c_str(),
                                         ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_SpanFullWidth |
                                             ImGuiTreeNodeFlags_SpanAllColumns | ImGuiTreeNodeFlags_AllowOverlap);
         ImGui::TableNextColumn();
-        // Row's own top-left, before anything else is drawn in this column: the reference point for the close
-        // button below, matching CollapsingHeader's own (g.LastItemData.Rect.Min.y + FramePadding.y).
+        // the row's top-left, before anything else is drawn in this column, as the reference point for the close
+        // button below, matching CollapsingHeader's (g.LastItemData.Rect.Min.y + FramePadding.y)
         ImVec2 row_screen_pos = ImGui::GetCursorScreenPos();
 
         float col_w   = ImGui::PE::ColumnWidth(1);
         float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-        // GetFontSize(), not GetFrameHeight(): the children rows are drawn compact (FramePadding.y == 0),
-        // so their ChannelValuesRow swatch slot is FontSize wide, while this row still has the ambient
-        // padding.
+        // GetFontSize(), not GetFrameHeight(), since the child rows are compact (FramePadding.y == 0), so their
+        // ChannelValuesRow swatch slot is FontSize wide, while this row has the current padding
         float sz = ImGui::GetFontSize();
-        // Two inter-item gaps (X-to-Y, Y-to-close-slot), and always the swatch-sized slot ChannelValuesRow
-        // reserves, so the X/Y boxes end at the same place whether or not show_delete.
+        // two inter-item gaps (X to Y, Y to the close slot), and always the swatch-sized slot ChannelValuesRow
+        // reserves, so the X/Y boxes end at the same place with or without show_delete
         float drag_size = ImMax((col_w - 2.f * spacing - sz) * 0.5f, 1.f);
 
         ImGuiInputTextFlags_ flags = editable ? ImGuiInputTextFlags_None : ImGuiInputTextFlags_ReadOnly;
@@ -547,7 +542,7 @@ void HDRViewApp::draw_statistics_window()
 
         if (open)
         {
-            // Compact only for the value rows (the tree node/X/Y/delete row above stays full height).
+            // compact only for the value rows; the tree node/X/Y/delete row above keeps its full height
             ImGui::PushStyleVarY(ImGuiStyleVar_FramePadding, 0.f);
 
             ImGui::PE::Entry("Current",
@@ -557,7 +552,7 @@ void HDRViewApp::draw_statistics_window()
                                  return false;
                              });
 
-            // Dims the "Reference" label itself too, not just its (already self-dimming) value row.
+            // dims the "Reference" label too, not only its value row, which dims itself
             ImGui::BeginDisabled(!reference_image());
             ImGui::PE::Entry("Reference",
                              [&]
@@ -582,8 +577,8 @@ void HDRViewApp::draw_statistics_window()
 
     if (ImGui::PE::Begin("StatisticsPE", ImGuiTableFlags_Resizable | ImGuiTableFlags_NoBordersInBodyUntilResize))
     {
-        // Initial (still user-resizable) label-column width, fitting the widest label ("Maximum"), measured
-        // in the bold label font the rows themselves use.
+        // initial (still resizable) label-column width, fitting the widest label ("Maximum"), measured in the
+        // rows' bold label font
         ImGui::PushFont(bold_font, 0.f);
         float label_col_w = ImGui::CalcTextSize("Maximum").x + ImGui::GetStyle().CellPadding.x;
         ImGui::PopFont();
@@ -605,8 +600,8 @@ void HDRViewApp::draw_statistics_window()
     ImGui::PopStyleVar();
     if (ImGui::PE::Begin("WatchedPixelsPE", ImGuiTableFlags_Resizable | ImGuiTableFlags_NoBordersInBodyUntilResize))
     {
-        // Same initial-width pattern as the Statistics table above, sized to the widest child-row label
-        // ("Composite"), not the shorter top-level tree node labels.
+        // the same initial width as the Statistics table above, sized to the widest child-row label
+        // ("Composite"), not the shorter top-level tree node labels
         ImGui::PushFont(bold_font, 0.f);
         float label_col_w = ImGui::CalcTextSize("Composite").x + ImGui::GetStyle().CellPadding.x;
         ImGui::PopFont();
@@ -618,8 +613,8 @@ void HDRViewApp::draw_statistics_window()
         {
             auto        hovered_pixel = *hp;
             static int3 hover_color_mode{0, 0, 0};
-            // PE::TreeNode only keeps its own PushID(icon_title) alive while open, so a caller-owned PushID
-            // keeps the X/Y/delete controls' IDs stable across collapsed rows too.
+            // PE::TreeNode keeps its own PushID(icon_title) only while open, so a caller-owned PushID keeps the
+            // X/Y/delete controls' IDs stable for collapsed rows too
             ImGui::PushID("Mouse");
             PixelTreeNodePE(ICON_MY_CURSOR_ARROW " Mouse", hovered_pixel, hover_color_mode, false, false);
             ImGui::PopID();
@@ -637,7 +632,7 @@ void HDRViewApp::draw_statistics_window()
         if (pe_delete_idx >= 0)
             m_watched_pixels.erase(m_watched_pixels.begin() + pe_delete_idx);
 
-        // The ruler's measurements: length and angle on the row, with the two draggable ends below it.
+        // the ruler's measurements: length and angle on the row, with the two draggable ends below it
         pe_delete_idx = -1;
         for (int i = 0; i < (int)m_toolbox.measurements.size(); ++i)
         {
@@ -654,7 +649,7 @@ void HDRViewApp::draw_statistics_window()
             const float  sz      = ImGui::GetFontSize();
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(fmt::format("{:.2f} px, {:.2f}°", m.length(), m.angle()).c_str());
-            // a delete button, placed where a watched pixel's row has its own
+            // a delete button, placed like a watched pixel row's
             if (ImGui::CloseButton(ImGui::GetID("##delete"), ImVec2{row_pos.x + ImGui::PE::ColumnWidth(1) - sz,
                                                                     row_pos.y + ImGui::GetStyle().FramePadding.y}))
                 pe_delete_idx = i;
@@ -710,8 +705,8 @@ std::vector<ImagePtr> HDRViewApp::selected_images()
         if (m_images[i]->is_selected())
             out.push_back(m_images[i]);
 
-    // Visible only, and the current image is always both visible and selected, so an empty result means the
-    // panel has never had a say.
+    // visible targets only; the current image is always visible and selected, so an empty result means the
+    // panel has not set a selection yet
     if (out.empty())
         if (auto img = current_image())
             out.push_back(img);
@@ -744,12 +739,12 @@ void HDRViewApp::set_current_group(int index, int group)
     if (img->is_valid_group(group))
         img->selected_group = group;
 
-    // Nothing to reconcile against while a channel filter leaves the image with no group to show.
+    // nothing to reconcile while a channel filter leaves the image without a displayed group
     if (!img->is_valid_group(img->selected_group))
         return;
 
-    // If the target wasn't already selected, deselect the others: a click outside the selection starts a
-    // new one, while one inside it only moves current.
+    // if the target was not selected, we deselect the others: a click outside the selection starts a new one,
+    // while a click inside it only changes the current target
     if (!img->is_group_selected(img->selected_group))
     {
         for (auto &i : m_images) i->deselect_all();
@@ -819,15 +814,15 @@ void HDRViewApp::select_image_range_to(int index)
         img->select_group(img->selected_group);
     }
 
-    // The far end is selected by the loop above, so set_current_image_index() moves current into the range
-    // without collapsing the selection onto it.
+    // the loop above selects the far end, so set_current_image_index() moves the current target into the range
+    // without reducing the selection to it
     set_current_image_index(index);
 }
 
 void HDRViewApp::select_group_range_to(int index, int group)
 {
-    // Every visible target, in the order the panel lists them: images in list order, and within each, its
-    // groups in the order build_layers_and_groups() created them, which is layer order.
+    // every visible target, in the panel's order: images in list order, and within each, its groups in the order
+    // build_layers_and_groups() created them, which is layer order
     std::vector<std::pair<int, int>> targets;
     for (size_t i : m_visible_images)
         for (int g = 0; g < (int)m_images[i]->groups.size(); ++g)
@@ -917,12 +912,12 @@ void HDRViewApp::update_visibility()
     //
     // compute short (i.e. unique) names for visible images
 
-    // m_visible_images and visible_image_names were appended to together above, so they index each other.
+    // we appended to m_visible_images and visible_image_names together above, so they share indices
     auto short_names = shorten_names(visible_image_names);
     for (size_t n = 0; n < m_visible_images.size(); ++n) m_images[m_visible_images[n]]->short_name = short_names[n];
 
-    // Filtering moves current and the group it shows by assignment above, not through set_current_group(),
-    // so the rule that the current target is selected is restored here.
+    // filtering changes the current image and its displayed group by assignment above, not through
+    // set_current_group(), so we restore the invariant that the current target is selected here
     if (auto img = current_image())
         set_current_group(m_current, img->selected_group);
 
@@ -973,7 +968,7 @@ void HDRViewApp::draw_file_window()
     static char filter_buffer[256] = {0};
 
     const ImVec2 button_size = ImGui::IconButtonSize();
-    // The buttons after the filter sit closer to each other than to it, as the parts of one control.
+    // the buttons after the filter are closer to each other than to it, as parts of one control
     const float button_gap = ImGui::GetStyle().ItemInnerSpacing.x;
 
     bool show_button = m_file_filter.IsActive() || m_channel_filter.IsActive(); // save here to avoid flicker
@@ -1115,8 +1110,8 @@ void HDRViewApp::draw_file_window()
         int hidden_groups  = 0;
         int image_to_close = -1;
 
-        // The image rows' font depends only on the list mode, so push it once around the whole list, before
-        // the clipper is set up, so the row height it measures is the height rows are drawn at.
+        // The image rows' font depends only on the list mode, so we push it once around the whole list, before
+        // setting up the clipper, so the row height it measures matches the drawn rows.
         ImGui::PushFont(m_file_list_mode == 0 ? m_sans_regular : m_sans_bold, ImGui::GetStyle().FontSizeBase);
 
         // currently we only support the clipper when each image is one row
@@ -1126,9 +1121,9 @@ void HDRViewApp::draw_file_window()
         {
             clipper.Begin((int)m_visible_images.size());
 
-            // A pending scroll-to-selection request is consumed inside the per-row loop below, which the
-            // clipper only enters for rows it decided to draw. Without this, a request made while the target
-            // is scrolled out of view would never reach its SetScrollHereY() call and would stay pending.
+            // The per-row loop below handles a pending scroll-to-selection request, but the clipper runs the
+            // loop only for rows it draws. Without this, a request made while the target is scrolled out of view
+            // would never reach its SetScrollHereY() call and would stay pending.
             if (m_scroll_to_next_frame >= -0.5f && is_valid(m_current))
             {
                 auto it = find(m_visible_images.begin(), m_visible_images.end(), (size_t)m_current);
@@ -1169,11 +1164,11 @@ void HDRViewApp::draw_file_window()
                 string filename   = (m_short_names ? img->short_name : img->file_and_partname()) +
                                   (m_file_list_mode ? "" : img->delimiter() + layer_path + group_name);
 
-                // Marks edits that exist only in memory; kept whichever end of the name is cut short.
+                // marks edits that exist only in memory; kept whichever end of the name is truncated
                 const string modified = img->history.is_modified() ? " *" : "";
 
-                // Drawn with an empty label -- SpanAllColumns still makes this the row's click target -- so
-                // the icon and truncated filename below can be laid out by hand afterward.
+                // drawn with an empty label (with SpanAllColumns this is still the row's click target), so we
+                // lay out the icon and truncated filename below by hand afterward
                 bool open = ImGui::TreeRow((void *)(intptr_t)i, node_flags, "", [&]
                                            { ImGui::TextAligned2(1.0f, -FLT_MIN, fmt::format("{}", vi + 1).c_str()); },
                                            [&]
@@ -1228,8 +1223,8 @@ void HDRViewApp::draw_file_window()
 
                 if (ImGui::IsItemClicked() && !ImGui::IsItemToggledOpen())
                 {
-                    // Shift is the reference modifier, so the selection chords are ctrl/cmd and
-                    // ctrl/cmd+shift. An image row stands for the group the image is showing.
+                    // Shift sets the reference, so the selection chords are ctrl/cmd and ctrl/cmd+shift. An
+                    // image row represents the image's displayed group.
                     auto &io = ImGui::GetIO();
                     if (io.KeyCtrl && io.KeyShift)
                         select_image_range_to(i);
