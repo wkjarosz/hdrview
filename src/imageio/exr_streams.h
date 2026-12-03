@@ -55,7 +55,7 @@ public:
     int64_t read(void *buf, uint64_t sz, uint64_t offset) override
     {
         uint64_t n = offset < m_data.size() ? std::min<uint64_t>(sz, m_data.size() - offset) : 0;
-        // memcpy and memset take no null pointer even for zero bytes
+        // memcpy and memset do not accept a null pointer, even for zero bytes
         if (n > 0)
             std::memcpy(buf, m_data.data() + offset, n);
         if (sz > n)

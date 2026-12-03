@@ -150,7 +150,7 @@ bool read_box(Bytes in, Box &box, size_t &total)
     return true;
 }
 
-/// What the JP2 boxes around a codestream say, for the parts OpenJPEG does not report itself.
+/// The contents of the JP2 boxes around a codestream that OpenJPEG does not report itself.
 struct Jp2Boxes
 {
     string          brand;
@@ -163,7 +163,7 @@ struct Jp2Boxes
 
 /// Takes the restricted ICC profile out of a 'colr' box body, for the paths OpenJPEG does not parse itself.
 /**
-    Its enumerated color space needs no reading here: OpenJPEG reports that one as opj_image_t::color_space.
+    We skip the enumerated color space, which OpenJPEG reports as opj_image_t::color_space.
 */
 void parse_colr(Bytes box, Jp2Boxes &out)
 {
@@ -204,7 +204,7 @@ void parse_jp2_boxes(Bytes in, Jp2Boxes &out, int depth = 0)
     }
 }
 
-/// Rsiz bit 14 marks a codestream that needs a Part-15 (high-throughput) decoder.
+/// Rsiz bit 14 marks a codestream that requires a Part-15 (high-throughput) decoder.
 bool codestream_is_high_throughput(Bytes cs)
 {
     return cs.size >= 8 && cs.data[0] == 0xFF && cs.data[1] == 0x4F && cs.data[2] == 0xFF && cs.data[3] == 0x51 &&
@@ -381,8 +381,8 @@ json get_j2k_info() { return json{{"enabled", true}, {"name", "OpenJPEG"}, {"ver
 
 /// Whether `is` opens with either JPEG 2000 syntax.
 /**
-    OpenJPEG publishes no such test: opj_create_decompress() has to be told which syntax to expect, and the
-    magic bytes that decide it live in its command-line tools rather than in the library.
+    OpenJPEG has no such test: opj_create_decompress() takes the syntax as an argument, and the magic-byte check is
+    in its command-line tools instead of the library.
 */
 bool is_j2k_image(istream &is) noexcept
 {
@@ -413,7 +413,7 @@ bool is_j2k_image(istream &is) noexcept
 namespace
 {
 
-/// Decodes one codestream into an Image, applying the color pipeline `opts` asks for.
+/// Decodes one codestream into an Image, applying the color pipeline of `opts`.
 ImagePtr decode_codestream(Bytes cs, bool high_throughput, OPJ_CODEC_FORMAT format, const Jp2Boxes &boxes,
                            string_view filename, const ImageLoadOptions &opts)
 {
@@ -427,7 +427,7 @@ ImagePtr decode_codestream(Bytes cs, bool high_throughput, OPJ_CODEC_FORMAT form
     if (!opj_setup_decoder(codec.get(), &params))
         throw runtime_error{"Failed to set up the JPEG 2000 decoder."};
     opj_codec_set_threads(codec.get(), (int)std::max(1u, std::thread::hardware_concurrency()));
-    // a truncated codestream is worth as much of an image as it holds, which is what a viewer wants
+    // we decode as much of a truncated codestream as it holds
     opj_decoder_set_strict_mode(codec.get(), OPJ_FALSE);
 
     MemStream ms{cs, 0};
@@ -463,8 +463,8 @@ ImagePtr decode_codestream(Bytes cs, bool high_throughput, OPJ_CODEC_FORMAT form
 
     const int2 size{(int)(img->x1 - img->x0), (int)(img->y1 - img->y0)};
 
-    // OpenJPEG hands over the profile it read from the 'colr' box, but only for the syntaxes whose boxes it
-    // parses, and it also parks CIELab parameters in the same field under a length of zero
+    // OpenJPEG returns the profile it read from the 'colr' box, but only for the syntaxes whose boxes it parses,
+    // and it also stores CIELab parameters in the same field with a length of zero
     vector<uint8_t> icc;
     if (img->icc_profile_buf && img->icc_profile_len > 0)
         icc.assign(img->icc_profile_buf, img->icc_profile_buf + img->icc_profile_len);
@@ -477,8 +477,8 @@ ImagePtr decode_codestream(Bytes cs, bool high_throughput, OPJ_CODEC_FORMAT form
 
     const bool cmyk = cs_enum == OPJ_CLRSPC_CMYK && img->numcomps >= 4;
     const bool gray = cs_enum == OPJ_CLRSPC_GRAY || img->numcomps < 3;
-    // ICCProfile turns four ink channels into RGB through the file's own profile. Without one there is
-    // nothing to convert them with, so they keep their own names and their values.
+    // ICCProfile converts four ink channels to RGB through the file's own profile. Without a profile, we keep the
+    // ink channels' names and values.
     const bool cmyk_to_rgb = cmyk && img->numcomps == 4 && !icc.empty() && ICCProfile(icc).is_CMYK();
     if (cmyk && !cmyk_to_rgb)
         spdlog::warn("No CMYK ICC profile to convert this image's ink channels with; leaving them as they are.");
@@ -492,7 +492,7 @@ ImagePtr decode_codestream(Bytes cs, bool high_throughput, OPJ_CODEC_FORMAT form
             has_alpha = true;
     if (!has_alpha && !cmyk)
         has_alpha = img->numcomps == num_color + 1;
-    // a cdef box can name an alpha component without leaving a spare one, and the color components win
+    // a cdef box can name an alpha component without leaving a spare one; the color components take precedence
     if (num_color + (has_alpha ? 1u : 0u) > img->numcomps)
         has_alpha = false;
 
@@ -589,12 +589,12 @@ ImagePtr decode_codestream(Bytes cs, bool high_throughput, OPJ_CODEC_FORMAT form
             spdlog::warn("Failed to parse EXIF data: {}", e.what());
         }
     }
-    // an 'xml ' box is where several encoders put XMP, there being no XMP box in Part 1
+    // several encoders put XMP in an 'xml ' box, since Part 1 defines no XMP box
     image->xmp_data = !boxes.xmp.empty() ? boxes.xmp : boxes.xml;
 
     Timer        timer;
     const size_t num_pixels = (size_t)size.x * size.y;
-    // every component is its own channel, so this gather is already the layout the image wants
+    // every component is its own channel, so this gather already produces the image's layout
     vector<float> pixels(num_pixels * nc);
 
     const int block_size = std::max(1, 1024 * 1024 / std::max(1, size.x));
@@ -636,7 +636,7 @@ ImagePtr decode_codestream(Bytes cs, bool high_throughput, OPJ_CODEC_FORMAT form
         image->chromaticities = chr;
     }
     else if (cmyk_to_rgb)
-        // the ink has no reading as color without its profile, and an sRGB curve over it is not one
+        // ink values have no meaning as color without their profile, and the sRGB transfer function would not give one
         throw runtime_error{"Failed to convert this image's ink channels through its CMYK profile."};
     else if (linearize_pixels(pixels.data(), buffer_size, Chromaticities(), TransferFunction::sRGB, opts.keep_primaries,
                               &profile_desc, &chr))
@@ -729,8 +729,8 @@ void save_j2k_image(const Image &img, ostream &os, string_view filename, const J
 
     const int bit_depth = k_bit_depths[std::clamp(params->bit_depth_index, 0, k_num_bit_depths - 1)];
 
-    // A JP2 names its transfer function and primaries through an ICC profile in its colr box. A file without one, a
-    // raw codestream among them, reads back as sRGB over BT.709's primaries, so its pixels are converted to them
+    // A JP2 names its transfer function and primaries through an ICC profile in its colr box. A file without one,
+    // such as a raw codestream, reads back as sRGB with BT.709's primaries, so we convert its pixels to them
     const bool             jp2  = params->container == J2KContainer::JP2;
     const TransferFunction tf   = j2k_offers_tf(params->tf, params->container)
                                       ? params->tf
@@ -739,7 +739,7 @@ void save_j2k_image(const Image &img, ostream &os, string_view filename, const J
     const bool             icc  = jp2 && (tf.type != TransferFunction::sRGB || wide) && ICCProfile::can_label(tf);
 
     int  w = 0, h = 0, n = 0;
-    // samples at the file's depth, so the dither is a step of it
+    // samples at the file's depth, so that we dither by one step of it
     auto pixels =
         img.as_interleaved<uint16_t>(&w, &h, &n, tf, params->dither, true, /*convert_to_sRGB*/ !icc, false, bit_depth);
     if (!pixels || w <= 0 || h <= 0 || n < 1 || n > 4)
@@ -747,7 +747,7 @@ void save_j2k_image(const Image &img, ostream &os, string_view filename, const J
 
     const bool has_alpha = group_has_alpha(img.groups[img.selected_group].type);
     // one and two component images are grayscale and grayscale+alpha, but a two-channel U,V pair is neither,
-    // so it pads out to RGB with a zero third component as the viewport draws it
+    // so we pad it to RGB with a zero third component as the viewport draws it
     if (n == 2 && !has_alpha)
     {
         const size_t           num_pixels = (size_t)w * h;
@@ -812,7 +812,7 @@ void save_j2k_image(const Image &img, ostream &os, string_view filename, const J
     // OpenJPEG reads a rate of 0 as lossless
     cp.tcp_rates[0] = params->reversible ? 0.f : std::max(1.f, params->ratio);
     cp.tcp_mct      = (n >= 3 && params->mct) ? 1 : 0;
-    // each decomposition halves the image, and OpenJPEG refuses a level count the smaller side cannot take
+    // each decomposition halves the image, and OpenJPEG rejects more levels than the smaller side supports
     int max_levels = 1;
     while ((std::min(w, h) >> max_levels) > 0 && max_levels < 32) ++max_levels;
     cp.numresolution = std::clamp(params->num_resolutions, 1, max_levels);

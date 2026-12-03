@@ -75,7 +75,7 @@ void save_jxl_image(const Image &, std::ostream &, std::string_view, JXLSaveOpti
 #include "icc.h"
 #include "timer.h"
 
-// JPEG XL's gamma is the exponent that encodes, 1/2.2 for a 2.2 curve; HDRView's is the one that decodes. Its DCI is
+// JPEG XL's gamma is the exponent that encodes, 1/2.2 for a gamma of 2.2; HDRView's is the one that decodes. Its DCI is
 // SMPTE RP 431-2's projector, a plain gamma of 2.6, and not ST 428-1's XYZ encoding that CICP's code 17 names.
 static TransferFunction transfer_function_from_color_encoding(const JxlColorEncoding &enc)
 {
@@ -214,24 +214,25 @@ static bool linearize_colors(float *pixels, int3 size, JxlColorEncoding file_enc
     else if (file_enc.primaries != JXL_PRIMARIES_CUSTOM && file_enc.white_point == JXL_WHITE_POINT_D65)
         cicp_primaries = (int)file_enc.primaries;
 
-    // a power curve has no CICP code (DCI's 17 means another transfer function there), so it takes the general path
+    // a pure power function has no CICP code (DCI's 17 means another transfer function), so we take the general path
     if (power || cicp_primaries < 0)
         return linearize_pixels(pixels, size, file_chr, tf, keep_primaries, profile_description, c);
     return CICPProfile(cicp_primaries, (int)file_enc.transfer_function, 0, 1)
         .linearize_pixels(pixels, size, keep_primaries, profile_description, c);
 }
 
-// The loader asks libjxl for no color conversion: it decodes floats in the file's own color space and linearizes them
-// itself, so that JPEG XL follows the same transfer functions and primaries as every other format (BT.1886 for
-// BT.709, a plain 2.6 gamma for DCI, PQ and HLG relative to SDR white). That includes CMYK, which libjxl converts to RGB
-// correctly only from 0.13 on: before then its conversion lacks the black channel, and 0.12 is the oldest accepted.
+// The loader requests no color conversion from libjxl: it decodes floats in the file's own color space and
+// linearizes them itself, so that JPEG XL follows the same transfer functions and primaries as every other format
+// (BT.1886 for BT.709, a plain 2.6 gamma for DCI, PQ and HLG relative to SDR white). That includes CMYK, which libjxl
+// converts to RGB correctly only from 0.13 on: before then its conversion omits the black channel, and we accept 0.12
+// as the oldest.
 
 /// Reconstruct \p image's alternate rendition from the gain map in a `jhgm` box, if it holds one.
 /**
     The bundle is laid out as: a version byte, the ISO 21496-1 metadata behind a 16-bit length, the
     alternate rendition's color encoding behind an 8-bit length, its ICC profile behind a 32-bit length,
-    then the map itself as a bare JPEG XL codestream filling the rest of the box. Unpacking it needs
-    libjxl_extras, which distributions do not reliably ship, so it is read directly here.
+    then the map itself as a bare JPEG XL codestream filling the rest of the box. Unpacking it with libjxl
+    requires libjxl_extras, which distributions do not reliably ship, so we parse it directly.
 
     \param jhgm   Contents of the file's `jhgm` box
     \param image  Base image, already linearized. Modified in place
@@ -263,8 +264,8 @@ static void apply_jxl_gainmap(const vector<uint8_t> &jhgm, Image &image, const I
         metadata_size      = (size_t)((len[0] << 8) | len[1]);
         metadata           = take(metadata_size);
 
-        // skip the alternate rendition's color encoding and ICC profile; nothing reconstructs its own
-        // color space yet
+        // skip the alternate rendition's color encoding and ICC profile; we do not yet reconstruct its color
+        // space
         take(*take(1));
 
         const uint8_t *icc_len = take(4);
@@ -350,7 +351,7 @@ vector<ImagePtr> load_jxl_image(istream &is, string_view filename, const ImageLo
     int                              first_black_channel = -1;
     bool                             is_cmyk             = false;
     bool                             prefer_icc          = false;
-    // the primaries the file was encoded from, when libjxl hands the pixels back in a space of its own instead
+    // the primaries the file was encoded from, when libjxl returns the pixels in another space
     std::optional<Chromaticities> original_chr;
 
     vector<ImagePtr> images;
@@ -401,7 +402,7 @@ vector<ImagePtr> load_jxl_image(istream &is, string_view filename, const ImageLo
             auto stype = string{type, type + sizeof(type)};
             spdlog::debug("Box type: '{}'", string{type, type + sizeof(type)});
 
-            // skip past any box this loader has no use for; a gain map box can be as large as the image
+            // skip any box this loader does not use; a gain map box can be as large as the image
             if (stype != "Exif" && stype != "xml " && stype != "jhgm" && stype != "JHGM")
                 continue;
 
@@ -457,7 +458,7 @@ vector<ImagePtr> load_jxl_image(istream &is, string_view filename, const ImageLo
                 xmp_buffer = tmp_buffer;
                 spdlog::debug("XMP data size: {}", xmp_buffer.size());
             }
-            // the spec spells this box lowercase, but accept either
+            // the spec spells this box lowercase, but we accept either
             else if (stype == "jhgm" || stype == "JHGM")
             {
                 jhgm_buffer = tmp_buffer;
@@ -588,10 +589,10 @@ vector<ImagePtr> load_jxl_image(istream &is, string_view filename, const ImageLo
                 spdlog::info("File has an encoded color profile:\n{}", color_encoding_info(file_enc));
             }
 
-            // Prefer the encoded profile when it has one of the transfer functions the synthesized ICC profile
+            // We prefer the encoded profile when it has one of the transfer functions the synthesized ICC profile
             // misstates: an HDR one, which ICC cannot express; DCI, whose ICC libjxl tags cicp 17 (ST 428-1) though
-            // its curve is RP 431-2's plain gamma 2.6; or 709, whose ICC curve inverts the camera's OETF where
-            // viewers, and HDRView, decode it as BT.1886's display gamma (see EOTF_BT1886()).
+            // its transfer function is RP 431-2's plain gamma 2.6; or 709, whose ICC curve inverts the camera's
+            // OETF where viewers, and HDRView, decode it as BT.1886's display gamma (see EOTF_BT1886()).
             prefer_icc = !icc_profile.empty() &&
                          (!has_encoded_profile || (file_enc.transfer_function != JXL_TRANSFER_FUNCTION_PQ &&
                                                    file_enc.transfer_function != JXL_TRANSFER_FUNCTION_HLG &&
@@ -600,8 +601,8 @@ vector<ImagePtr> load_jxl_image(istream &is, string_view filename, const ImageLo
             spdlog::info("Will {}prefer ICC profile for linearization.", prefer_icc ? "" : "not ");
 
             // A lossy file is XYB, which libjxl decodes into the original color space only when it can state that
-            // space in its own codes, and otherwise into linear sRGB. Its pixels are then right but in sRGB's
-            // primaries, so the original's are kept to convert them back into.
+            // space in its own codes, and otherwise into linear sRGB. The pixels are then correct but in sRGB's
+            // primaries, so we keep the original primaries to convert them back.
             if (!info.uses_original_profile && !is_cmyk)
             {
                 JxlColorEncoding original_enc;
@@ -637,8 +638,8 @@ vector<ImagePtr> load_jxl_image(istream &is, string_view filename, const ImageLo
             image           = make_shared<Image>(size.xy(), size.z);
             image->filename = filename;
             image->partname = frame_name;
-            // JxlBasicInfo always carries alpha_premultiplied, so a file with alpha has stated its kind,
-            // though not the space it means; see where this is undone below
+            // JxlBasicInfo always carries alpha_premultiplied, so a file with alpha states its alpha type,
+            // though not the space it applies in; see where we undo this below
             image->set_transparency(
                 !info.alpha_bits
                     ? TransparencyType_None
@@ -761,7 +762,7 @@ vector<ImagePtr> load_jxl_image(istream &is, string_view filename, const ImageLo
             }
 
             // JXL premultiplies in encoded space; JxlDecoderSetUnpremultiplyAlpha() ignores the main alpha
-            // channel, so undo it here (see alpha.h)
+            // channel, so we undo it here (see alpha.h)
             unpremultiply_before_transfer(pixels.data(), size, image->transparency);
 
             vector<float> alpha_copy;
@@ -1110,7 +1111,7 @@ void encode_jxl(const Image &img, std::ostream &os, std::string_view filename, b
     color_encoding.primaries_blue_xy[1]  = c.blue.y;
 
     // JPEG XL's own codes for BT.709 and a custom gamma are misread: macOS takes 709 for sRGB and any gamma for 1.8,
-    // and libjxl inverts the camera's OETF for 709 where viewers apply BT.1886. Both read an ICC profile right.
+    // and libjxl inverts the camera's OETF for 709 where viewers apply BT.1886. Both read an ICC profile correctly.
     std::vector<uint8_t> icc;
     if (tf.type == TransferFunction::ITU || tf.type == TransferFunction::Gamma)
         icc = (n <= 2 ? ICCProfile::Gray(c.white, tf) : ICCProfile::RGB(c, tf)).bytes();
@@ -1215,7 +1216,7 @@ void save_jxl_image(const Image &img, std::ostream &os, std::string_view filenam
     const GainmapImage gm     = hdr_base ? compute_iso_gainmap(hdr.get(), sdr.get(), int2{w, h}, n, params)
                                          : compute_iso_gainmap(sdr.get(), hdr.get(), int2{w, h}, n, params);
 
-    // the map as a bare codestream of its normalized values, which a reader takes as they are stored
+    // the map as a bare codestream of its normalized values, which a reader uses as stored
     auto map = std::make_shared<Image>(gm.size, 3);
     for (int c = 0; c < 3; ++c)
         map->channels[c].copy_from_interleaved(gm.pixels.data(), gm.size.x, gm.size.y, 3, c, [](float v) { return v; });
@@ -1240,7 +1241,7 @@ JXLSaveOptions *jxl_parameters_gui(SaveContext &ctx)
     // a gain map is two renditions of the view, so only Export rendition offers one
     const int  gain_map   = ctx.rendition ? s_opts.gain_map : 0;
     const bool float_type = s_opts.data_type_index <= 1; // the first two are the float formats
-    // the base's encoding: an SDR one under a map up to HDR, one keeping values above SDR white under a map down
+    // the base's encoding: SDR under a brightening map, or one keeping values above SDR white under a darkening map
     const auto fits_base = [&](const TransferFunction &tf)
     { return gain_map == 0 || is_hdr_encoding(tf, gain_map == 2 && float_type) == (gain_map == 2); };
     if (!fits_base(s_opts.tf))
@@ -1326,10 +1327,10 @@ void save_jxl_image(const Image &img, std::ostream &os, std::string_view filenam
 
 #endif
 
-// macOS 27's ImageIO measured by test_export_roundtrip.cpp. It reads every gamma in JPEG XL's own codes as 1.8, and 709
-// as sRGB, so those are written through an ICC profile, which a lossless file keeps. A lossy one is encoded in XYB, and
-// libjxl turns the profile back into its codes where they can state it, which leaves macOS misreading the gammas other
-// than its own 1.8 and DCI's 2.6, BT.1886's 2.4 among them.
+// measured with macOS 27's ImageIO by test_export_roundtrip.cpp. ImageIO reads every gamma in JPEG XL's own codes as
+// 1.8, and 709 as sRGB, so we write those through an ICC profile, which a lossless file keeps. A lossy file is encoded
+// in XYB, and libjxl converts the profile back into its codes where they can express it, so macOS misreads the gammas
+// other than its own 1.8 and DCI's 2.6, BT.1886's 2.4 among them.
 Caveat jxl_caveat(TransferFunction tf, bool lossless)
 {
     const bool misread_gamma = tf.type == TransferFunction::ITU ||
@@ -1340,8 +1341,8 @@ Caveat jxl_caveat(TransferFunction tf, bool lossless)
     return {};
 }
 
-// macOS 26's and 27's ImageIO measured by test_gainmap.cpp, and on Adobe's samples: it applies the gain maps of Ultra
-// HDR JPEGs and AVIFs, but not a JPEG XL's jhgm box, whichever rendition is the base.
+// measured with macOS 26's and 27's ImageIO by test_gainmap.cpp and on Adobe's samples: ImageIO applies the gain maps
+// of Ultra HDR JPEGs and AVIFs, but not a JPEG XL's jhgm box, whichever rendition is the base.
 Caveat jxl_gainmap_caveat(bool hdr_base)
 {
     return {Misreader_macOS,

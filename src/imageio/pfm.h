@@ -21,7 +21,7 @@ std::unique_ptr<float[]> load_pfm_image(std::istream &is, std::string_view filen
                                         int *num_channels);
 /// Write \p data, rows top to bottom, as a PFM; throws on error.
 /**
-    The file stores the rows bottom to top, as the format specifies and nearly every reader expects, or with
+    The file stores the rows bottom to top, as the format specifies and nearly every reader assumes, or with
     \p top_to_bottom the other way round, as Photoshop reads and writes them.
 */
 void write_pfm_image(std::ostream &os, std::string_view filename, int width, int height, int num_channels,

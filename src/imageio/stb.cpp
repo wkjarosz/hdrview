@@ -42,7 +42,7 @@
 #define STBI_FAILURE_USERMSG
 // stb_image allocates from the dimensions in the header before validating anything else, so a tiny file
 // declaring a huge canvas (a GIF claiming 19789x19789, say) costs gigabytes. stb's own limit defaults to
-// 1<<24 per axis; bring it down to something an image can plausibly be.
+// 1<<24 per axis; we lower it to a plausible image size.
 #define STBI_MAX_DIMENSIONS 65536
 #include "stb_image.h"
 #undef STB_IMAGE_IMPLEMENTATION
@@ -53,8 +53,8 @@
 #include "stb_image_write.h"
 #undef STB_IMAGE_WRITE_IMPLEMENTATION
 
-// Compiled here beside the other stb implementations, since it has to land in one translation unit; its
-// user is Image::resample(), not any loader.
+// We compile it here beside the other stb implementations, since it must be in one translation unit;
+// Image::resample() uses it, not a loader.
 #define STB_IMAGE_RESIZE_IMPLEMENTATION
 #include "stb_image_resize2.h"
 #undef STB_IMAGE_RESIZE_IMPLEMENTATION
@@ -159,7 +159,7 @@ vector<ImagePtr> load_stb_image(istream &is, const string_view filename, const I
     is.clear();
     is.seekg(0);
 
-    // stbi_info only reads the header, so vet the declared dimensions before stb allocates for them;
+    // stbi_info only reads the header, so we check the declared dimensions before stb allocates for them;
     // STBI_MAX_DIMENSIONS caps each axis on its own, leaving room for hundreds of megapixels
     {
         int info_w = 0, info_h = 0, info_n = 0;
@@ -290,7 +290,7 @@ vector<ImagePtr> load_stb_image(istream &is, const string_view filename, const I
 
         image           = make_shared<Image>(size.xy(), size.z);
         image->filename = filename;
-        // none of the stb-decoded formats carries an alpha-kind signal; all specify unassociated
+        // the stb-decoded formats cannot signal the alpha type, and all specify unassociated alpha
         image->set_transparency(size.z > 3 || size.z == 2 ? TransparencyType_Straight : TransparencyType_None,
                                 transparency_override_of(opts));
         if (size.w > 1)
@@ -525,7 +525,7 @@ STBSaveOptions *stb_parameters_gui(bool is_hdr, bool has_quality, SaveContext &c
 {
     auto &opts = is_hdr ? s_hdr_opts : s_opts;
 
-    // stb writes Radiance's .hdr with nothing to choose: run-length-encoded RGBE, linear
+    // stb writes Radiance's .hdr with no options: run-length-encoded RGBE, linear
     if (is_hdr)
     {
         no_options_entry();

@@ -24,38 +24,38 @@ using std::vector;
 
 struct ImageLoadOptions
 {
-    /// Comma-separated list of channel names to include or exclude from the image. If empty, all channels are selected.
+    /// A comma-separated list of channel names to include or exclude; empty selects every channel.
     string channel_selector;
 
     bool override_transparency = false;
-    /// Override what the file says about its alpha and interpret it this way instead. See Image::transparency.
+    /// The alpha interpretation to use instead of the file's; see Image::transparency.
     TransparencyType transparency_override = TransparencyType_Straight;
 
     bool override_profile = false;
-    /// Override any metadata in the file and decode pixel values using this color gamut.
+    /// The color gamut to decode with, overriding any metadata in the file.
     ColorGamut_ gamut_override = ColorGamut_sRGB_BT709;
-    /// Override any metadata in the file and decode pixel values using this transfer function.
+    /// The transfer function to decode with, overriding any metadata in the file.
     TransferFunction tf_override = TransferFunction::Linear;
 
-    /// If true, keep the file's primaries and only linearize the pixel values on load.
+    /// Whether to keep the file's primaries and only linearize the pixel values on load.
     /**
-        If false, convert to Rec709/sRGB, or to Gray at D65 primaries, as appropriate.
+        Otherwise we convert to Rec. 709/sRGB, or to Gray at D65, as appropriate.
     */
     bool keep_primaries = true;
 
-    /// Ceiling, in stops, on how much of an HDR gain map to reconstruct. Infinity for all of it, zero for none.
+    /// The maximum stops of an HDR gain map to reconstruct: infinity for all of it, zero for none.
     float gainmap_headroom = k_full_gainmap_headroom;
 
-    /// Also keep the file's base rendition and gain map as their own `base.*` and `gainmap.*` channel groups.
+    /// Whether to also keep the file's base rendition and gain map as `base.*` and `gainmap.*` channel groups.
     bool gainmap_renditions = true;
 };
 
 /// Throw if the header's dimensions are ones no real image has, before a loader sizes its buffers from them.
 void check_image_dimensions(int64_t width, int64_t height, string_view format);
 
-/// Whether a zip entry's declared uncompressed size is one the archive could be holding.
+/// Whether a zip entry's declared uncompressed size is plausible for the archive.
 /**
-    Entries are read whole into memory, sized from the directory's claim rather than from the bytes present.
+    We read entries whole into memory, sized from the directory's claim instead of the bytes present.
 */
 bool zip_entry_size_is_plausible(uint64_t uncompressed_size, uint64_t compressed_size, string_view entry_name);
 
@@ -74,8 +74,8 @@ vector<ImagePtr> load_image(std::istream &is, std::string_view filename, const I
 
 /// Returns {entry_name, contents} for every root-level entry in a zip archive whose name ends with `suffix`.
 /**
-    Root-level means no '/' in the stored path, and `suffix` is matched case-insensitively. Empty if
-    `zip_bytes` isn't a valid zip.
+    Root-level means no '/' in the stored path, and we match `suffix` case-insensitively. The result is empty if
+    `zip_bytes` is not a valid zip.
 */
 vector<std::pair<string, string>> zip_root_entries_with_suffix(string_view zip_bytes, const string &suffix);
 
@@ -95,8 +95,9 @@ struct BackgroundImageLoader
     bool add_watched_directory(const fs::path &dir, bool ignore_existing);
     /// Stop watching every directory \p criterion returns true for.
     /**
-        \p keep_explicit spares the ones add_watched_directory() was asked for. Those are watched for files
-        that do not exist yet, so they hold no loaded images and would match a "nothing came from here" rule.
+        \p keep_explicit keeps the directories added through add_watched_directory(). We watch those for files
+        that do not exist yet, so they hold no loaded images and would otherwise match a criterion such as "no
+        image came from here".
     */
     void remove_watched_directories(function<bool(const fs::path &)> criterion, bool keep_explicit = false);
 
@@ -123,7 +124,7 @@ private:
 
     set<fs::path> m_directories;
 
-    // the subset of m_directories that add_watched_directory() was asked for
+    // the subset of m_directories added through add_watched_directory()
     set<fs::path> m_explicit_directories;
 
     // don't treat these files as new (they are either currently loaded, or we've previously loaded them from a watched

@@ -81,7 +81,7 @@ vector<ImagePtr> load_qoi_image(istream &is, string_view filename, const ImageLo
         throw invalid_argument{"Failed to decode data from the QOI format."};
 
     int3 size{static_cast<int>(desc.width), static_cast<int>(desc.height), static_cast<int>(desc.channels)};
-    // the dimensions were vetted before decoding; only the channel count is still unchecked
+    // we checked the dimensions before decoding; only the channel count is still unchecked
     if (size.z == 0)
         throw invalid_argument{"Image has zero channels."};
 
@@ -139,7 +139,7 @@ void save_qoi_image(const Image &img, ostream &os, string_view filename, const Q
         &w, &h, &n, opts->tf.type == TransferFunction::sRGB ? TransferFunction::sRGB : TransferFunction::Linear,
         opts->dither);
 
-    // QOI's header describes only 3 = RGB and 4 = RGBA, so widen a narrower group to what the viewport
+    // QOI's header describes only 3 = RGB and 4 = RGBA, so we widen a narrower group to the RGB the viewport
     // shows
     if (n < 3)
     {
