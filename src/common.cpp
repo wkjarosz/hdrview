@@ -117,9 +117,9 @@ bool is_url(string_view path)
     return starts_with(scheme, "http://") || starts_with(scheme, "https://");
 }
 
-// The three functions below each stream over `input` line by line. They take a copy rather than reading
-// through input.data(): a string_view need not be null-terminated, so a view over part of a larger buffer
-// would otherwise be read well past its end.
+// The three functions below each read `input` line by line. They copy it instead of reading through
+// input.data(), since a string_view need not be null-terminated, and a view over part of a larger buffer would
+// be read past its end.
 void process_lines(string_view input, function<void(string_view)> op)
 {
     istringstream iss{string(input)};
@@ -271,8 +271,8 @@ vector<string> shorten_names(const vector<string> &names)
         size_t short_begin = (size_t)begin_short_offset;
         size_t short_end   = std::max(long_name.size() - (size_t)end_short_offset, short_begin);
 
-        // Nothing unique is left: every other name contains this one whole, so fall back to its file name,
-        // which is complete on its own and needs no ellipsis.
+        // No unique part remains, since every other name contains this one whole, so we use its file name,
+        // which is complete and needs no ellipsis.
         if (short_begin >= short_end)
         {
             short_names.emplace_back(get_filename(long_name));
@@ -356,7 +356,7 @@ bool natural_less(const string_view a, const string_view b)
 int download_percent_remaining(int64_t bytes_loaded, int64_t total_bytes)
 {
     if (total_bytes <= 0)
-        return 100; // nothing to measure against yet; leave the bar where it started
+        return 100; // no total to measure against yet, so the bar stays where it started
 
     const int64_t remaining = std::max<int64_t>(0, total_bytes - bytes_loaded);
     return (int)std::min<int64_t>(100, (100 * remaining + total_bytes - 1) / total_bytes);

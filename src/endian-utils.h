@@ -12,8 +12,8 @@
 #include <type_traits>
 
 #if defined(_MSC_VER)
-// declares _byteswap_ushort/_byteswap_ulong/_byteswap_uint64; the #pragma intrinsic below only asks for
-// them to be inlined
+// declares _byteswap_ushort/_byteswap_ulong/_byteswap_uint64; the #pragma intrinsic below only requests
+// inlining
 #include <stdlib.h>
 #endif
 
@@ -125,8 +125,8 @@ T read_as(const unsigned char *ptr, Endian data_endian)
 /**
  * @brief Read an unsigned value stored in fewer bytes than T from a byte array.
  *
- * Assembles `num_bytes` of them and zero-extends, reading only the bytes the sample has, at any alignment,
- * as a format with a variable sample width needs (a DDS bitmasked pixel occupies 1 to 4 bytes).
+ * This assembles `num_bytes` bytes at any alignment and zero-extends the result, for formats with a variable
+ * sample width (a DDS bitmasked pixel occupies 1 to 4 bytes).
  *
  * @tparam T Unsigned type to assemble into
  * @param ptr Pointer to the byte array to read from

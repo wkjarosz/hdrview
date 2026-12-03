@@ -93,9 +93,9 @@ protected:
         if (msg.level < level::off)
         {
             badge_counts_[msg.level]++;
-            // badge_level_ == off means nothing has been recorded since the last mark_badge_seen();
-            // otherwise only a message at least as severe as the one showing takes over, so ties go to the
-            // most recent at that severity
+            // badge_level_ == off means no message since the last mark_badge_seen(); otherwise a message
+            // replaces the badge only if it is at least as severe, so ties go to the most recent message at
+            // that severity
             if (badge_level_ == level::off || msg.level >= badge_level_)
             {
                 badge_level_   = msg.level;

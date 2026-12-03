@@ -19,7 +19,7 @@
 #include <GLFW/glfw3.h>
 #endif
 
-// GL_KHR_parallel_shader_compile's, which glad's headers predate
+// from GL_KHR_parallel_shader_compile, which glad's headers predate
 #if !defined(GL_COMPLETION_STATUS_KHR)
 #define GL_COMPLETION_STATUS_KHR 0x91B1
 #endif
@@ -27,7 +27,7 @@
 using std::string;
 using std::string_view;
 
-/// A shader stage of \p type compiling \p shader_string, which a background build leaves the driver to finish.
+/// A shader stage of \p type compiled from \p shader_string; a background build lets the driver finish it.
 static GLuint start_gl_shader(GLenum type, string_view shader_string)
 {
     if (shader_string.empty())
@@ -76,8 +76,8 @@ static void check_gl_shader(GLuint id, GLenum type, string_view name, string_vie
 bool Shader::builds_in_background()
 {
 #if defined(HELLOIMGUI_USE_GLFW3) && !defined(__EMSCRIPTEN__)
-    // Off until asked for: NVIDIA's driver, for one, links on the calling thread until told how many threads it may
-    // use, which 0xFFFFFFFF leaves to it.
+    // Off until requested: NVIDIA's driver, for example, links on the calling thread until told how many threads it
+    // may use, and 0xFFFFFFFF lets the driver choose.
     static const bool on = []
     {
         typedef void(APIENTRYP MaxThreads)(GLuint);
@@ -112,7 +112,7 @@ Shader::Shader(RenderPass *render_pass, const std::string &name, const std::stri
     CHK(glAttachShader(m_shader_handle, m_pending_shaders[1]));
     CHK(glLinkProgram(m_shader_handle));
 
-    // asking for any of the results waits for them, which a background build leaves to ready()
+    // querying any result waits for the build, so for a background build we defer the queries to ready()
     if (!(background && builds_in_background()))
         finish_build();
 }
@@ -401,7 +401,7 @@ void Shader::set_buffer(const std::string &name, VariableType dtype, size_t ndim
 void Shader::set_texture(const std::string &name, Texture *texture)
 {
     // Vulkan-style GLSL sources declare textures and samplers separately, but SPIRV-Cross fuses them into one
-    // combined `sampler2D` uniform named "<texture>_<sampler>", so retry against that name.
+    // combined `sampler2D` uniform named "<texture>_<sampler>", so we retry with that name.
     std::string lookup_name = name;
     if (m_buffers.find(lookup_name) == m_buffers.end())
     {

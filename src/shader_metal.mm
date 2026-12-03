@@ -61,7 +61,7 @@ id<MTLFunction> compile_metal_shader(id<MTLDevice> device, const std::string &na
     return function;
 }
 
-// Metal builds a pipeline quickly enough to do it at once
+// Metal builds a pipeline quickly enough to build it immediately
 bool Shader::builds_in_background() { return false; }
 
 bool Shader::ready() { return true; }
@@ -80,10 +80,10 @@ Shader::Shader(RenderPass *render_pass, const std::string &name, const std::stri
     pipeline_desc.fragmentFunction             = fragment_func;
 
     // sokol-shdc's generated Metal vertex shaders take their `in` attributes via a [[stage_in]] struct, which
-    // requires an explicit MTLVertexDescriptor or pipeline creation fails ("Vertex function has input
-    // attributes but no vertex descriptor was set."). Buffer indices count down from 30 to stay clear of the
-    // low indices sokol-shdc assigns to uniform blocks/textures/samplers via `layout(binding=N)`. stage_in
-    // attributes don't appear in the MTLArgument reflection used below, so each is registered in m_buffers here.
+    // requires an explicit MTLVertexDescriptor, or pipeline creation fails ("Vertex function has input
+    // attributes but no vertex descriptor was set."). We count buffer indices down from 30 to avoid the low
+    // indices sokol-shdc assigns to uniform blocks, textures and samplers via `layout(binding=N)`. stage_in
+    // attributes do not appear in the MTLArgument reflection used below, so we register each in m_buffers here.
     MTLVertexDescriptor *vertex_desc = [MTLVertexDescriptor vertexDescriptor];
     for (MTLVertexAttribute *attr in vertex_func.vertexAttributes)
     {
@@ -194,10 +194,10 @@ Shader::Shader(RenderPass *render_pass, const std::string &name, const std::stri
 
     m_pipeline_state = (__bridge_retained void *)pipeline_state;
 
-    // Pre-size and zero-fill a struct-typed buffer argument (a named uniform block compiled by sokol-shdc,
-    // e.g. "constant fs_params& fsp [[buffer(N)]]"), and register its members in m_metal_struct_members so
+    // We pre-size and zero-fill a struct-typed buffer argument (a named uniform block compiled by sokol-shdc,
+    // e.g. "constant fs_params& fsp [[buffer(N)]]"), and register its members in m_metal_struct_members so that
     // set_buffer("fsp.member", ...) can memcpy into the right byte offset (see shader.h). Large blocks use
-    // MTLResourceStorageModeShared, since members are written by CPU memcpy and need a visible .contents.
+    // MTLResourceStorageModeShared, since we write members by CPU memcpy, which requires a visible .contents.
     auto register_struct_members = [this, device](const std::string &block_name, MTLArgument *arg, Buffer &buf)
     {
         if (!arg.bufferStructType)
@@ -224,7 +224,7 @@ Shader::Shader(RenderPass *render_pass, const std::string &name, const std::stri
         std::string name = [arg.name UTF8String];
 
         // Metal's pipeline reflection also reports a synthetic "vertexBuffer.<index>" entry per [[stage_in]]
-        // buffer slot, which nothing sets and which would sit in m_buffers permanently unbound.
+        // buffer slot, which nothing sets; we skip it so that it does not stay unbound in m_buffers.
         if (name.rfind("vertexBuffer.", 0) == 0)
             continue;
 
@@ -309,7 +309,7 @@ void Shader::set_buffer(const std::string &name, VariableType dtype, size_t ndim
     auto &gMetalGlobals = GetMetalGlobals();
 
     // A dotted "block.member" name addresses one member of a uniform block compiled to a single struct-typed
-    // buffer argument, so write just that member's bytes into the block's already-sized backing buffer.
+    // buffer argument, so we write only that member's bytes into the block's pre-sized backing buffer.
     auto member_it = m_metal_struct_members.find(name);
     if (member_it != m_metal_struct_members.end())
     {

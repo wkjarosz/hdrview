@@ -14,9 +14,9 @@
 
 /// A result computed on a worker thread and cached against the settings it was computed for.
 /**
-    The main thread asks for a result with update(), which starts a computation when the cache does not match
-    and none is under way, and reads it with get(). A finished computation becomes the cache, and until then
-    the cache keeps serving the previous result, so a reader never waits.
+    The main thread requests a result with update(), which starts a computation when the cache does not match
+    and none is running, and reads the result with get(). A finished computation replaces the cache; until then
+    get() returns the previous result, so a reader does not wait.
 
     `Result` provides:
     - `Settings settings` and `bool computed`, the settings it was computed for and whether it finished;
@@ -45,18 +45,18 @@ public:
         return m_cached.get();
     }
 
-    /// Bumped each time a finished computation becomes the cache.
+    /// Incremented each time a finished computation replaces the cache.
     int generation() const { return m_generation; }
 
-    /// Make sure a result for \p desired is cached or on its way.
+    /// Ensure that a result for \p desired is cached or being computed.
     /**
-        A computation under way runs to the end even when the settings have moved on, after which the newest
-        settings start. Settings that change every frame, as while dragging a slider, would otherwise cancel each
-        computation before it finished and show nothing until they settled; this way the cache follows them as
-        fast as results can be computed, at worst one computation behind.
+        A running computation finishes even when the settings have changed, and then we start one for the newest
+        settings. Otherwise, settings that change every frame, as while dragging a slider, would cancel each
+        computation before it finished, and nothing would show until they settled. This way the cache tracks them
+        as fast as results can be computed, at most one computation behind.
 
-        Pixels streaming in from a renderer change the content version faster than a full pass can finish, so
-        a newer version is only picked up once the cache has stood as a finished result for a moment.
+        Pixels streaming in from a renderer change the content version faster than a full pass can finish, so we
+        start a computation for a newer version only after the cached result has been finished for a moment.
 
         \param compute  Called on a worker thread as `compute(Result &, const Settings &, std::atomic<bool>
                         &canceled)`; it fills in the result and sets `computed` unless canceled
@@ -77,7 +77,7 @@ public:
             start(desired, std::forward<Compute>(compute));
     }
 
-    /// Stop any computation under way and wait for it to unwind.
+    /// Cancel any running computation and wait for it to return.
     void cancel()
     {
         if (m_canceled)
@@ -96,7 +96,7 @@ private:
             { compute(*result, desired, *canceled); });
     }
 
-    /// Take the finished computation as the cache and start a fresh slot for the next one.
+    /// Make the finished computation the cache and allocate a fresh slot for the next one.
     void adopt()
     {
         m_cached   = std::exchange(m_async, std::make_shared<Result>());

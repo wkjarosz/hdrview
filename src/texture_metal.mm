@@ -314,14 +314,14 @@ void Texture::resize(const int2 &size)
 
 int Texture::max_size()
 {
-    // MTLTextureDescriptor validation calls abort() on a texture larger than the GPU's max 2D dimension, so this
-    // has to be checked before constructing one (see Image::finalize()). The max isn't exposed as a property, so
-    // check supportsFamily: from the newest tier down; families are cumulative within a group.
+    // MTLTextureDescriptor validation calls abort() on a texture larger than the GPU's max 2D dimension, so we
+    // must check the size before creating one (see Image::finalize()). Metal does not expose the maximum as a
+    // property, so we check supportsFamily: from the newest tier down; families are cumulative within a group.
     //   Apple10 (M5, A19+): 32768
     //   Apple3-Apple9 (A9-M4) and Mac1/Mac2 (all other Apple Silicon and Intel Macs): 16384
     //   Apple1/Apple2 (oldest, pre-A9): 8192
-    // MTLGPUFamilyApple10 is spelled as its raw value 1010 since the symbolic name is only in very recent SDKs;
-    // supportsFamily: returns NO for any family the running OS/SDK/hardware doesn't recognize.
+    // We write MTLGPUFamilyApple10 as its raw value 1010, since only very recent SDKs define the name;
+    // supportsFamily: returns NO for any family the OS, SDK or hardware does not recognize.
     // Sources:
     //   https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf
     //   https://ikyle.me/blog/2026/metal-texture-tiling

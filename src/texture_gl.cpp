@@ -279,16 +279,16 @@ int Texture::max_size()
     if (s_max_size == 0)
     {
 #if defined(HELLOIMGUI_USE_GLAD)
-        // glGetIntegerv is a GLAD function pointer that stays null until gladLoadGL() has run (e.g. no window
-        // was ever created, as in headless unit tests), so report "no limit" instead of crashing
+        // glGetIntegerv is a GLAD function pointer that is null until gladLoadGL() runs, which it never does
+        // without a window, as in headless unit tests, so we report "no limit" instead of crashing
         if (!glGetIntegerv)
             return std::numeric_limits<int>::max();
 #endif
         glGetIntegerv(GL_MAX_TEXTURE_SIZE, &s_max_size);
 
-        // Without a current context glGetIntegerv leaves s_max_size at 0; report "no limit" and retry on the
-        // next call instead of caching 0 and rejecting every image. Image::finalize() checks every image, so
-        // anything too large is still caught by the first call that does have a context.
+        // Without a current context glGetIntegerv leaves s_max_size at 0, so we report "no limit" and retry on
+        // the next call instead of caching 0 and rejecting every image. Image::finalize() checks every image, so
+        // the first call with a context still rejects an image that is too large.
         if (s_max_size == 0)
             return std::numeric_limits<int>::max();
     }
@@ -297,7 +297,7 @@ int Texture::max_size()
 
 void Texture::generate_mipmap()
 {
-    // trace, not info: a streaming image regenerates its mip chain on any frame a tile landed on
+    // trace, not info: a streaming image regenerates its mip chain on every frame in which a tile arrived
     spdlog::trace("Generating mipmap");
     GLenum tex_mode = m_samples > 1 ? GL_TEXTURE_2D_MULTISAMPLE : GL_TEXTURE_2D;
     CHK(glBindTexture(tex_mode, m_texture_handle));

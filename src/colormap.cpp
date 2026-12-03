@@ -420,8 +420,8 @@ const std::vector<ImU32> &Colormap::values(Colormap_ idx)
 
 ImVec4 Colormap::sample(Colormap_ idx, float t)
 {
-    // t runs edge to edge: 0 is the colormap's first color and 1 its last, matching what the shader gets
-    // out of texture(). That shader has to shift t to the first and last texel *centers* to land there;
-    // ImPlot's own lookup is already parameterized over the colors themselves, so it must not.
+    // t spans the colormap edge to edge: 0 is its first color and 1 its last, matching what the shader reads
+    // with texture(). The shader must shift t to the first and last texel centers to get those colors; ImPlot's
+    // own lookup is already parameterized over the colors, so we do not shift t here.
     return ImPlot::SampleColormap(saturate(t), idx);
 }

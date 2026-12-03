@@ -19,7 +19,7 @@ static const string shader_extensions[] = {".glsl"};
 #endif
 static const size_t num_extensions = sizeof(shader_extensions) / sizeof(shader_extensions[0]);
 
-/// List the folders HelloImGui::AssetFileFullPath() consults, in the order it tries them.
+/// List the folders HelloImGui::AssetFileFullPath() searches, in order.
 static string describe_search_locations()
 {
     std::vector<string> folders;
