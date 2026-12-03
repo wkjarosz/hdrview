@@ -15,16 +15,16 @@
 
 struct ImDrawList;
 
-/// One command of a retained drawing program layered over an image, in that image's pixel coordinates.
+/// One command of a retained drawing program drawn over an image, in that image's pixel coordinates.
 /**
-    This is what tev's `VectorGraphics` IPC packet carries. The model is NanoVG's: a mutable graphics state
+    tev's `VectorGraphics` IPC packet carries these commands. The model is NanoVG's: a mutable graphics state
     (colors, widths, font) with a save/restore stack, and a path built from subpaths that is then stroked,
-    filled, or both. Arguments are a flat run of floats whose length is fixed per type, plus a string for
-    the two types that need one.
+    filled, or both. The arguments are a flat array of floats whose length is fixed per type, plus a string for
+    the two types that have one.
 */
 struct VgCommand
 {
-    /// Command numbering is the wire protocol's; see tev's VectorGraphics.h.
+    /// Numbered as in the wire protocol; see tev's VectorGraphics.h.
     enum class Type : int8_t
     {
         Invalid            = 127,
@@ -81,26 +81,26 @@ struct VgCommand
     std::vector<float> data;
     std::string        text; ///< only Text and FontFace carry one
 
-    /// How many floats \p type expects in `data`, or -1 for a type that is not one of ours.
+    /// The number of floats in `data` for \p type, or -1 for an unknown type.
     /**
-        The wire format has no per-command length, so this is the only thing that makes a command stream
-        parseable.
+        The wire format has no per-command length, so we can parse a command stream only through this
+        function.
     */
     static int num_floats(Type type);
 
     static bool has_text(Type type) { return type == Type::Text || type == Type::FontFace; }
 };
 
-/// What draw_vector_overlay() needs to know about where the image is on screen.
+/// The image's placement on screen, for draw_vector_overlay().
 struct VgTransform
 {
-    /// Image pixel coordinates to ImGui screen coordinates. Usually HDRViewApp::app_pos_at_pixel().
+    /// Maps image pixel coordinates to ImGui screen coordinates, usually through HDRViewApp::app_pos_at_pixel().
     std::function<float2(float2)> to_screen;
-    /// Screen pixels per image pixel, for sizes flagged Relative. Always positive, even when flipped.
+    /// Screen pixels per image pixel, for sizes flagged Relative; positive even when the image is flipped.
     float scale = 1.f;
     /// Resolves a NanoVG font-face name ("sans", "sans-bold", "mono") to a font; may return nullptr.
     std::function<void *(const std::string &)> font_for;
-    /// Font the overlay starts with, and falls back to when a face name is unknown.
+    /// The overlay's initial font, also used when a face name is unknown.
     void *default_font = nullptr;
     /// Screen size of \p text in \p face at \p size; null when there is no font to measure with.
     std::function<float2(const std::string &face, float size, const std::string &text)> measure_text;
@@ -108,26 +108,26 @@ struct VgTransform
 
 /// The size glyphs are rasterized at to draw text of nominal size \p size.
 /**
-    Dear ImGui bakes a font into its atlas at each size it is asked for, and a large size is expensive to
-    rasterize. Baking at powers of two up to a cap leaves a handful of sizes to reuse, and whatever is left
-    over is applied to the glyph quads instead.
+    Dear ImGui bakes a font into its atlas at each requested size, and a large size is expensive to rasterize.
+    We bake at powers of two up to a cap, which gives a few sizes to reuse, and scale the glyph quads by the
+    remaining factor.
 
-    Takes the size before any zoom: with the zoom in it, a view being zoomed would ask for a size it had
-    not baked every frame, and the text would shift as it crossed from one baked size to the next.
-    Measuring goes through this too, since measuring a size bakes it.
+    \p size excludes the zoom. Otherwise, zooming would request an unbaked size every frame, and the text would
+    shift as it crossed from one baked size to the next. Measuring also uses this, since measuring a size bakes
+    it.
 */
 float text_baked_size(float size);
 
 /// Where a string of \p size is drawn when anchored at \p anchor under \p align (VgCommand's TextAlign).
 /**
-    Drawing and hit testing both read this, so they cannot disagree about where a string sits.
+    Drawing and hit testing both use this, so they agree on the position of a string.
 */
 float2 aligned_text_pos(float2 anchor, float2 size, VgCommand::TextAlign align);
 
 /**
     Execute \p commands into \p draw_list. Unsupported commands are skipped, not approximated.
 
-    \param draw_list      Where to draw; the overlay leaves its path state as it found it
+    \param draw_list      Where to draw; its path state is unchanged on return
     \param commands       The program, executed in order
     \param xform          Where the image is on screen, and how big
     \param default_color  Stroke and fill color before the program sets one

@@ -47,15 +47,15 @@ public:
 
     /// set the pattern of the underlying spdlog sink.
     /**
-        Also adds support for the custom flag %* to show the log level icon.
+        This also adds the custom flag %*, which shows the log level icon.
     */
     void set_pattern(const std::string &pattern);
 
     void clear();
 
-    /// The level below which the window drops messages.
+    /// The level below which the window discards messages.
     spdlog::level::level_enum level() const { return m_ringbuffer_sink->level(); }
-    /// Drop messages below \p level; SetLogVerbosity() does so for the console too.
+    /// Discard messages below \p level; SetLogVerbosity() also sets the console's level.
     void set_level(spdlog::level::level_enum level);
 
     void  set_level_color(spdlog::level::level_enum level, ImU32 color);
@@ -63,7 +63,7 @@ public:
 
     /// snapshot of the highest-severity activity logged since the last mark_log_seen()
     BadgeState badge_state() { return m_ringbuffer_sink->badge_state(); }
-    /// clears the badge state; called automatically once this window regains focus
+    /// clears the badge state; called when this window regains focus
     void mark_log_seen() { m_ringbuffer_sink->mark_badge_seen(); }
 
     /// scrolls the log view to the item with the given seq (see ringbuffer_color_sink::LogItem::seq) on the next draw()
@@ -82,11 +82,11 @@ protected:
 // reference to a global SpdLogWindow instance
 SpdLogWindow &GlobalSpdLogWindow();
 
-/// The verbosity when neither the command line nor the saved settings name one.
+/// The verbosity when neither the command line nor the saved settings specify one.
 inline constexpr spdlog::level::level_enum DefaultLogVerbosity = spdlog::level::info;
-/// The level below which log messages are dropped, by the console and the log window alike.
+/// The level below which the console and the log window discard messages.
 spdlog::level::level_enum LogVerbosity();
-/// Drop log messages below \p level, from the console and the log window alike.
+/// Discard log messages below \p level, in the console and the log window alike.
 void SetLogVerbosity(spdlog::level::level_enum level);
 
 // icon representing a given spdlog level, from the app's active icon set
@@ -96,31 +96,31 @@ ImVec2 IconSize();
 ImVec2 IconButtonSize();
 bool   IconButton(const char *icon, bool *v = nullptr, const ImVec2 &size = ImVec2(-1, -1));
 
-// A button with no background or border in its resting state (just a hover/press highlight), sized to fit
-// its label instead of a fixed square like IconButton. `active` fills the resting state with
-// ImGuiCol_FrameBg for a toggled-on look, without affecting the return value.
+// A button with no background or border at rest (only a hover and press highlight), sized to fit its label
+// instead of a fixed square like IconButton. `active` fills the resting state with ImGuiCol_FrameBg to show it
+// as toggled on, without affecting the return value.
 bool FlatButton(const char *label, bool active = false, const ImVec2 &size = ImVec2(0, 0));
 
-/// What a ColorSwatch() shows and offers beyond the color it edits.
+/// Options for a ColorSwatch() beyond the color it edits.
 struct ColorSwatchOptions
 {
     ImGuiColorEditFlags   picker_flags = ImGuiColorEditFlags_AlphaBar;
-    const ImVec4         *shown        = nullptr; ///< The color the swatch is drawn in, when not the one it edits
+    const ImVec4         *shown        = nullptr; ///< The color to draw, when it differs from the edited one
     const char           *tooltip      = nullptr; ///< Shown instead of Dear ImGui's readout of the color
     std::function<void()> popup_extra;            ///< Draws extra widgets below the picker
 };
 
 /// A square color swatch of a stated size, opening a picker when clicked.
 /**
-    ColorEdit4's own swatch is always one frame tall, which is too big to pair two of them into a control
-    that lines up with the widgets beside it.
+    ColorEdit4's own swatch is always one frame tall, too tall to pair two of them in a control that lines up
+    with the widgets beside it.
 */
 bool ColorSwatch(const char *id, float4 &color, float size, const ColorSwatchOptions &options = {});
 
 /// Stroke and fill as one control, the way an illustration tool shows them.
 /**
-    The fill in front, the stroke behind it and drawn as a ring; which is which is what the overlap says,
-    so neither needs a label. One frame tall in all, so it sits on a line with ordinary widgets.
+    We draw the fill in front and the stroke behind it as a ring. The overlap distinguishes the two, so neither
+    needs a label. The control is one frame tall, so it fits on a line with ordinary widgets.
 */
 bool StrokeFillSwatches(const char *id, float4 &stroke, float4 &fill);
 
@@ -140,54 +140,53 @@ struct Action
 };
 
 void MenuItem(const Action &a, bool inlude_name = true);
-/// MenuItem() with the label spelled out instead of taken from the action's name.
+/// MenuItem() with an explicit label instead of the action's name.
 /**
-    For an item whose text depends on something the action does not carry ("Undo Rotate 90 degrees
-    clockwise"). The action's own name is the key the registry and the command palette address it by, so it
-    stays put.
+    This is for an item whose text depends on state outside the action ("Undo Rotate 90 degrees clockwise").
+    The registry and the command palette identify the action by its name, so the name stays fixed.
 */
 void MenuItem(const Action &a, const std::string &label);
 void IconButton(const Action &a, bool include_name = false);
 void Checkbox(const Action &a);
 
 // ===== Modal dialog helpers =====
-// Shared boilerplate for HDRViewApp's "PopupDialog"-style modals: an OpenPopup-on-request shell plus a
-// Cancel/Confirm footer, used together (via ConfirmDialog) for simple yes/no prompts, or separately for
-// dialogs with custom bodies (see e.g. HDRViewApp::draw_save_dialog / draw_confirm_load_session_dialog).
+// Shared code for HDRViewApp's modal dialogs: a shell that calls OpenPopup on request, and a Cancel/Confirm
+// footer. ConfirmDialog uses both for simple yes/no prompts; dialogs with custom bodies use them separately
+// (see e.g. HDRViewApp::draw_save_dialog and draw_confirm_load_session_dialog).
 
 enum class DialogPosition
 {
     TopCenter, ///< centered horizontally, near the top of the viewport
     Center,    ///< centered both horizontally and vertically in the viewport
-    None       ///< no positioning; caller may set its own via SetNextWindowPos/SetNextWindowSize
+    None       ///< no positioning; the caller may call SetNextWindowPos/SetNextWindowSize
 };
 
 /// Begin a modal dialog, opening it on request and positioning it, as ImGui::BeginPopupModal() does.
 /**
-    Fires ImGui::OpenPopup(title) the frame \p open becomes true (once HelloImGui's startup frames have settled, so
-    a dialog can start out already-open), consumes \p open, applies \p position, then forwards to
-    ImGui::BeginPopupModal(). Call ImGui::EndPopup() only when this returns true, as with BeginPopupModal().
+    This calls ImGui::OpenPopup(title) in the frame \p open becomes true (after HelloImGui's startup frames, so a
+    dialog can be open at startup), resets \p open, applies \p position, and then calls ImGui::BeginPopupModal().
+    Call ImGui::EndPopup() only when this returns true, as with BeginPopupModal().
 
-    With \p folded, the dialog's title bar also gets the collapse arrow an ordinary window has, which Dear ImGui leaves
-    off a modal, and folding it shows the title bar alone. Its contents still run, out of sight, so what they keep
-    doing every frame goes on.
+    With \p folded, the title bar also has the collapse arrow of an ordinary window, which Dear ImGui omits from a
+    modal, and folding shows only the title bar. The contents still run while hidden, so their per-frame work
+    continues.
 
-    With \p closable, the title bar also gets a close button, which closes the dialog without running its contents. A
-    dialog whose Cancel does more than close can tell it was closed so: it was open going in (ImGui::IsPopupOpen())
-    and this returns false.
+    With \p closable, the title bar also has a close button, which closes the dialog without running its contents.
+    A dialog whose Cancel does more than close can detect this case: the dialog was open before the call
+    (ImGui::IsPopupOpen()) and this returns false.
 */
 bool BeginModalDialog(const char *title, bool &open, DialogPosition position = DialogPosition::TopCenter,
                       ImGuiWindowFlags flags = ImGuiWindowFlags_AlwaysAutoResize, bool *folded = nullptr,
                       bool closable = false);
 
-/// Whether a BeginModalDialog() dialog showed this frame or the last, for what should stand down behind one.
+/// Whether a BeginModalDialog() dialog showed this frame or the last, for UI that should pause behind one.
 bool AnyModalDialogOpen();
 
-/// A scope whose items take the window's width rather than give it one.
+/// A scope whose items adopt the window's width instead of setting it.
 /**
-    For what is sized to the space left, such as wrapped text or a strip drawn as wide as the window. In an
-    auto-resizing window such an item is as wide as the window, so it would hold the window at whatever width it has,
-    and the window could never shrink to fit the rest of its contents.
+    This is for items sized to the remaining space, such as wrapped text or a strip as wide as the window. In an
+    auto-resizing window such an item is as wide as the window, so without this scope the window could not shrink
+    to fit the rest of its contents.
 */
 class FillsWidth
 {
@@ -201,13 +200,13 @@ private:
     float m_max_x, m_ideal_x;
 };
 
-/// Text wrapped at the window's width, without holding an auto-resizing window at that width.
+/// Text wrapped at the window's width, without preventing an auto-resizing window from shrinking.
 void TextWrappedToWidth(const char *text);
 
-/// A scope whose items, \p width wide, end at the window's right edge but give it only the width they take.
+/// A scope whose items, \p width wide, end at the window's right edge but add only their own width to it.
 /**
-    The cursor is indented so that the items end at the edge, but the window is sized as if they followed on from where
-    the cursor was, so they do not hold an auto-resizing window at its width.
+    We indent the cursor so that the items end at the edge, but size the window as if they started at the original
+    cursor position, so they do not prevent an auto-resizing window from shrinking.
 */
 class RightAligned
 {
@@ -228,16 +227,16 @@ enum class DialogResult
     Confirm
 };
 
-// Draws a Cancel/<confirm_label> button pair (SameLine-separated). With use_shortcuts, Escape or Ctrl+.
-// also trigger Cancel and Ctrl+Enter also triggers Confirm (ignored while ImGui nav is active). Returns
-// which one fired this frame, if any; the caller decides what each means and whether to call
-// ImGui::CloseCurrentPopup(), so the Cancel slot can hold an in-place action that never closes the popup.
+// Draws a Cancel/<confirm_label> button pair on one line. With use_shortcuts, Escape or Ctrl+. also trigger
+// Cancel and Ctrl+Enter triggers Confirm (ignored while ImGui nav is active). Returns the button pressed this
+// frame, if any. The caller handles each and decides whether to call ImGui::CloseCurrentPopup(), so the Cancel
+// button can perform an in-place action that leaves the popup open.
 DialogResult DialogButtons(const char *confirm_label = "OK", const char *cancel_label = "Cancel",
                            bool use_shortcuts = true, bool confirm_enabled = true);
 
 // Draws `message`, wrapped at 30em, plus a Cancel/confirm_label footer (via DialogButtons, with shortcuts enabled)
-// inside a BeginModalDialog shell. Returns Confirm/Cancel the frame a button fires (also closing the popup then),
-// else None.
+// inside a BeginModalDialog shell. Returns Confirm or Cancel in the frame a button is pressed, and also closes the
+// popup then; otherwise returns None.
 DialogResult ConfirmDialog(const char *title, bool &open, const char *message, const char *confirm_label = "OK",
                            DialogPosition position = DialogPosition::Center);
 
@@ -303,9 +302,9 @@ void AddTextAligned(ImDrawList *draw_list, float2 pos, ImU32 color, const std::s
 
 /// The dashes along the polyline through \p points that lie within the box from \p clip_min to \p clip_max.
 /**
-    Dashes and the gaps between them are \p dash long, and the pattern carries on around the corners. The loop
+    Dashes and the gaps between them are \p dash long, and the pattern continues around the corners. The loop
     over each edge counts whole dashes across its clipped part, so the work is bounded by the box's size over
-    \p dash whatever the coordinates, and points that are not finite drop the edges they end.
+    \p dash for any coordinates. We skip the edges that end at a point that is not finite.
 */
 std::vector<std::pair<float2, float2>> DashedPolyline(const float2 *points, int count, bool closed, float dash,
                                                       float2 clip_min, float2 clip_max);
@@ -327,9 +326,9 @@ void PlotMultiHistograms(const char *label, int num_hists, const char **names, c
 
 /// How a ChannelValuesRow's numeric boxes render their values.
 /**
-    Raw/ExposureAdjusted read the row's `raw` array (ExposureAdjusted scaled by `exposure_gain`);
-    Displayed32/8/Hex read its `displayed` array, already run through the app's exposure/tonemap/gamma/sRGB
-    pipeline.
+    Raw and ExposureAdjusted show the row's `raw` array (ExposureAdjusted scaled by `exposure_gain`).
+    Displayed32, Displayed8 and Hex show its `displayed` array, which has been through the app's exposure,
+    tonemap, gamma and sRGB pipeline.
 */
 using ChannelDisplayMode = int;
 enum ChannelDisplayMode_ : ChannelDisplayMode
@@ -349,15 +348,15 @@ constexpr ChannelDisplayModeMask ChannelDisplayMode_AllMask = (1u << ChannelDisp
 
 /// Draws `num_components` read-only numeric boxes side by side, plus an optional swatch and/or text label.
 /**
-    All one click target opening a popup with "Copy to clipboard" (if `allow_copy`) and a "Display as:"
-    list of ChannelDisplayMode_ entries, disabled rather than omitted per `enabled_modes`.
+    The whole row is one click target, which opens a popup with "Copy to clipboard" (if `allow_copy`) and a
+    "Display as:" list of ChannelDisplayMode_ entries; `enabled_modes` disables entries rather than omitting them.
     `content_disabled` grays out the boxes, swatch and label but leaves the click target active. `*mode` is
     the caller-owned current selection, `raw` is required, `displayed` may be null unless a Displayed* mode
     is enabled, and `id` scopes the row's widget IDs. `extra_popup_items` is drawn at the top of the popup.
 
     `total_width`, if nonzero, overrides the row's natural (CalcItemWidth-based) width.
-    `show_color_markers` tints each box's left edge per component, meaningful only with `show_swatch`. Row
-    height follows the ambient FramePadding, so push ImGuiStyleVar_FramePadding for a more compact row.
+    `show_color_markers` tints each box's left edge per component, and applies only with `show_swatch`. The row
+    height follows the current FramePadding, so push ImGuiStyleVar_FramePadding for a more compact row.
 */
 void ChannelValuesRow(const char *id, const float *raw, const float *displayed, int num_components,
                       ImGuiDataType data_type, const char *format, float exposure_gain, int *mode,
@@ -368,8 +367,8 @@ void ChannelValuesRow(const char *id, const float *raw, const float *displayed, 
 
 /// Draws a row of `num_components` text labels (e.g. channel names) as a header above ChannelValuesRows.
 /**
-    Each is left-aligned over the column ChannelValuesRow would draw for the same `total_width`. Pass
-    `reserve_swatch_gap` when any of those rows reserve a swatch column out of that same `total_width`.
+    Each label is left-aligned over the column ChannelValuesRow draws for the same `total_width`. Pass
+    `reserve_swatch_gap` when any of those rows reserves a swatch column within that `total_width`.
 */
 void ChannelValuesRowHeader(const std::string *names, int num_components, float total_width = 0.f,
                             bool reserve_swatch_gap = false);
@@ -384,17 +383,16 @@ inline void AlignCursor(const std::string &text, float align) { AlignCursor(Calc
 
 /// The part of \p text that fits in the rest of the line beside \p icon, followed by \p suffix.
 /**
-    \p suffix is always kept. With \p keep_tail the front of \p text is elided, for drawing right-aligned;
-    otherwise the back is, and a space leads the result, for drawing left-aligned straight after the icon.
+    We always keep \p suffix. With \p keep_tail we elide the front of \p text, for drawing right-aligned;
+    otherwise we elide the end and prepend a space, for drawing left-aligned directly after the icon.
 */
 std::string TruncatedText(const std::string &text, const std::string &icon, bool keep_tail = true,
                           const std::string &suffix = "");
 
 /// Push the Header/HeaderHovered/HeaderActive colors an image-list row is drawn with.
 /**
-    A row can be current, selected, the reference, or both current and reference, which draws the average
-    of the two. `reference_mod` previews what a shift-click would do, tinting a hovered row in the
-    reference color.
+    A row can be current, selected, the reference, or both current and reference, which uses the average of
+    the two colors. `reference_mod` previews a shift-click by tinting a hovered row in the reference color.
 */
 void PushRowColors(bool is_current, bool is_reference, bool reference_mod = false, bool is_selected = false);
 
@@ -402,9 +400,9 @@ void PushRowColors(bool is_current, bool is_reference, bool reference_mod = fals
 /**
     `leading_column` may be null. TreeNodeEx(id, flags, "%s", label) is drawn in column 1 and its
     open/closed result returned. `before_node` runs just before the TreeNodeEx call and must push exactly 3
-    style colors (e.g. PushRowColors()), which are popped here; it is also where a one-off
-    Indent()/Unindent() for this row's label column belongs. `label` may be "" for a caller that draws its
-    own content afterwards, since SpanAllColumns keeps the row the click target either way.
+    style colors (e.g. PushRowColors()), which are popped here; a one-off Indent()/Unindent() for this row's
+    label column also goes there. `label` may be "" for a caller that draws its own content afterwards, since
+    with SpanAllColumns the whole row is the click target either way.
 */
 bool TreeRow(const void *id, ImGuiTreeNodeFlags flags, const char *label, const std::function<void()> &leading_column,
              const std::function<void()> &before_node);
@@ -413,15 +411,15 @@ void TextAlignedV2(float align_x, float size_x, const char *fmt, va_list args);
 void TextAligned2(float align_x, float size_x, const char *fmt, ...);
 
 void Tooltip(const char *description, bool questionMark = false, float wrap_width = -1.f);
-/// Not printf-style: a second string would otherwise convert to \p questionMark, showing the format and a "?".
+/// Deleted, since a second string would otherwise convert to \p questionMark and show the format with a "?".
 void Tooltip(const char *description, const char *, float wrap_width = -1.f) = delete;
 /// The tooltip of the last item: \p description, followed by whatever \p more draws, such as a table.
 void Tooltip(const char *description, const std::function<void()> &more);
 
 /**
-    The square plot of a tone curve that the tonal dialogs draw above their sliders: what a level goes in
-    as against what it comes out as, over [0,1] and a margin beyond, to show what a curve does past black and
-    white. Used like ImPlot itself:
+    The square plot of a tone curve that the tonal dialogs draw above their sliders. It plots output level
+    against input level over [0,1], with a margin to show the curve beyond black and white. Usage follows
+    ImPlot:
 
         if (ImGui::BeginToneCurvePlot("##Curve"))
         {
@@ -434,34 +432,34 @@ void Tooltip(const char *description, const std::function<void()> &more);
 constexpr int ToneCurveSamples = 129;
 /// The range both axes span: [0,1] with a margin either side.
 constexpr float ToneCurveMin = -0.1f, ToneCurveMax = 1.1f;
-/// The input level at sample \p i, where every curve drawn here is evaluated.
+/// The input level at sample \p i, at which we evaluate every curve drawn here.
 inline float ToneCurveX(int i)
 { return ToneCurveMin + (ToneCurveMax - ToneCurveMin) * float(i) / float(ToneCurveSamples - 1); }
 
-/// Open the plot. False when ImPlot declined it, in which case nothing else may be called.
+/// Open the plot, returning false if ImPlot did not, in which case call nothing else.
 /**
-    \p draggable says the curve answers ToneCurveDrag(), which is what the cursor over the plot then
-    advertises. A plot that only draws leaves the cursor alone.
+    \p draggable marks the curve as responding to ToneCurveDrag(), and the cursor over the plot then shows
+    this. A plot that only draws leaves the cursor unchanged.
 */
 bool BeginToneCurvePlot(const char *id, bool draggable = false);
 /// One curve, \p ys being ToneCurveSamples outputs for the inputs ToneCurveX(0)...
 void ToneCurve(const char *name, const float *ys, ImVec4 color, float weight = 2.f);
 /// A vertical line, for marking the input level a curve pivots about.
 void ToneCurveMarkerX(const char *name, float value, ImVec4 color);
-/// A small marker at \p at, for a point of the curve that can be taken hold of.
+/// A small marker at \p at, for a point of the curve that the user can drag.
 void ToneCurveHandle(float2 at, ImVec4 color);
-/// While the left button is dragging inside the plot, where it is, in plot coordinates.
+/// The position of a left-button drag inside the plot, in plot coordinates.
 /**
-    Not the widget's coordinates, which include the frame and tick labels. A drag that began inside is
-    followed after it leaves, and \p pressed_at receives where it began, which says what is being dragged.
+    These are not the widget's coordinates, which include the frame and tick labels. We track a drag that began
+    inside after it leaves, and \p pressed_at receives its start, which identifies the dragged element.
 */
 bool ToneCurveDrag(float2 &position, float2 *pressed_at = nullptr);
 void EndToneCurvePlot();
 
-/// The right-hand extent of a run of rows, so that something can be hung off all of them at once.
+/// The right-hand extent of a run of rows, for a control that spans all of them.
 /**
-    Fed by calling take() after each item that belongs to a row; it remembers the widest right edge and
-    where the first and last rows sit vertically. See RowBracketButton(), which is what consumes it.
+    Call take() after each item that belongs to a row. It records the widest right edge and the vertical
+    positions of the first and last rows. RowBracketButton() uses the result.
 */
 struct RowSpan
 {
@@ -469,17 +467,16 @@ struct RowSpan
     float first = 0.f, last = 0.f; ///< Vertical centers of the first and most recent rows
     int   count = 0;
 
-    /// Take in the item just drawn.
+    /// Record the item just drawn.
     void take();
 };
 
 /**
     A button at the open end of a bracket joining \p rows, as Photoshop joins a width to a height.
 
-    The bracket says what the button means better than the button can -- these rows are tied, and here is
-    where -- and is whole when \p bracketed and broken in the middle when not, as the chain on an open link is.
-    Positioned entirely from \p rows, leaving the cursor where it found it, so it can be called after the rows
-    are laid out without disturbing what follows them.
+    The bracket shows which rows are linked. It is whole when \p bracketed and broken in the middle when not,
+    like the chain icon of an open link. We position the button entirely from \p rows and leave the cursor
+    unchanged, so it can be called after the rows are laid out without affecting what follows them.
 
     \returns Whether the button was pressed this frame.
 */
@@ -534,7 +531,7 @@ bool Begin(const char     *label = "PE::Table",
 void End();
 bool Entry(const std::string &property_name, const std::function<bool()> &content_fct, const std::string &tooltip = {},
            const std::function<void()> &tooltip_more = {});
-/// Width in pixels of a column of the innermost table, or 0 outside one. Valid between Begin and End.
+/// Width in pixels of a column of the innermost table, or 0 outside one; valid between Begin and End.
 float       ColumnWidth(int column_n);
 inline void Entry(const std::string &property_name, const std::string &value)
 {
@@ -548,10 +545,10 @@ inline void Entry(const std::string &property_name, const std::string &value)
 bool TreeNode(const char *name, ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_SpanFullWidth);
 void TreePop();
 
-/// Font used by Entry()/TreeNode() for the property-name column only; the content column keeps the ambient one.
+/// Font used by Entry()/TreeNode() for the property-name column only; the content column keeps the current one.
 /**
-    A whole table's labels can be bolded with one push around it. Pushed at the ambient size, so row
-    heights are unaffected, and stacked, so nested sections restore the enclosing choice.
+    One push around a table makes all its labels bold. We push the font at the current size, so row heights do
+    not change, and onto a stack, so nested sections restore the enclosing choice.
 */
 void PushLabelFont(ImFont *font);
 void PopLabelFont();
