@@ -7,11 +7,11 @@
 /** \file web.cpp
     \author Wojciech Jarosz
 
-    The browser's clipboard, for the web build: see platform.h.
+    This file implements the browser's clipboard for the web build; see platform.h.
 
-    A page reads the clipboard two ways. After Ctrl/Cmd+V, the page's paste event delivers the image without asking
-    the user; from a menu, the asynchronous navigator.clipboard.read() does, which may first ask permission. Either
-    way the image arrives later, through hdrview_clipboard_delivered(), outside any frame.
+    A page reads the clipboard two ways. After Ctrl/Cmd+V, the page's paste event delivers the image without a
+    prompt. From a menu, the asynchronous navigator.clipboard.read() delivers it, which may first prompt for
+    permission. Either way the image arrives later, through hdrview_clipboard_delivered(), outside any frame.
 */
 
 #include "clipboard/platform.h"
@@ -39,7 +39,7 @@ bool                    s_paste_in_flight = false; ///< A paste event's file is 
 /// How many frames a paste event's file waits for the Ctrl/Cmd+V shortcut it came with, which may arrive after it.
 constexpr int k_paste_frames = 2;
 
-// The paste event's image, and a blur, after which another application may copy next.
+// listens for the paste event's image, and for a blur, after which another application may copy next
 EM_JS(void, hdrview_clipboard_listen, (), {
     // hands a file, or a failed read's reason, to hdrview_clipboard_delivered()
     globalThis.hdrview_clipboard_deliver = function(type, buffer, error)
@@ -238,7 +238,7 @@ void read(function<void(ClipboardRead)> done)
     hdrview_clipboard_read();
 }
 
-// a page cannot ask without reading, which may ask the user's permission
+// a page cannot query without reading, which may prompt for the user's permission
 bool can_ask() { return false; }
 bool holds_image() { return true; }
 

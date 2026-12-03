@@ -37,13 +37,13 @@ static constexpr socket_t k_no_sock = -1;
 namespace
 {
 
-/// How long the receive thread blocks in poll() before rechecking whether it has been asked to stop.
+/// How long the receive thread blocks in poll() before checking whether stop() was called.
 /**
     This bounds how long stop() takes; poll() returns as soon as a packet or a connection arrives.
 */
 constexpr int k_poll_timeout_ms = 100;
 
-/// Largest amount read from one connection per poll, so one busy client cannot starve the others.
+/// The most bytes we read from one connection per poll, so that one busy client cannot starve the others.
 constexpr size_t k_recv_chunk = 1 << 16;
 
 std::string socket_error_string()
@@ -75,7 +75,7 @@ bool set_non_blocking(socket_t s)
 #endif
 }
 
-/// True when a non-blocking call failed only because there is nothing to do yet.
+/// True when a non-blocking call failed only because no data or connection is ready yet.
 bool would_block()
 {
 #if defined(_WIN32)
@@ -85,7 +85,7 @@ bool would_block()
 #endif
 }
 
-/// Winsock needs initializing once per process; everywhere else this is nothing.
+/// Initialize Winsock, which Windows requires once per process; elsewhere this does nothing.
 bool init_sockets()
 {
 #if defined(_WIN32)
@@ -130,10 +130,10 @@ bool IpcServer::start(uint16_t port, PacketHandler on_packet)
     if (listener == k_no_sock)
         return fail(fmt::format("could not create a socket ({})", socket_error_string()));
 
-    // closed on every way out of here until the receive thread takes ownership of it at the end
+    // closes the listener on every early return, until the receive thread takes ownership at the end
     auto listener_guard = ScopeGuard{[listener] { close_socket(listener); }};
 
-    // without this the port stays unbindable for a minute or two after a previous run's connections close
+    // otherwise the port cannot be bound for a minute or two after a previous run's connections close
     const int reuse = 1;
     setsockopt(listener, SOL_SOCKET, SO_REUSEADDR, (const char *)&reuse, sizeof(reuse));
 
@@ -149,7 +149,7 @@ bool IpcServer::start(uint16_t port, PacketHandler on_packet)
     if (listen(listener, 8) != 0 || !set_non_blocking(listener))
         return fail(fmt::format("could not listen on port {} ({})", port, socket_error_string()));
 
-    // port 0 asks the OS to choose a free one, so read back the port actually bound
+    // with port 0 the OS chooses a free port, so we read back the one bound
     sockaddr_in bound{};
     socklen_t   bound_len = sizeof(bound);
     if (getsockname(listener, (sockaddr *)&bound, &bound_len) == 0)
@@ -162,7 +162,7 @@ bool IpcServer::start(uint16_t port, PacketHandler on_packet)
     m_stopping      = false;
     m_listening     = true;
 
-    // the readout counts one listening session, not the lifetime of the app
+    // the statistics cover one listening session, not the app's lifetime
     m_packets_received = 0;
     m_bytes_received   = 0;
     m_last_packet_ns   = 0;
@@ -267,8 +267,8 @@ void IpcServer::run()
         if (ready == 0)
             continue;
 
-        // existing connections first, so a connection accepted this round is not indexed against the fds
-        // array it does not appear in
+        // existing connections first, so that we do not index a connection accepted this round into the fds
+        // array, which lacks it
         for (size_t i = connections.size(); i-- > 0;)
         {
             const short events = fds[i + 1].revents;
@@ -312,7 +312,7 @@ void IpcServer::run()
             }
             catch (const std::exception &e)
             {
-                // the stream carries no packet boundary to resynchronize to, so an unreadable client has to go
+                // the stream has no packet boundary to resynchronize to, so we drop a client we cannot read
                 spdlog::warn("Dropping image update client: {}", e.what());
                 drop(i, "malformed packet");
             }
@@ -324,7 +324,7 @@ void IpcServer::run()
             {
                 const socket_t client = accept(listener, nullptr, nullptr);
                 if (client == k_no_sock)
-                    break; // nothing more waiting, or the accept failed; either way, try again next poll
+                    break; // no pending connection, or the accept failed; we retry on the next poll
 
                 if (!set_non_blocking(client))
                 {
@@ -332,7 +332,7 @@ void IpcServer::run()
                     continue;
                 }
 
-                // tiles arrive as small writes that matter immediately, so don't wait to coalesce them
+                // tiles arrive as small writes that should display immediately, so we disable Nagle's algorithm
                 const int no_delay = 1;
                 setsockopt(client, IPPROTO_TCP, TCP_NODELAY, (const char *)&no_delay, sizeof(no_delay));
 

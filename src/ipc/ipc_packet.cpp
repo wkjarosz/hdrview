@@ -17,16 +17,16 @@
 namespace
 {
 
-/// Reads fields out of a packet's bytes, refusing to run off the end of them.
+/// Reads fields from a packet's bytes, checking each read against the end.
 /**
-    Every read is checked, since the payload's own contents decide how much follows it.
+    We check every read, since the payload's own contents determine how much data follows.
 */
 class PacketReader
 {
 public:
     PacketReader(const std::vector<char> &data) : m_data(data)
     {
-        // step over the length prefix, which was checked when the packet was framed
+        // skip the length prefix, which we checked when framing the packet
         m_index = sizeof(uint32_t);
     }
 
@@ -58,13 +58,13 @@ public:
     /// Number of bytes not yet read.
     size_t remaining() const { return m_data.size() - m_index; }
 
-    /// Read `count` floats, which must be the whole of what is left.
+    /// Read `count` floats, which must be all the remaining bytes.
     std::vector<float> read_floats(size_t count)
     {
         require(count * sizeof(float), "sample data");
 
         std::vector<float> values(count);
-        // an empty vector's data() may be null, and memcpy is not allowed one even for zero bytes
+        // an empty vector's data() may be null, and memcpy does not allow null even for zero bytes
         if (count == 0)
             return values;
 
@@ -86,7 +86,7 @@ private:
     size_t                   m_index = 0;
 };
 
-/// Reads a channel-name list preceded by its count, bounded so a count cannot become an allocation.
+/// Reads a channel-name list preceded by its count, bounded so that a bad count cannot cause a large allocation.
 std::vector<std::string> read_channel_names(PacketReader &r, int32_t count)
 {
     if (count <= 0 || count > k_max_ipc_channels)
@@ -99,7 +99,7 @@ std::vector<std::string> read_channel_names(PacketReader &r, int32_t count)
     return names;
 }
 
-/// The half-open rectangle an update packet covers, rejecting dimensions no tile has.
+/// The half-open rectangle an update packet covers; throws for dimensions no tile can have.
 Box2i read_bounds(PacketReader &r)
 {
     const int32_t x = r.read<int32_t>();
@@ -107,8 +107,8 @@ Box2i read_bounds(PacketReader &r)
     const int32_t w = r.read<int32_t>();
     const int32_t h = r.read<int32_t>();
 
-    // width and height multiply into a pixel count that indexes the payload, so refuse anything that could
-    // wrap into a plausible-looking size
+    // the product of width and height indexes the payload, so we reject any size whose product could wrap to a
+    // plausible value
     if (w <= 0 || h <= 0 || int64_t(w) * h > int64_t(k_max_ipc_packet_size / sizeof(float)))
         throw std::runtime_error{fmt::format("IPC update packet has implausible dimensions {}x{}.", w, h)};
 
@@ -116,10 +116,10 @@ Box2i read_bounds(PacketReader &r)
 }
 
 /**
-    Highest index into the sample payload that `offsets`/`strides` can reach, or none if they overflow.
+    The highest index into the sample payload that `offsets` and `strides` address, or none on overflow.
 
-    Every access is `offset[c] + px * stride[c]` for px in [0, n_pixels), so the largest bounds all the
-    others -- but only once negative offsets and strides are ruled out.
+    Every access is `offset[c] + px * stride[c]` for px in [0, n_pixels). Once we reject negative offsets and
+    strides, the largest of these at px = n_pixels - 1 bounds all the others.
 */
 std::optional<int64_t> max_sample_index(const std::vector<int64_t> &offsets, const std::vector<int64_t> &strides,
                                         int64_t n_pixels)
@@ -130,7 +130,7 @@ std::optional<int64_t> max_sample_index(const std::vector<int64_t> &offsets, con
         if (offsets[c] < 0 || strides[c] < 0)
             return std::nullopt;
 
-        // (n_pixels - 1) * stride + offset, refusing to wrap
+        // (n_pixels - 1) * stride + offset, checked for overflow
         constexpr int64_t k_max = std::numeric_limits<int64_t>::max();
         if (strides[c] != 0 && (n_pixels - 1) > k_max / strides[c])
             return std::nullopt;
@@ -174,8 +174,8 @@ IpcOpenImage IpcPacket::as_open_image() const
     IpcOpenImage result;
     result.grab_focus = r.read_bool();
     result.path       = r.read_string();
-    // v1 packed the channel selector into the path; v2 sends it separately. A v1 path is left unsplit, since
-    // HDRView's loader takes a selector alongside a path.
+    // v1 packs the channel selector into the path, and v2 sends it separately. We do not split a v1 path, since
+    // HDRView's loader takes the selector as a separate argument.
     if (t == IpcPacketType::OpenImageV2)
         result.channel_selector = r.read_string();
     return result;
@@ -235,7 +235,7 @@ IpcUpdateImage IpcPacket::as_update_image() const
     result.grab_focus = r.read_bool();
     result.name       = r.read_string();
 
-    // v1 carried one channel and did not say so
+    // v1 carries one channel and no channel count
     const int32_t n_channels = t >= IpcPacketType::UpdateImageV2 ? r.read<int32_t>() : 1;
     result.channel_names     = read_channel_names(r, n_channels);
 
@@ -251,7 +251,7 @@ IpcUpdateImage IpcPacket::as_update_image() const
     }
     else
     {
-        // before v3 the channels were concatenated, one contiguous plane after another
+        // before v3, the channels are concatenated, one contiguous plane after another
         for (int32_t c = 0; c < n_channels; ++c)
         {
             result.channel_offsets[size_t(c)] = n_pixels * c;
@@ -294,8 +294,8 @@ IpcVectorGraphics IpcPacket::as_vector_graphics() const
         VgCommand cmd;
         cmd.type = VgCommand::Type(r.read<int8_t>());
 
-        // Only the command's type says how long it is, so an unrecognized type leaves no way to find where
-        // the next command starts and makes the rest of the packet unreadable.
+        // Only the command's type determines its length, so after an unrecognized type we cannot find the next
+        // command, and the rest of the packet is unreadable.
         const int n = VgCommand::num_floats(cmd.type);
         if (n < 0)
             throw std::runtime_error{fmt::format("IPC VectorGraphics has an unknown command type {}.", int(cmd.type))};
@@ -318,13 +318,13 @@ void extract_ipc_packets(std::vector<char> &buffer, const std::function<void(con
         const uint32_t declared =
             read_as<uint32_t>(reinterpret_cast<const unsigned char *>(buffer.data()) + consumed, Endian::Little);
 
-        // A length that could never frame a packet means the stream is not carrying this protocol, or has
-        // lost sync; nothing marks a packet boundary, so there is nothing to resynchronize to.
+        // A length no packet can have means the stream does not use this protocol or has lost sync. The protocol
+        // has no marker at packet boundaries, so we cannot resynchronize.
         if (declared < sizeof(uint32_t) + 1 || declared > k_max_ipc_packet_size)
             throw std::runtime_error{fmt::format("IPC stream declares a {} byte packet.", declared)};
 
         if (buffer.size() - consumed < declared)
-            break; // the rest is still in flight
+            break; // the rest has not arrived yet
 
         on_packet(IpcPacket{buffer.data() + consumed, declared});
         consumed += declared;

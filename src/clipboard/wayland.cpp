@@ -7,8 +7,8 @@
 /** \file wayland.cpp
     \author Wojciech Jarosz
 
-    See wayland.h. Everything here runs on the main thread, from GLFW's own event dispatch, apart from the threads
-    that hand a copy's bytes to whoever asked for them.
+    See wayland.h. Everything here runs on the main thread, from GLFW's event dispatch, except the threads that
+    write a copy's bytes to the receivers.
 */
 
 #include "clipboard/wayland.h"
@@ -34,7 +34,7 @@ using namespace std;
 namespace
 {
 
-/// How long a paste waits for the application holding the clipboard to send more, before giving up on it.
+/// How long a paste waits for more data from the application holding the clipboard before giving up.
 constexpr int k_read_timeout_ms = 3000;
 
 struct State
@@ -53,7 +53,7 @@ struct State
     vector<ClipboardFile> offered;
 
     wl_data_offer *offer = nullptr; ///< Another application's selection, or none
-    vector<string> offer_types;     ///< What that selection says it holds
+    vector<string> offer_types;     ///< The types that selection offers
 };
 
 State &state()
@@ -62,7 +62,7 @@ State &state()
     return s;
 }
 
-/// Forget another application's selection, which its offer stands for.
+/// Forget another application's selection, which its offer represents.
 void drop_offer()
 {
     auto &s = state();
@@ -91,8 +91,8 @@ const wl_data_offer_listener k_offer_listener = {offer_handle_offer, offer_handl
 
 void device_handle_data_offer(void *, wl_data_device *, wl_data_offer *offer)
 {
-    // the types follow this event and the selection event follows those, so listening now is the only chance to
-    // hear what the offer holds
+    // the types follow this event and the selection event follows those, so we must listen now to receive the
+    // offer's types
     drop_offer();
     state().offer = offer;
     wl_data_offer_add_listener(offer, &k_offer_listener, nullptr);
@@ -100,8 +100,8 @@ void device_handle_data_offer(void *, wl_data_device *, wl_data_offer *offer)
 
 void device_handle_selection(void *, wl_data_device *, wl_data_offer *offer)
 {
-    // A nil offer means the clipboard was cleared, or that HDRView owns it, since a client hears its own
-    // selection as none. One this never saw announced is one whose types are unknown.
+    // A nil offer means the clipboard was cleared or that HDRView owns it, since a client receives its own
+    // selection as none. We do not know the types of an offer that was never announced.
     if (offer != state().offer)
         drop_offer();
 }
@@ -124,8 +124,8 @@ void source_handle_send(void *, wl_data_source *, const char *mime_type, int32_t
     for (const auto &file : state().offered)
         if (file.type == mime_type)
         {
-            // On a thread with its own copy of the bytes: a receiver reads at its own pace, and may still be
-            // reading once another application has taken the clipboard.
+            // We write on a thread with its own copy of the bytes, since a receiver reads at its own pace and may
+            // still be reading after another application has taken the clipboard.
             thread{[fd, bytes = file.bytes]
                    {
                        // so a receiver that gives up early fails this write rather than raising SIGPIPE
@@ -149,7 +149,7 @@ void source_handle_send(void *, wl_data_source *, const char *mime_type, int32_t
                 .detach();
             return;
         }
-    close(fd); // a type HDRView never offered, which the receiver sees as nothing
+    close(fd); // a type HDRView never offered, which the receiver reads as empty
 }
 
 void source_handle_cancelled(void *, wl_data_source *source)
@@ -247,9 +247,8 @@ bool start()
     if (!s.display)
         return false;
 
-    // A second binding of each global, alongside GLFW's own, which the protocol allows and which keeps this
-    // clipboard independent of what the fork does with its own. Neither is torn down: both live as long as the
-    // display.
+    // We bind a second instance of each global beside GLFW's own, which the protocol allows, so that this
+    // clipboard is independent of the fork's. We never destroy either; both live as long as the display.
     auto *registry = wl_display_get_registry(s.display);
     wl_registry_add_listener(registry, &k_registry_listener, nullptr);
     wl_display_roundtrip(s.display); // the globals
@@ -289,8 +288,8 @@ bool write(const vector<ClipboardFile> &files)
     for (const auto &file : files) wl_data_source_offer(source, file.type.c_str());
     wl_data_device_set_selection(s.device, source, s.serial);
 
-    // the source this replaces is left for its cancelled event to destroy, which the compositor sends as the
-    // selection changes hands
+    // the source this replaces is destroyed by its cancelled event, which the compositor sends as the selection
+    // changes hands
     s.source  = source;
     s.offered = files;
     wl_display_flush(s.display);
@@ -341,9 +340,9 @@ optional<ClipboardFile> read(const string &type)
     wl_display_flush(s.display);
     close(fds[1]);
 
-    // Blocking on the paste that asked for it, as every other platform's read does. Only a type the selection
-    // named is asked for, so the source has bytes to send and closes the pipe once it has; one that stalls for
-    // longer than k_read_timeout_ms is given up on, so it cannot hang HDRView.
+    // We block the paste, as every other platform's read does. We request only a type the selection named, so the
+    // source has bytes to send and closes the pipe when done; we give up on a source that stalls longer than
+    // k_read_timeout_ms, so it cannot hang HDRView.
     string bytes;
     char   buffer[64 * 1024];
     for (;;)
