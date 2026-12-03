@@ -1,19 +1,19 @@
 /** \file envmap_sample.h
-    Reading an environment map by direction, as the remap edits do on the CPU and the image shader's preview of them
-    does on the GPU, compiled from this one source. See shim.h for the dialect it is written in.
+    This file reads an environment map by direction, for the remap edits on the CPU and the image shader's preview of
+    them on the GPU, from one source. See shim.h for the dialect.
 
-    The two differ only in where the texels come from, which the includer supplies before including this file:
-    - `EnvValue`, what one texel read gives: one channel's float on the CPU, the four shown channels' vec4 on the GPU;
-    - `struct EnvSource`, with at least the fields `int mapping` (an ENVMAP_ constant), `int levels` (how many mip
-      levels there are), `float ratio` (how many times larger one level's texels are than the last's), `float spread`
-      (the variance each step down blurs by, in squared texels of the level it shrinks) and `ivec2 size` (the image's
-      size at level 0);
+    The two versions differ only in where the texels come from, which the includer defines before including this file:
+    - `EnvValue`, the result of one texel read: one channel's float on the CPU, the four shown channels' vec4 on the
+      GPU;
+    - `struct EnvSource`, with at least the fields `int mapping` (an ENVMAP_ constant), `int levels` (the number of mip
+      levels), `float ratio` (the ratio of texel sizes between consecutive levels), `float spread` (the variance each
+      step down blurs by, in squared texels of the larger level) and `ivec2 size` (the image's size at level 0);
     - `EnvValue envmap_fetch(EnvSource src, int level, int chart, ivec2 size, ivec2 p)`, texel \p p of \p chart at
       \p level, whose charts are \p size, where \p p is always inside the chart.
 
     A chart is a piece of the sphere laid out flat in its own coordinates: the whole image for every mapping but the
-    two cube layouts, and for those, one face in cube_face_st()'s coordinates. Everything here reads charts in [0,1]^2
-    and wraps a read past a chart's edge as the sphere continues there.
+    two cube layouts, and for those, one face in cube_face_st()'s coordinates. The functions here read charts in
+    [0,1]^2 and wrap a read past a chart's edge onto the adjacent part of the sphere.
 */
 
 #ifndef HDRVIEW_SHARED_ENVMAP_SAMPLE_H
@@ -25,7 +25,7 @@
 
 SHARED_BEGIN
 
-/// Size of each chart of \p src at \p level, which shrinks by `ratio` from one level to the next, rounding down.
+/// The size of each chart of \p src at \p level, shrinking by `ratio` per level and rounding down.
 SHARED_FN ivec2 envmap_chart_size(EnvSource src, int level)
 {
     ivec2 s = src.size;
@@ -34,17 +34,17 @@ SHARED_FN ivec2 envmap_chart_size(EnvSource src, int level)
         int n = envmap_face_size(src.mapping, src.size);
         s     = ivec2(n, n);
     }
-    // the nudge keeps an exact quotient from rounding down past itself
+    // the nudge prevents an exact quotient from rounding down to the integer below
     float f = pow(src.ratio, float(level));
     return ivec2(max(1, int(floor(float(s.x) / f + 1e-4f))), max(1, int(floor(float(s.y) / f + 1e-4f))));
 }
 
 /// Texel \p p of an image of \p size in \p mapping, wrapped as the sphere continues past the image's edges.
 /**
-    Lat-long and cylindrical wrap in u; past a pole the row reflects and u shifts by half a turn. The equal-area
-    square joins each edge to itself folded about its midpoint, so past an edge it mirrors back across that edge and
-    flips along it, as in PBRT's WrapEqualAreaSquare() but with texel -1 the mirror of texel 0 on both sides. Every
-    other mapping clamps, as does whatever lies further out than one image.
+    Lat-long and cylindrical wrap in u; past a pole, the row reflects and u shifts by half a turn. The equal-area
+    square joins each edge to itself folded about its midpoint, so past an edge we mirror back across that edge and
+    flip along it, as in PBRT's WrapEqualAreaSquare() but with texel -1 the mirror of texel 0 on both sides. Every
+    other mapping clamps, as does any texel more than one image away.
 */
 SHARED_FN ivec2 envmap_wrap_texel(int mapping, ivec2 p, ivec2 size)
 {
@@ -76,9 +76,10 @@ SHARED_FN ivec2 envmap_wrap_texel(int mapping, ivec2 p, ivec2 size)
     return ivec2(clamp(x, 0, w - 1), clamp(y, 0, h - 1));
 }
 
-/// The face and texel that texel \p p of \p face, \p n texels a side, stands for, as (face, x, y).
+/// The face and texel that texel \p p of \p face, with \p n texels a side, corresponds to, as (face, x, y).
 /**
-    Itself inside the face; past an edge, the texel of whichever face the direction through its center lands on.
+    Inside the face, this is the texel itself; past an edge, it is the texel of the face that the direction through
+    its center hits.
 */
 SHARED_FN ivec3 envmap_wrap_face_texel(int face, ivec2 p, int n)
 {
@@ -94,8 +95,8 @@ SHARED_FN ivec3 envmap_wrap_face_texel(int face, ivec2 p, int n)
 /// Texel \p p of \p chart at \p level, whose charts are \p size, wrapped onto the sphere wherever it lies.
 SHARED_FN EnvValue envmap_texel(EnvSource src, int level, int chart, ivec2 size, ivec2 p)
 {
-    // A fetch in each branch, which the CPU's compiler specializes for its layout: a single fetch after the branch
-    // links the image shader 10% faster on NVIDIA, but remaps 5% slower.
+    // We fetch in each branch so that the CPU compiler can specialize each one for its layout. A single fetch after
+    // the branch links the image shader 10% faster on NVIDIA but makes the remap 5% slower.
     if (envmap_is_cube(src.mapping))
     {
         ivec3 q = envmap_wrap_face_texel(chart, p, size.x);
@@ -116,10 +117,10 @@ SHARED_FN vec3 envmap_locate(int mapping, vec3 d)
     return vec3(st.x, st.y, float(chart));
 }
 
-/// Bilinear read at \p level, whose charts are \p size, of the point \p st of \p chart, anywhere on the chart's plane.
+/// A bilinear read at \p level, whose charts are \p size, of point \p st of \p chart, anywhere on the chart's plane.
 /**
-    A cube face's plane goes on past its edges, where the direction it names belongs to another face, so the read is
-    taken there. Any other chart wraps texel by texel.
+    A cube face's plane extends past its edges, where the direction belongs to another face, so we read that face.
+    Any other chart wraps texel by texel.
 */
 SHARED_FN EnvValue envmap_bilinear(EnvSource src, int level, int chart, ivec2 size, vec2 st)
 {
@@ -144,17 +145,17 @@ SHARED_FN EnvValue envmap_bilinear(EnvSource src, int level, int chart, ivec2 si
     return sum;
 }
 
-/// The source's direction for \p uv in mapping \p dst, turned by \p rotation.
+/// The source's direction for \p uv in mapping \p dst, rotated by \p rotation.
 SHARED_FN vec3 envmap_remap_dir(int dst, mat3 rotation, vec2 uv) { return mul(rotation, envmap_uv_to_xyz(dst, uv)); }
 
 /// Output pixel \p pixel of a remap to \p dst at \p size, filtered by a Gaussian from \p ss^2 reads.
 /**
-    Sampled with equal weights at envmap_gaussian_point()'s set around the pixel's center, spread by \p scale, and
-    carried into the source by the remap itself, each sample a bilinear read of the finest level. \p scale is
-    envmap_gaussian_scale(ss, sigma) for a Gaussian of sigma pixels, the same for every pixel, so the caller works it
-    out once. At a sigma of half a pixel it is envmap_ewa()'s filter, though the reads' own blur is added rather than
-    taken out of the Gaussian, so this is a little softer where the source is shrunk by little. One sample is the
-    bilinear read at the pixel's center, whatever the sigma.
+    We take equally weighted samples at envmap_gaussian_point()'s set around the pixel's center, spread by \p scale,
+    and map each through the remap to a bilinear read of the finest level. \p scale is envmap_gaussian_scale(ss,
+    sigma) for a Gaussian of sigma pixels; it is the same for every pixel, so the caller computes it once. At a sigma
+    of half a pixel this matches envmap_ewa()'s filter, except that the reads' own blur adds to the Gaussian, so the
+    result is slightly softer where the remap shrinks the source only a little. With one sample, this is the bilinear
+    read at the pixel's center for any sigma.
 */
 SHARED_FN EnvValue envmap_supersample(EnvSource src, int dst, mat3 rotation, ivec2 pixel, ivec2 size, int ss,
                                       float scale)
@@ -173,10 +174,10 @@ SHARED_FN EnvValue envmap_supersample(EnvSource src, int dst, mat3 rotation, ive
     return sum / float(ss * ss);
 }
 
-/// Variance a bilinear read at \p level blurs by, in squared texels of level 0: the levels' own, and bilinear's.
+/// The variance a bilinear read at \p level blurs by, in squared texels of level 0: the levels' own and bilinear's.
 /**
-    Each step down blurs by `spread` squared texels of the level it shrinks, which are ratio^2l of level 0's, summing
-    to a geometric series; and a bilinear read blurs by a tent of a texel, a sixth of one squared.
+    Each step down blurs by `spread` squared texels of the larger level, which are ratio^2l squared texels of level
+    0, so the levels' blur is a geometric series. A bilinear read adds a tent of one texel, with variance 1/6.
 */
 SHARED_FN float envmap_read_variance(EnvSource src, int level)
 {
@@ -186,21 +187,21 @@ SHARED_FN float envmap_read_variance(EnvSource src, int level)
 
 /// A Gaussian of standard deviation \p sigma along \p dir through \p st, made of bilinear reads at \p level.
 /**
-    \p sigma is in texels of level 0, and \p dir is one such texel along the axis, in the chart's coordinates. No
-    sigma is the one read at \p st. A sigma no wider than a read's own blur is three reads, at the middle and one blur
-    to either side, weighted to add exactly sigma^2. A wider one is Gaussian-weighted reads out to three sigma, no
-    further apart than twice the blur or than sigma; past \p max_half reads to a side, they spread further apart
-    instead.
+    \p sigma is in texels of level 0, and \p dir is one such texel along the axis, in the chart's coordinates. A sigma
+    of zero is the single read at \p st. A sigma no wider than a read's own blur uses three reads, at the center and
+    one blur to either side, weighted to add exactly sigma^2. A wider sigma uses Gaussian-weighted reads out to three
+    sigma, spaced at most twice the blur or sigma apart; beyond \p max_half reads to a side, we space them further
+    apart instead.
 
-    All three are one loop, so that the read is written once: the image shader's compiler inlines every call of
-    envmap_bilinear(), and a call site of it apiece made the shader take seconds to link.
+    All three cases share one loop so that the read appears once in the code: the image shader's compiler inlines
+    every call of envmap_bilinear(), and one call site per case made the shader take seconds to link.
 */
 SHARED_FN EnvValue envmap_probe_line(EnvSource src, int level, int chart, vec2 st, vec2 dir, float sigma, int max_half)
 {
     ivec2 size = envmap_chart_size(src, level);
     float own  = sqrt(envmap_read_variance(src, level));
 
-    // the reads either side of the middle, how far apart, and the outer ones' weight when there are three
+    // the number of reads on each side of the center, their spacing, and the outer reads' weight in the three-read case
     int   half_n  = 0;
     float spacing = 0.0f, a = 0.0f;
     bool  three = sigma > 0.0f && sigma <= own;
@@ -234,10 +235,11 @@ SHARED_FN EnvValue envmap_probe_line(EnvSource src, int level, int chart, vec2 s
     return three ? sum : sum / total;
 }
 
-/// The output pixel's step along \p h, half a pixel from \p uv, as a step across \p chart from \p st.
+/// The output pixel's step along \p h, as a step across \p chart from \p st, measured half a pixel from \p uv.
 /**
-    Measured over half a pixel and doubled, on whichever side is shorter, so that a seam on one side (the lat-long wrap,
-    a disc's rim, the equal-area fold) does not inflate it; half a pixel cannot reach seams on both sides.
+    We measure over half a pixel and double it, on whichever side is shorter, so that a seam on one side (the
+    lat-long wrap, a disc's rim, the equal-area fold) does not inflate it; half a pixel cannot span seams on both
+    sides.
 */
 SHARED_FN vec2 envmap_pixel_step(int mapping, int chart, int dst, mat3 rotation, vec2 uv, vec2 h, vec2 st)
 {
@@ -248,13 +250,13 @@ SHARED_FN vec2 envmap_pixel_step(int mapping, int chart, int dst, mat3 rotation,
 
 /// Output pixel \p pixel of a remap to \p dst at \p size, filtered over the part of the source it covers.
 /**
-    The filter is a Gaussian of half a pixel carried into the source by the remap's local stretch: an ellipse whose
-    covariance is a quarter of the sum of the outer products of the pixel's two steps. Its short axis is widened to at
-    least 1/max_aniso of the long one, which bounds the number of reads.
+    The filter is a Gaussian of half a pixel mapped into the source by the remap's local Jacobian: an ellipse whose
+    covariance is a quarter of the sum of the outer products of the pixel's two steps. We widen its minor axis to at
+    least 1/max_aniso of the major axis, which bounds the number of reads.
 
-    A read at a mip level is already blurred by that level's variance (envmap_read_variance()). The two levels either
-    side of the short axis's variance are blended by the weight that matches it exactly, and at each one a line of
-    reads along the long axis adds the rest, so the blend matches the long axis's variance too.
+    A read at a mip level is already blurred by that level's variance (envmap_read_variance()). We blend the two
+    levels on either side of the minor axis's variance with the weight that matches it exactly. At each level, a line
+    of reads along the major axis adds the remaining variance, so the blend also matches the major axis's variance.
 */
 SHARED_FN EnvValue envmap_ewa(EnvSource src, int dst, mat3 rotation, ivec2 pixel, ivec2 size, int max_aniso)
 {
@@ -280,30 +282,30 @@ SHARED_FN EnvValue envmap_ewa(EnvSource src, int dst, mat3 rotation, ivec2 pixel
                                          : vec2(0.0f, 1.0f);
     int  aniso = max(1, max_aniso);
 
-    // A pixel that maps to a single point keeps these as they start, which makes the loop below its one read at the
-    // finest level; the level's logarithm would be infinite for it.
+    // A pixel that maps to a single point keeps these initial values, so the loop below makes one read at the finest
+    // level; the level's logarithm would be infinite.
     int   lo = 0, hi = 0;
     float w = 0.0f, g_lo = 0.0f, g_hi = 0.0f;
     if (major > 0.0f)
     {
         minor = max(minor, major / float(aniso * aniso));
 
-        // the coarsest level whose reads blur no more than the short axis wants, blended with the next to make up
-        // the rest; envmap_read_variance() is (k + 1/6) t2 - k with t2 = ratio^2l, solved here for l
+        // the coarsest level whose reads blur no more than the minor axis's variance, blended with the next level for
+        // the rest; envmap_read_variance() is (k + 1/6) t2 - k with t2 = ratio^2l, which we solve for l
         float r2 = src.ratio * src.ratio, k = src.spread / (r2 - 1.0f);
         lo         = clamp(int(floor(log((minor + k) / (k + 1.0f / 6.0f)) / log(r2) + 1e-4f)), 0, src.levels - 1);
         hi         = min(lo + 1, src.levels - 1);
         float b_lo = envmap_read_variance(src, lo), b_hi = envmap_read_variance(src, hi);
         w = hi > lo ? clamp((minor - b_lo) / (b_hi - b_lo), 0.0f, 1.0f) : 0.0f;
 
-        // what a line of reads along the long axis adds at each level, the finer level's making up for any
-        // overshoot at the coarser one
+        // the variance a line of reads along the major axis adds at each level, with the finer level compensating
+        // for any overshoot at the coarser one
         g_hi = max(0.0f, major - b_hi);
         g_lo = w < 1.0f ? max(0.0f, (major - w * (b_hi + g_hi)) / (1.0f - w) - b_lo) : 0.0f;
     }
 
-    // the levels in one loop, which reads the finer one only where w < 1 and the coarser only where w > 0, so that
-    // envmap_probe_line(), and every read within it, is written once (see there)
+    // both levels in one loop, which reads the finer one only where w < 1 and the coarser only where w > 0, so that
+    // envmap_probe_line(), and every read within it, appears once in the code (see there)
     vec2     dir    = axis / res;
     EnvValue result = EnvValue(0.0f);
     for (int i = w < 1.0f ? 0 : 1; i < (w > 0.0f ? 2 : 1); ++i)

@@ -241,8 +241,8 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
     if (!palette.dragging)
         ImGui::SetNextWindowPos(anchor, ImGuiCond_Always, pivot);
 
-    // Whole pixels: ImGui truncates the layout cursor to integers as it stacks items, so fractional padding
-    // drifts out of step with the auto-fit size and leaves the bottom edge tighter than the top.
+    // We pad by whole pixels, because ImGui truncates the layout cursor to integers, so fractional padding would
+    // make the bottom margin narrower than the top one.
     const float pad = ImTrunc(HelloImGui::EmSize(0.3f));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
 
@@ -257,7 +257,7 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
 
     // The stock title bar is the drag handle, and the "##" name hides its text. NoCollapse removes its arrow to
     // make room for the widen button. AlwaysAutoResize fits the window to its buttons. NoDocking is required
-    // because the app runs in ProvideFullScreenDockSpace mode, whose dockspace would otherwise absorb the window.
+    // because the app runs in ProvideFullScreenDockSpace mode, whose dockspace would otherwise dock the window.
     // NoSavedSettings prevents a stale position in imgui.ini from overriding the anchoring above.
     const bool open = ImGui::Begin("##ToolPalette", nullptr,
                                    ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoResize |
@@ -271,9 +271,8 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
     draw_widen_button(palette.wide, palette.vertical);
     if (open)
     {
-        // The gap is a whole number of pixels because ImGui truncates the layout cursor to integers, so a
-        // fractional gap drifts out of step with the auto-fit size. ItemSpacing sets the gap down a column, and
-        // SameLine() across a row.
+        // The gap is a whole number of pixels, since ImGui truncates the layout cursor to integers. ItemSpacing sets
+        // the gap down a column, and SameLine() across a row.
         const float gap = ImTrunc(ImGui::GetStyle().ItemInnerSpacing.x);
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, gap));
 
@@ -306,9 +305,9 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
         }
     }
 
-    // A drag of the title bar has Dear ImGui move the window itself, so we ask which window it moves: the title
-    // bar is an item of its own, which defeats the usual tests for a press on the background. We test outside the
-    // open block, so that the drop still registers on a frame the window is collapsed or clipped away.
+    // Dear ImGui moves the window itself during a drag of the title bar, so we ask which window it moves; the usual
+    // tests for a press on the background fail, because the title bar is an item. We test outside the open block,
+    // so that we still see the drop on a frame when the window is collapsed or clipped.
     if (ImGui::GetCurrentContext()->MovingWindow == ImGui::GetCurrentWindow())
         palette.dragging = true;
     else if (palette.dragging)

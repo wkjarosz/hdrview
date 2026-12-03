@@ -41,7 +41,7 @@ private:
 
         explicit Buf(std::string_view bytes) : view{bytes}
         {
-            // the get area wants char *, but with no put area and no putback nothing writes through it
+            // the get area takes char *, but with no put area or putback, the stream does not write through it
             auto p = const_cast<char *>(view.data());
             setg(p, p, p + view.size());
         }
@@ -73,10 +73,10 @@ private:
 
 /// The whole of a stream's bytes, from its start: a view when the stream already holds them, else a copy.
 /**
-    A SpanIStream yields its bytes without a copy. A FileIStream's file is read with one fread(), since libc++'s
-    std::ifstream::read() copies a large read through its small buffer at about a third of the speed; any other
-    stream is read through itself.
-    A view is only as long-lived as the stream's own bytes, so a StreamBytes must not outlive its stream.
+    A SpanIStream yields its bytes without a copy. We read a FileIStream's file with one fread(), since libc++'s
+    std::ifstream::read() copies a large read through its small buffer at about a third of the speed. We read any
+    other stream through itself. A view lives only as long as the stream's own bytes, so a StreamBytes must not
+    outlive its stream.
 */
 class StreamBytes
 {

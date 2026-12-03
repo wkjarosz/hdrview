@@ -362,7 +362,7 @@ protected:
     /// The color painted at the start, or at the end.
     virtual float4 end_color(const ToolContext &ctx, bool end) const = 0;
 
-    /// The shape's start and end, whichever end the drag in progress moves.
+    /// The shape's start and end, undoing the swap while a drag moves the start.
     int2 from_pixel() const { return m_moves_start ? m_end_pixel : m_start_pixel; }
     int2 to_pixel() const { return m_moves_start ? m_start_pixel : m_end_pixel; }
 
@@ -519,7 +519,7 @@ protected:
 
 private:
     float m_width      = 2.f;
-    float m_stroke     = 0.f;   ///< How wide a stroke runs around the line, or 0 for none
+    float m_stroke     = 0.f;   ///< The width of the stroke around the line, or 0 for none
     float m_roundness  = 0.f;   ///< From 0 for square ends to 1 for round ones
     bool  m_background = false; ///< Whether Alt was down as the drag began, for the background color
 };

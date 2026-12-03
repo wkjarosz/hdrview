@@ -505,11 +505,11 @@ std::string riff_chunk(const char *fourcc, const std::string &payload)
     return c;
 }
 
-/// \p webp, an encoder's output, with \p icc in an ICCP chunk, in the extended layout that needs.
+/// \p webp, an encoder's output, with \p icc in an ICCP chunk, in the extended layout that the chunk requires.
 /**
-    A simple file, one VP8 or VP8L chunk, gains the VP8X header that announces the profile, with the alpha flag for an
-    image that has it; an extended one, which libwebp writes for lossy alpha, gets the flag set and the chunk after its
-    header. See https://developers.google.com/speed/webp/docs/riff_container.
+    We add the VP8X header that announces the profile to a simple file (one VP8 or VP8L chunk), with the alpha flag
+    for an image that has alpha. In an extended file, which libwebp writes for lossy alpha, we set the flag and insert
+    the chunk after its header. See https://developers.google.com/speed/webp/docs/riff_container.
 */
 std::string with_icc_chunk(std::string webp, const std::vector<uint8_t> &icc, int w, int h, bool alpha)
 {
@@ -546,7 +546,7 @@ void save_webp_image(const Image &img, std::ostream &os, std::string_view filena
     Timer timer;
 
     // WebP names its transfer function and primaries only through an ICC profile in an ICCP chunk; without one a
-    // reader takes it for sRGB over BT.709's primaries
+    // reader treats it as sRGB with BT.709's primaries
     const TransferFunction tf =
         webp_offers_tf(opts->tf) ? opts->tf : labeled_tf(opts->tf, TransferFunction::sRGB, "WebP");
     const bool           wide = img.chromaticities && named_color_gamut(*img.chromaticities) != ColorGamut_sRGB_BT709;
@@ -558,7 +558,7 @@ void save_webp_image(const Image &img, std::ostream &os, std::string_view filena
     int  w = 0, h = 0, n = 0;
     auto pixels = img.as_interleaved<uint8_t>(&w, &h, &n, tf, true, true, /*convert_to_sRGB*/ icc.empty());
 
-    // libwebp's API takes only RGB/RGBA, so widen a narrower group to what the viewport shows
+    // libwebp's API takes only RGB/RGBA, so we widen a narrower group to the RGB the viewport shows
     if (n < 3)
     {
         const bool gray = n == 1 || group_has_alpha(img.groups[img.selected_group].type);

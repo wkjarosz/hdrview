@@ -7,7 +7,8 @@
 /** \file clipboard.h
     \author Wojciech Jarosz
 
-    The system clipboard, holding an image as an encoded file, such as a PNG, which HDRView's own loaders read.
+    This file wraps the system clipboard, which holds an image as an encoded file, such as a PNG, that HDRView's own
+    loaders read.
 */
 
 #pragma once
@@ -26,14 +27,14 @@ struct ClipboardFile
 
 /// Replace what the system clipboard holds with \p files, encodings of one image, returning whether that worked.
 /**
-    Other applications choose among the encodings, of which a copy offers every one the clipboard carries. The
-    browsers take one per copy, the PNG, and there the write has only started when this returns.
+    A copy offers every encoding the clipboard carries, and each application chooses among them. The browsers accept
+    one per copy, the PNG, and there the write has only started when this returns.
 */
 bool set_clipboard_files(const std::vector<ClipboardFile> &files);
 
 /// The encodings a copy puts on the system clipboard, which differ by platform, besides the PNG every one carries.
 /**
-    Each application takes the one encoding it reads best: Photoshop the TIFF on macOS and the PNG on Windows;
+    Each application reads the encoding it handles best: Photoshop the TIFF on macOS and the PNG on Windows;
     Preview, Affinity and the browsers the PNG; Krita, GIMP and another HDRView the EXR; and Windows's Paint and
     paint.net the bitmap. The PNG carries the values above SDR white as PQ wherever some application receives HDR
     through it alone, as on macOS and Windows; on Linux every reader of HDR takes the EXR, so there the PNG is an
@@ -64,14 +65,14 @@ struct ClipboardRead
 /**
     Natively, \p done runs before this returns. On the web it runs once the browser has read the clipboard, outside
     any frame: from the page's paste event after Ctrl/Cmd+V, and otherwise from the browser's asynchronous read,
-    which may first ask the user to allow it.
+    which may first prompt the user for permission.
 */
 void read_clipboard_image(std::function<void(ClipboardRead)> done);
 
 /// Whether \p file is one of the encodings set_clipboard_files() last put on the system clipboard.
 /**
-    Recognized by its bytes, not by the format a read reports, so an application offering the same encoding under
-    another name is recognized too. Browsers re-encode the images a page writes, so on the web this asks instead
+    We recognize it by its bytes, not by the format a read reports, so we also recognize an application offering the
+    same encoding under another name. Browsers re-encode the images a page writes, so on the web this instead checks
     whether this page copied last and has kept the focus since: another application can copy only while it has the
     focus.
 */
@@ -79,14 +80,14 @@ bool is_own_clipboard_file(const ClipboardFile &file);
 
 /// Whether the system clipboard held an image when last checked, cheap enough to ask every frame.
 /**
-    Asking the system is not: on X11 it waits on whichever application copied last, and on Windows it opens the
-    clipboard, which keeps every other application out of it meanwhile. So the answer is kept, refreshed by
-    watch_clipboard() as the window regains focus, by each copy, and by each read. On the web, where a page cannot
-    ask without reading, the answer is always yes.
+    Querying the system is not: on X11 the query waits on the application that copied last, and on Windows it opens
+    the clipboard, which locks out every other application meanwhile. We therefore cache the answer and refresh it in
+    watch_clipboard() when the window regains focus, on each copy, and on each read. On the web, where a page cannot
+    query without reading, the answer is always yes.
 */
 bool clipboard_holds_image();
 
-/// Notice the window regaining focus, and ask the system clipboard again then; call once per frame.
+/// Detect the window regaining focus and query the system clipboard then; call once per frame.
 /**
     Another application can change the clipboard only while it, not HDRView, has the focus. Returns whether that
     check found the clipboard holding no image, which leaves HDRView's own copy stale.
@@ -95,7 +96,7 @@ bool watch_clipboard();
 
 /// Keep the clipboard in memory, apart from the system's, as the GUI tests do, returning its encodings to fill.
 /**
-    A read prefers the encoding of widest range, as the system clipboard's does. Whatever a test writes there
-    directly reads as another application's copy, since set_clipboard_files() did not write it.
+    A read selects the encoding of widest range, as with the system clipboard. Anything a test writes there directly
+    reads as another application's copy, since set_clipboard_files() did not write it.
 */
 std::vector<ClipboardFile> &use_private_clipboard();

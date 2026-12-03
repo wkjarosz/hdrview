@@ -32,7 +32,7 @@ int VgCommand::num_floats(Type type)
 
     case Type::MoveTo:
     case Type::LineTo:
-    case Type::Text: return 2; // Text's string is carried separately
+    case Type::Text: return 2; // Text's string is stored separately
 
     case Type::Circle: return 3;
 
@@ -81,11 +81,11 @@ struct SubPath
 ImU32 color_from(const float *f) { return ImGui::ColorConvertFloat4ToU32(ImVec4(f[0], f[1], f[2], f[3])); }
 
 /**
-    Builds a NanoVG-style path out of ImDrawList's own path machinery.
+    Builds a NanoVG-style path with ImDrawList's own path functions.
 
-    ImDrawList has one path buffer and no notion of subpaths, so each subpath is built there, for ImGui's
-    curve and arc tessellation, then moved out into `m_subpaths` when it ends. Stroke and Fill walk those;
-    only BeginPath discards them, matching NanoVG, where a path can be filled and then stroked.
+    ImDrawList has one path buffer and no subpaths, so we build each subpath there, using ImGui's curve and arc
+    tessellation, and move it into `m_subpaths` when it ends. Stroke and Fill iterate over those. Only BeginPath
+    discards them, as in NanoVG, where a path can be filled and then stroked.
 */
 class PathBuilder
 {
@@ -105,14 +105,14 @@ public:
         m_draw_list->PathLineTo(p);
     }
 
-    /// ImDrawList's Path* helpers append to the subpath under construction; use them via this.
+    /// The draw list, whose Path* helpers append to the subpath under construction.
     ImDrawList *path() { return m_draw_list; }
 
     /// Finish the subpath under construction, if it has enough points to draw.
     /**
         As NanoVG does, we drop each point that repeats the one before it, and the last point of a closed subpath
-        if it repeats the first. AddPolyline cannot compute a normal for a zero-length segment, so the stroke
-        would widen at that join.
+        if it repeats the first, since AddPolyline cannot compute a normal for a zero-length segment and the
+        stroke would widen at that join.
     */
     void flush(bool closed)
     {
@@ -139,7 +139,7 @@ public:
         path.Size = 0;
     }
 
-    /// A shape that is a closed subpath all by itself (a rect, a circle): ends whatever preceded it too.
+    /// A shape that is a closed subpath by itself (a rect, a circle), which also ends the preceding subpath.
     void add_closed_shape() { flush(true); }
 
     void close() { flush(true); }
@@ -153,15 +153,15 @@ public:
 
     void fill(ImU32 color) const
     {
-        // Each subpath is filled on its own. NanoVG fills them together under a winding rule, which is how
-        // a subpath marked as a hole punches through the one around it; ImDrawList has no winding, so
-        // PathWinding is refused below.
+        // We fill each subpath separately. NanoVG fills them together under a winding rule, through which a
+        // subpath marked as a hole cuts through the one around it. ImDrawList has no winding rule, so we
+        // reject PathWinding below.
         for (const auto &sp : m_subpaths)
             if (sp.points.Size >= 3)
                 m_draw_list->AddConcavePolyFilled(sp.points.Data, sp.points.Size, color);
     }
 
-    /// Whether anything has been built but not yet ended.
+    /// Whether a subpath has been started but not ended.
     bool building() const { return m_draw_list->_Path.Size > 0; }
 
 private:
@@ -173,8 +173,8 @@ private:
 
 float text_baked_size(float size)
 {
-    // 128 is already a very large glyph; past it the text is scaled up and goes soft, which is what the
-    // image under it does at that zoom too.
+    // 128 is already a very large glyph; beyond it we scale the text up, which blurs it, as the zoom also
+    // blurs the image under it.
     constexpr float k_max_baked = 128.f;
 
     size = ImMax(1.f, size);
@@ -183,7 +183,7 @@ float text_baked_size(float size)
 
 /// Where AddText should put the string's top-left, given NanoVG's alignment flags.
 /**
-    ImGui has no notion of a baseline, so Baseline is approximated as a fraction of the line height.
+    ImGui has no baseline, so we approximate Baseline as a fraction of the line height.
 */
 float2 aligned_text_pos(float2 anchor, float2 size, VgCommand::TextAlign align)
 {
@@ -225,8 +225,8 @@ void draw_vector_overlay(ImDrawList *draw_list, const std::vector<VgCommand> &co
     state.stroke_color = default_color;
     state.font         = xform.default_font;
 
-    // subpaths are staged through ImDrawList's own path buffer, which is scratch space between primitives
-    // and so is empty on entry and left empty on exit
+    // we build subpaths in ImDrawList's own path buffer, which is scratch space between primitives, so it is
+    // empty on entry and on exit
     PathBuilder path{draw_list};
     draw_list->_Path.Size = 0;
 
@@ -272,7 +272,7 @@ void draw_vector_overlay(ImDrawList *draw_list, const std::vector<VgCommand> &co
             break;
 
         case VgCommand::Type::Arc:
-            // NanoVG's winding argument picks the sweep direction; PathArcTo sweeps from a_min to a_max
+            // NanoVG's winding argument sets the sweep direction; PathArcTo sweeps from a_min to a_max
             {
                 const ImVec2 c   = to_screen(f[0], f[1]);
                 const float  r   = f[2] * scale;
@@ -303,8 +303,8 @@ void draw_vector_overlay(ImDrawList *draw_list, const std::vector<VgCommand> &co
 
         case VgCommand::Type::Circle:
         {
-            // Stop one segment short of a full turn: the subpath is closed when drawn, so sweeping the
-            // whole circle would leave its first and last point on top of each other (as AddCircle() does).
+            // We stop one segment short of a full turn, since the subpath is closed when drawn, and sweeping the
+            // whole circle would make its first and last points coincide (AddCircle() does the same).
             const ImVec2 c    = to_screen(f[0], f[1]);
             const float  r    = f[2] * scale;
             const int    segs = ImMax(3, draw_list->_CalcCircleAutoSegmentCount(r));
@@ -354,27 +354,26 @@ void draw_vector_overlay(ImDrawList *draw_list, const std::vector<VgCommand> &co
             if (!font)
                 break;
 
-            // Baked from the size before the zoom, so zooming neither rasterizes a new set of glyphs nor
-            // steps from one baked size to another under the reader.
+            // We bake from the size before the zoom, so zooming neither rasterizes new glyphs nor switches
+            // between baked sizes.
             const float baked       = text_baked_size(state.font_size);
             const float glyph_scale = wanted / baked;
 
             const float2 extent = float2{font->CalcTextSizeA(baked, FLT_MAX, 0.f, cmd.text.c_str())} * glyph_scale;
             const ImVec2 at     = aligned_text_pos(to_screen(f[0], f[1]), extent, state.text_align);
 
-            // Clipped to whichever of the two boxes is larger, and a little past it: the glyphs are laid
-            // out in one and end up filling the other, so a rect holding only the box they are laid out in
-            // culls them a letter at a time, and one holding only where they end up cuts off the last of
-            // them when the text is being made smaller.
+            // We clip to the larger of the two boxes, with a small margin. The glyphs are laid out in one box
+            // and scaled to fill the other. Clipping to the layout box alone would cull them a letter at a
+            // time, and clipping to the final box alone would cut off the last glyphs when the text shrinks.
             const float2 covered{ImMax(extent.x, extent.x / glyph_scale), ImMax(extent.y, extent.y / glyph_scale)};
             const float2 pad{covered.y, covered.y};
             draw_list->PushClipRect(ImVec2(at.x - pad.x, at.y - pad.y),
                                     ImVec2(at.x + covered.x + pad.x, at.y + covered.y + pad.y), false);
 
-            // ImFont::RenderText lays the glyphs out from a whole-pixel position, so they are scaled about
-            // that one and not about where the text was asked to go: about the latter, the fraction of a
-            // pixel between them is multiplied by the scale, and jumps by that much every time the zoom
-            // carries the text across a pixel boundary.
+            // ImFont::RenderText lays the glyphs out from a whole-pixel position, so we scale them about that
+            // position, not the requested one. Scaling about the requested position would multiply the
+            // sub-pixel offset between the two by the scale, and the text would jump by that much whenever the
+            // zoom moved it across a pixel boundary.
             const ImVec2 origin{ImTrunc(at.x), ImTrunc(at.y)};
 
             const int first = draw_list->VtxBuffer.Size;
@@ -391,23 +390,23 @@ void draw_vector_overlay(ImDrawList *draw_list, const std::vector<VgCommand> &co
 
         // -- refused ----------------------------------------------------------------------------------
         case VgCommand::Type::PathWinding:
-            // NanoVG marks a subpath as a hole in the one around it, which needs a winding rule ImDrawList
-            // does not have; filling anyway would produce a solid shape where a donut was asked for
+            // NanoVG marks a subpath as a hole in the one around it, which requires a winding rule ImDrawList
+            // lacks; filling anyway would produce a solid shape instead of a ring
             unsupported("PathWinding (holes in filled paths)");
             break;
 
         case VgCommand::Type::ArcTo:
-            // the tangent/fillet form: an arc of the given radius joining the current point to two others.
-            // ImDrawList only has center-and-angles arcs, so this needs NanoVG's tangent construction.
+            // the tangent form: an arc of the given radius joining the current point to two others.
+            // ImDrawList has only center-and-angle arcs, so this would require NanoVG's tangent construction.
             unsupported("ArcTo");
             break;
 
         case VgCommand::Type::RoundedRectVarying:
-            // ImDrawList rounds corners by flags off one radius, not a radius per corner.
+            // ImDrawList rounds the corners selected by flags with one radius, not one radius per corner
             unsupported("RoundedRectVarying");
             break;
 
-        case VgCommand::Type::DebugDumpPathCache: break; // a NanoVG debugging aid with nothing to do here
+        case VgCommand::Type::DebugDumpPathCache: break; // a NanoVG debugging aid, which does nothing here
 
         case VgCommand::Type::Invalid:
         default: unsupported("an unrecognized command"); break;

@@ -80,7 +80,7 @@ void HDRViewApp::create_tools()
     m_toolbox.tools[MouseMode_ColorInspector] = make_unique<LambdaTool>(
         Tool::Info{"Pixel/color inspector", ICON_MY_WATCHED_PIXEL, ImGuiKey_I,
                    "Inspect the pixel under the mouse; double-click to keep watching one."},
-        // a drag moves the watched pixel it began on, or the newest one if it began on none
+        // a drag moves the watched pixel where it began, or the newest one if it began on none
         [this, grabbed = size_t(0)](ToolContext &ctx) mutable
         {
             if (!ctx.hovered)
@@ -103,7 +103,7 @@ void HDRViewApp::create_tools()
             ImGui::DrawCrosshairs(ImGui::GetBackgroundDrawList(), float2{ImGui::GetIO().MousePos} + int2{18}, " +");
             ImGui::PopFont();
         },
-        // the controls go before the text, as in the ruler's options, since a narrow window clips the end of the bar
+        // the controls come before the text, as in the ruler's options, since a narrow window clips the bar's end
         [this](ToolContext &ctx)
         {
             ctx.icon(ICON_MY_WATCHED_PIXEL);

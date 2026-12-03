@@ -16,14 +16,14 @@
 #include <string>
 #include <vector>
 
-// tev's IPC protocol: [uint32 length][uint8 type][payload], little-endian, NUL-terminated strings; the
-// length includes itself. Byte-compatible with tev, so its tevclient libraries work against HDRView
-// unchanged. See https://github.com/Tom94/tev/blob/master/include/tev/Ipc.h
-// Packets arrive from another process, so every count, offset and stride is checked against the bytes present.
+// This is tev's IPC protocol: [uint32 length][uint8 type][payload], little-endian, with NUL-terminated strings,
+// where the length includes its own four bytes. It is byte-compatible with tev, so tev's tevclient libraries work
+// with HDRView unchanged. See https://github.com/Tom94/tev/blob/master/include/tev/Ipc.h
+// Packets arrive from another process, so we check every count, offset and stride against the bytes present.
 
-/// Which operation a packet carries. The numbering is the protocol's, not ours.
+/// The operation a packet carries, numbered as in tev's protocol.
 /**
-    The versioned duplicates are tev's backwards compatibility; clients still send all of them.
+    tev keeps the older versions for backward compatibility, and clients still send all of them.
 */
 enum class IpcPacketType : uint8_t
 {
@@ -38,14 +38,14 @@ enum class IpcPacketType : uint8_t
     VectorGraphics = 8, ///< overlay drawing commands; see vector_overlay.h
 };
 
-/// Largest packet we are willing to hold, since the sender chooses the length.
+/// The largest packet we accept, since the sender chooses the length.
 /**
-    A whole 8K RGBA frame in one packet is around 530 MB and legitimate, so the cap only bounds what a bad
+    A whole 8K RGBA float frame in one packet is about 530 MB and valid, so the cap serves only to bound what a bad
     length field can allocate.
 */
 inline constexpr uint32_t k_max_ipc_packet_size = 1u << 30; // 1 GiB
 
-/// Most channels one packet may name, well past any real layer count and short of an allocation attack.
+/// The most channels one packet may name, far more than any real image has but enough to bound the allocation.
 inline constexpr int32_t k_max_ipc_channels = 4096;
 
 struct IpcOpenImage
@@ -74,9 +74,9 @@ struct IpcCreateImage
     std::vector<std::string> channel_names;
 };
 
-/// A rectangle of pixels for channels that already exist, as a renderer finishes them.
+/// A rectangle of pixels for existing channels, sent as a renderer finishes them.
 /**
-    The samples stay in the one interleaved block the sender wrote, addressed per channel as
+    We keep the samples in the single interleaved block the sender wrote, and address them per channel as
     `data[offset[c] + px * stride[c]]` for `px` running row-major over `bounds`.
 */
 struct IpcUpdateImage
@@ -95,7 +95,7 @@ struct IpcUpdateImage
     int64_t row_stride(int c) const { return int64_t(bounds.size().x) * channel_strides[c]; }
 };
 
-/// Drawing commands to lay over an image, in its pixel coordinates.
+/// Drawing commands to draw over an image, in its pixel coordinates.
 struct IpcVectorGraphics
 {
     std::string            name;
@@ -104,7 +104,7 @@ struct IpcVectorGraphics
     std::vector<VgCommand> commands;
 };
 
-/// Most drawing commands one packet may carry, so a length field cannot become an allocation.
+/// The most drawing commands one packet may carry, which bounds the allocation a bad count can cause.
 inline constexpr int32_t k_max_ipc_vg_commands = 1 << 20;
 
 /// A framed packet: the bytes as they travel, plus typed readers for the payload.
@@ -114,8 +114,8 @@ public:
     IpcPacket() = default;
 
     /**
-        Take ownership of one framed packet, starting at its length prefix. Checks only the framing; the
-        payload is checked by whichever as_*() reads it.
+        Take ownership of one framed packet, starting at its length prefix. This checks only the framing; the
+        as_*() reader checks the payload.
 
         \throws std::runtime_error if the framing is not intact
     */
@@ -143,12 +143,12 @@ private:
 /**
     Pull whole packets off a stream of received bytes.
 
-    A recv() returns whatever has arrived, which may be half a packet or several, so bytes accumulate until a
-    length prefix and the bytes it promises are both present; any partial remainder is kept for the next call.
+    A recv() returns whatever has arrived, which may be part of a packet or several packets. We therefore accumulate
+    bytes until a length prefix and the bytes it declares are both present, and keep any remainder for the next call.
 
     \param [in,out] buffer  Received bytes; whatever is left over on return is the start of the next packet
     \param on_packet        Invoked for each complete packet, in arrival order
-    \throws std::runtime_error if the stream is unusable (a length no packet could have). There is no framing
-            marker to resynchronize to, so a caller should drop the connection.
+    \throws std::runtime_error if the stream is unusable (a length no packet can have). The protocol has no
+            framing marker to resynchronize to, so the caller should drop the connection.
 */
 void extract_ipc_packets(std::vector<char> &buffer, const std::function<void(const IpcPacket &)> &on_packet);

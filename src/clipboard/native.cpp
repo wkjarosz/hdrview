@@ -7,13 +7,13 @@
 /** \file native.cpp
     \author Wojciech Jarosz
 
-    The system clipboard on macOS, Windows and Linux: see platform.h.
+    This file implements the system clipboard on macOS, Windows and Linux; see platform.h.
 
-    dacap/clip reaches it on macOS, Windows and X11, passing each encoded file under the name the platform gives that
-    file type. macOS's pasteboard and X11's selection carry those bytes as they are, so clip's own set_data() and
-    get_data() do; Windows is addressed through the platform directly, for the reason put_bytes() gives, with clip
-    opening the clipboard. On Wayland, where clip has no access, wayland.cpp owns a data source of HDRView's own,
-    which carries every encoding at once and can say what another application offered.
+    On macOS, Windows and X11 we use dacap/clip and store each encoded file under the platform's name for its type.
+    macOS's pasteboard and X11's selection store those bytes unchanged, so clip's set_data() and get_data() suffice.
+    On Windows clip opens the clipboard, and we transfer the bytes through the Win32 API, for the reason given at
+    put_bytes(). clip does not support Wayland, so there wayland.cpp implements HDRView's own data source, which
+    offers every encoding at once and lists what another application offered.
 */
 
 #include "clipboard/platform.h"
@@ -35,7 +35,7 @@
 #define NOMINMAX
 #include <windows.h>
 
-#include <objbase.h> // the compound file Photoshop's OLE embedding is; see psd_of_ole()
+#include <objbase.h> // for the compound file of Photoshop's OLE embedding; see psd_of_ole()
 #endif
 
 #if defined(__linux__)
@@ -56,28 +56,27 @@ struct Format
     const char *mime;
     const char *native;
 };
-// A read takes them in this order, except on macOS (see formats_to_try()): a TIFF can hold floats, a PNG is at most
-// 16-bit but is the one every application labels correctly, and an EXR comes last. An EXR holds floats too, but an
-// application that renders every format it offers from one 8-bit image -- Krita does -- puts linear 8-bit values in
-// it, which quantize the shadows far more coarsely than the same 8 bits through the PNG's sRGB curve.
-// Qt's and gdk-pixbuf's readers both ask for "image/x-exr", the registered type; Krita offers an EXR under
-// "image/exr", its own spelling, which only a read has to recognize.
+// We try these in order when reading, except on macOS (see formats_to_try()). A TIFF can store floats, and every
+// application labels a PNG correctly, although it is at most 16-bit. The EXR comes last: it stores floats too, but an
+// application that renders every format it offers from one 8-bit image, such as Krita, stores linear 8-bit values in
+// it, which quantize the shadows far more coarsely than the same 8 bits through the PNG's sRGB transfer function.
+// Qt's and gdk-pixbuf's readers both request "image/x-exr", the registered type. Krita offers an EXR under its own
+// spelling, "image/exr", which we recognize only when reading.
 #if defined(__APPLE__)
 const Format k_formats[] = {
     {"image/tiff", "public.tiff"}, {"image/png", "public.png"}, {"image/x-exr", "com.ilm.openexr-image"}};
 #elif defined(_WIN32)
-// The EXR leads here, unlike elsewhere: no Windows application offers one, so the only EXR on the clipboard is
-// HDRView's own, and it holds the values exactly where the PQ PNG quantizes them. Photoshop takes either and
-// keeps the values above SDR white. A TIFF is read but never written, for the reason encodings() gives, and no
-// application registers a name for EXR, so its MIME type stands in, which HDRView's own copies read back. The
-// PSD follows, as the only thing Photoshop offers that keeps a 32-bit document's values: its DIB is 24 bpp
-// whatever the document, and it offers no file format at all. It carries no transparency either, Photoshop
-// leaving alpha out of the composite it embeds, so the formats after it still earn their place. The bitmap
-// comes last, as a BMP file: many applications, and the Print Screen key, offer nothing else.
+// Here the EXR comes first: no Windows application offers one, so the only EXR on the clipboard is HDRView's own,
+// and it stores the values exactly where the PQ PNG quantizes them. Photoshop reads either and preserves values above
+// SDR white. We read a TIFF but never write one, for the reason given in encodings(). No application registers a
+// name for EXR, so we use its MIME type, which HDRView's own copies read back. The PSD follows, since it is the only
+// format Photoshop offers that preserves a 32-bit document's values: its DIB is 24 bpp for any document, and it
+// offers no file format. Photoshop leaves alpha out of the composite it embeds, so we still try the formats after
+// the PSD. The bitmap comes last, as a BMP file, since many applications and the Print Screen key offer only that.
 
 /// Photoshop's OLE embedding: a compound file whose CONTENTS stream is the PSD; see psd_of_ole().
 constexpr const char *k_ole_native = "Native";
-/// Windows's own bitmap format, which has an identifier of its own rather than a registered name; see format_id().
+/// Windows's own bitmap format, which has a predefined identifier rather than a registered name; see format_id().
 constexpr const char *k_cf_dib = "CF_DIB";
 
 const Format k_formats[] = {{"image/x-exr", "image/x-exr"},
@@ -115,15 +114,14 @@ const Format *offered_format()
 #endif
 
 #if defined(_WIN32)
-/// The clipboard format Windows gives \p name, one identifier per name for every process, or its own for k_cf_dib.
+/// The clipboard format Windows registers for \p name, the same in every process, or CF_DIB for k_cf_dib.
 UINT format_id(const char *name) { return strcmp(name, k_cf_dib) == 0 ? CF_DIB : RegisterClipboardFormatA(name); }
 
 /// The PSD inside \p ole, Photoshop's OLE embedding, or nothing when it holds none.
 /**
-    What Photoshop offers under "Native" and "Embed Source" is a compound file, not an image, and its CONTENTS
-    stream is the PSD. That PSD is the only encoding Photoshop puts on the clipboard that keeps a 32-bit
-    document's values, every other one it offers being an 8-bit DIB. The reading is left to the storage layer,
-    since a compound file's streams are not contiguous.
+    Photoshop offers a compound file under "Native" and "Embed Source", and its CONTENTS stream is the PSD. That PSD
+    is the only encoding Photoshop puts on the clipboard that preserves a 32-bit document's values; the others are
+    8-bit DIBs. We read it through the structured storage API, since a compound file's streams are not contiguous.
 */
 optional<string> psd_of_ole(const string &ole)
 {
@@ -137,7 +135,7 @@ optional<string> psd_of_ole(const string &ole)
     }
 
     ILockBytes *bytes = nullptr;
-    // TRUE hands the block over, so releasing the ILockBytes frees it
+    // with TRUE, releasing the ILockBytes frees the block
     if (FAILED(CreateILockBytesOnHGlobal(mem, TRUE, &bytes)))
     {
         GlobalFree(mem);
@@ -169,20 +167,20 @@ optional<string> psd_of_ole(const string &ole)
     return psd;
 }
 
-/// A BMP file's bitmap as the clipboard holds it: the bytes, and the format whose header they suit.
+/// A BMP file's bitmap as the clipboard stores it: the bytes, and the format that matches their header.
 struct Bitmap
 {
     UINT   format = CF_DIB;
     string bytes;
 };
 
-/// \p bmp, a BMP file, as the clipboard holds its bitmap: the file less its 14-byte header, under a fitting format.
+/// \p bmp, a BMP file, as the clipboard stores its bitmap: the file without its 14-byte header.
 /**
-    CF_DIB carries a BITMAPINFOHEADER and nothing else, and under one BI_RGB leaves a 32-bit bitmap's fourth byte
-    undefined, so alpha needs CF_DIBV5, whose mask names the byte holding it. stb writes a BITMAPINFOHEADER for an
-    image without alpha and a BITMAPV4HEADER for one with it, and a V4 header is a BITMAPV5HEADER less its last 16
-    bytes, so completing it is all CF_DIBV5 asks. Windows synthesizes each of the pair from the other, so offering
-    one reaches the readers that want either.
+    CF_DIB carries only a BITMAPINFOHEADER, under which BI_RGB leaves a 32-bit bitmap's fourth byte undefined, so
+    alpha requires CF_DIBV5, whose mask identifies the alpha byte. stb writes a BITMAPINFOHEADER for an image without
+    alpha and a BITMAPV4HEADER for one with alpha. A V4 header is a BITMAPV5HEADER without its last 16 bytes, so we
+    append those to obtain a CF_DIBV5. Windows synthesizes each of the two formats from the other, so readers of
+    either format receive the bitmap.
 */
 Bitmap bitmap_of_bmp(const string &bmp)
 {
@@ -195,7 +193,7 @@ Bitmap bitmap_of_bmp(const string &bmp)
         return {CF_DIB, dib};
 
     string v5 = header == 124 ? dib : dib.substr(0, 108) + string(16, '\0') + dib.substr(108);
-    // stb leaves the color space zero, which names none of Windows's; the clipboard's bitmap is sRGB
+    // stb leaves the color space zero, which is not a valid LCS value; the clipboard's bitmap is sRGB
     const uint32_t size = 124, srgb = 0x73524742 /* LCS_sRGB */, intent = LCS_GM_IMAGES;
     memcpy(&v5[0], &size, 4);
     memcpy(&v5[56], &srgb, 4);
@@ -203,11 +201,11 @@ Bitmap bitmap_of_bmp(const string &bmp)
     return {CF_DIBV5, v5};
 }
 
-/// The BMP file holding \p dib, a bitmap as CF_DIB holds it, with its 14-byte file header put back in front.
+/// The BMP file for \p dib, a bitmap as CF_DIB stores it, with its 14-byte file header restored.
 string bmp_of_dib(const string &dib)
 {
     if (dib.size() < 40)
-        return {}; // shorter than any header but the OS/2 one, which no current application writes
+        return {}; // shorter than any header except the OS/2 one, which current applications do not write
     auto u32 = [&](size_t at)
     {
         uint32_t v;
@@ -218,7 +216,7 @@ string bmp_of_dib(const string &dib)
     memcpy(&bits, dib.data() + 14, 2);
     const uint32_t header = u32(0), compression = u32(16), colors = u32(32);
 
-    // the pixels follow the header, the color masks a 40-byte one leaves after itself, and any palette
+    // the pixels follow the header, the color masks after a 40-byte header, and any palette
     size_t offset = 14 + header;
     if (header == 40 && compression == BI_BITFIELDS)
         offset += 12;
@@ -233,16 +231,16 @@ string bmp_of_dib(const string &dib)
     return bmp + dib;
 }
 
-/// Put \p bytes on the clipboard, open and owned by the caller, under the format Windows gives \p native.
+/// Put \p bytes on the clipboard, which the caller has opened, under the format Windows registers for \p native.
 /**
-    Windows is the one platform clip's set_data() cannot carry a file to: it prefixes a custom format's bytes with
-    their length, since GlobalSize() may exceed what was written, and only another clip strips that again. The names
-    here stand for bare files -- clip's own image path writes "PNG" as one -- so HDRView writes the bytes itself.
-    The slack GlobalSize() may leave is harmless to a file: every decoder stops at the end of the image.
+    On Windows, clip's set_data() prefixes a custom format's bytes with their length, since GlobalSize() may exceed
+    the size written, and only clip removes that prefix again. The names here denote bare files (clip's own image
+    path writes "PNG" as one), so we write the bytes ourselves. Any excess that GlobalSize() reports is harmless,
+    since every decoder stops at the end of the image.
 */
 bool put_bytes(clip::lock &, const char *native, const string &bytes)
 {
-    // a BMP goes on as the bitmap it holds, under whichever of the two bitmap formats its header suits
+    // we store a BMP as its bitmap, under the bitmap format that matches its header
     const UINT    named  = format_id(native);
     const Bitmap  bitmap = named == CF_DIB ? bitmap_of_bmp(bytes) : Bitmap{};
     const UINT    format = named == CF_DIB ? bitmap.format : named;
@@ -255,21 +253,21 @@ bool put_bytes(clip::lock &, const char *native, const string &bytes)
         memcpy(dst, stored.data(), stored.size());
         GlobalUnlock(handle);
     }
-    // the clipboard owns the block once this succeeds, and frees it itself
+    // on success the clipboard owns the block and frees it
     if (SetClipboardData(format, handle))
         return true;
     GlobalFree(handle);
     return false;
 }
 
-/// What the clipboard, open, holds under the format Windows gives \p native, as a file, or nothing if it holds none.
+/// The file the open clipboard stores under the format registered for \p native, or nothing if it stores none.
 /**
-    Throws when the clipboard offers the format but does not hand its data over.
+    Throws when the clipboard offers the format but returns no data for it.
 */
 optional<string> get_bytes(const clip::lock &, const char *native)
 {
     UINT format = format_id(native);
-    // the bitmap under CF_DIBV5 keeps the alpha the CF_DIB Windows synthesizes beside it leaves undefined
+    // CF_DIBV5 preserves the alpha that the CF_DIB Windows synthesizes from it leaves undefined
     if (format == CF_DIB && IsClipboardFormatAvailable(CF_DIBV5))
         format = CF_DIBV5;
     if (!format || !IsClipboardFormatAvailable(format))
@@ -282,8 +280,8 @@ optional<string> get_bytes(const clip::lock &, const char *native)
     GlobalUnlock(handle);
     if (format == CF_DIB || format == CF_DIBV5)
         bytes = bmp_of_dib(bytes);
-    // Photoshop's is a compound file whose CONTENTS stream is the image; another application's embedded object
-    // goes under the same name, and holds nothing this can read
+    // Photoshop's is a compound file whose CONTENTS stream is the image; other applications store embedded objects
+    // under the same name, which we cannot read
     else if (strcmp(native, k_ole_native) == 0)
         return psd_of_ole(bytes);
     if (bytes.empty())
@@ -291,11 +289,11 @@ optional<string> get_bytes(const clip::lock &, const char *native)
     return bytes;
 }
 
-/// Whether the clipboard, open, holds the format Windows gives \p native.
+/// Whether the open clipboard stores the format registered for \p native.
 /**
-    The name is all this asks after, so it can say yes where a read finds nothing: any application's OLE object
-    answers to "Native", and only get_bytes() discovers that one is not Photoshop's. Reading the blob to be sure
-    would cost megabytes every time the window regains focus, which is the only thing that asks.
+    We check only the name, so this may return true where a read finds nothing: any application's OLE object is
+    stored under "Native", and only get_bytes() determines whether it is Photoshop's. Reading the object to be sure
+    would copy megabytes each time the window regains focus, when holds_image() calls this.
 */
 bool has_bytes(const clip::lock &, const char *native)
 {
@@ -303,18 +301,18 @@ bool has_bytes(const clip::lock &, const char *native)
     return format && IsClipboardFormatAvailable(format);
 }
 #else
-/// Put \p bytes on the pasteboard or selection clip holds, under the type it gives \p native.
+/// Put \p bytes on the pasteboard or selection under the type clip registers for \p native.
 /**
-    macOS's pasteboard and X11's selection carry a named type's bytes as they are, so clip's own call does.
+    macOS's pasteboard and X11's selection store a named type's bytes unchanged, so clip's own call suffices.
 */
 bool put_bytes(clip::lock &lock, const char *native, const string &bytes)
 {
     return lock.set_data(clip::register_format(native), bytes.data(), bytes.size());
 }
 
-/// What the pasteboard or selection holds under the type clip gives \p native, or nothing when it holds no such type.
+/// The bytes the pasteboard or selection stores under the type registered for \p native, or nothing.
 /**
-    Throws when it offers the type but does not hand its data over.
+    Throws when it offers the type but returns no data for it.
 */
 optional<string> get_bytes(const clip::lock &lock, const char *native)
 {
@@ -327,7 +325,7 @@ optional<string> get_bytes(const clip::lock &lock, const char *native)
     return bytes;
 }
 
-/// Whether the pasteboard or selection holds the type clip gives \p native.
+/// Whether the pasteboard or selection stores the type clip registers for \p native.
 bool has_bytes(const clip::lock &lock, const char *native)
 {
     return lock.is_convertible(clip::register_format(native));
@@ -336,10 +334,9 @@ bool has_bytes(const clip::lock &lock, const char *native)
 
 /// k_formats in the order a read tries them.
 /**
-    On macOS, those the copying application put on the pasteboard come first, in its order, which lists its richest
-    type first. macOS converts any image to a TIFF on request, and that conversion would otherwise win over the
-    application's own PNG or EXR; it remains the way to read an image offered only in a format HDRView does not ask
-    for, such as a JPEG.
+    On macOS, the types the copying application declared come first, in its order, which lists its richest type
+    first. macOS converts any image to a TIFF on request, which would otherwise come before the application's own PNG
+    or EXR. That conversion still lets us read an image offered only in a format we do not request, such as a JPEG.
 */
 vector<const Format *> formats_to_try()
 {
@@ -356,10 +353,10 @@ vector<const Format *> formats_to_try()
     return order;
 }
 
-/// What the clipboard holds: the first of formats_to_try() it offers and hands over.
+/// The first of formats_to_try() that the clipboard offers and returns data for.
 /**
-    A format offered but not handed over gives way to the next, and if none follows, the read failed: the clipboard
-    held an image, or was never opened, and either way did not say it holds none.
+    If a format is offered but returns no data, we try the next. If no later format succeeds, the read failed rather
+    than finding the clipboard empty, since the clipboard offered an image or could not be opened.
 */
 ClipboardRead read_through_clip()
 {
@@ -406,8 +403,7 @@ namespace clipboard_platform
 void start()
 {
 #if defined(__linux__)
-    // early, so the data device hears what the clipboard already holds; nothing else would notice a selection
-    // made before the first read
+    // early, so the data device receives the selection made before the first read
     if (on_wayland())
         clipboard_wayland::start();
 #endif
@@ -416,7 +412,7 @@ void start()
 bool write(const vector<ClipboardFile> &files)
 {
 #if defined(__linux__)
-    // every encoding at once, so each application takes the one it reads
+    // every encoding at once, so each application reads the one it supports
     if (on_wayland())
         return clipboard_wayland::write(files);
 #endif
@@ -428,7 +424,7 @@ bool write(const vector<ClipboardFile> &files)
         bool wrote = false;
         for (const auto &file : files)
         {
-            // a format the platform has no name for is left out
+            // we skip a format the platform has no name for
             if (const char *native = native_name(file.type))
                 wrote |= put_bytes(lock, native, file.bytes);
         }
@@ -446,11 +442,11 @@ void read(function<void(ClipboardRead)> done)
 #if defined(__linux__)
     if (on_wayland())
     {
-        // the best of what the selection offers, which it names before any of it is asked for
+        // the best type the selection offers, which it lists before any is requested
         ClipboardRead read;
         if (const Format *f = offered_format())
         {
-            // offered but not received: a read that failed, not a clipboard without an image
+            // offered but not received means the read failed, not that the clipboard has no image
             read.file   = clipboard_wayland::read(f->mime);
             read.failed = !read.file;
         }
@@ -460,7 +456,7 @@ void read(function<void(ClipboardRead)> done)
     done(read_through_clip());
 }
 
-// both clipboards this file reaches say what they hold without a read; only the browsers cannot
+// both clipboards in this file can be queried without a read; only the browsers' cannot
 bool can_ask() { return true; }
 
 bool holds_image()
@@ -469,9 +465,9 @@ bool holds_image()
     if (on_wayland())
         return offered_format() != nullptr;
 #endif
-    // Asking waits on whichever application copied last on X11, and on Windows opens the clipboard, keeping every
-    // other application out of it meanwhile; clipboard.cpp asks only as the window regains focus. A clipboard that
-    // cannot be asked might hold one, as the browsers' always might.
+    // The query waits on the application that copied last on X11, and on Windows it opens the clipboard, which locks
+    // out every other application meanwhile; clipboard.cpp queries only when the window regains focus. We assume that
+    // a clipboard we cannot query may hold an image, as we do for the browsers'.
     try
     {
         clip::lock lock;
@@ -491,11 +487,11 @@ bool holds_image()
 
 ClipboardEncodings encodings()
 {
-    // see ClipboardEncodings for which application takes which
+    // see ClipboardEncodings for which applications read which encoding
     ClipboardEncodings carried;
     carried.exr = true;
 #if defined(_WIN32)
-    // no TIFF, which no Windows application takes from the clipboard, Photoshop and paint.net included
+    // no TIFF, since Windows applications, Photoshop and paint.net included, do not read one from the clipboard
     carried.png_pq = carried.bitmap = true;
 #elif defined(__APPLE__)
     carried.tiff = carried.png_pq = true;

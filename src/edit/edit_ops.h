@@ -17,20 +17,20 @@
 #include <utility>
 #include <vector>
 
-/// Whether \p img accepts edits: false while a renderer is streaming into it, whose next tile would overwrite them.
+/// Whether we can edit \p img: false while a renderer streams tiles into it, which would overwrite the edit.
 bool can_edit(const ConstImagePtr &img);
 
 /// Whether we can undo one entry of \p img's history, or redo one if \p forward.
 /**
-    An entry that changes only annotations can be undone and redone even on an image that can_edit() rejects.
+    We can undo and redo an entry that changes only annotations even when can_edit() returns false.
 */
 bool can_step_history(const ConstImagePtr &img, bool forward);
 
-/// Compute a rectangle of one or more channels in parallel, then upload it; for the op of a modify_image().
+/// Compute a rectangle of \p channels in parallel and upload it, within the op of a modify_image().
 /**
-    \p op fills the staging arrays for the rows [y0, y1) of the rectangle: one array per entry of
-    \p channels, each sized to the rectangle and indexed from its corner. We write to the image only after
-    every row is staged, so \p op may read the pixels it replaces. \p bounds is in image coordinates.
+    \p op fills the staging arrays for the rows [y0, y1): one array per entry of \p channels, sized to \p bounds
+    and indexed from its corner. We write to the image only after every row is staged, so \p op may read the
+    pixels it replaces. \p bounds is in image coordinates.
 */
 void write_rect(Image &image, const std::vector<int> &channels, const Box2i &bounds,
                 const std::function<void(int y0, int y1, std::vector<Array2Df> &staging)> &op);
@@ -40,80 +40,78 @@ int premultiplying_alpha_slot(const Image &img);
 
 /// The groups of \p img an edit acts on: the selected ones, or \p pointed_at alone when it is outside them.
 /**
-    An image the Images panel has never had a say over falls back to the group on screen.
+    If no group of \p img is selected, we return the group the viewport shows.
 */
 std::vector<int> target_groups(const ConstImagePtr &img, int pointed_at = -1);
 
-/// The channels \p subject names, and the rectangle of them it covers, in image coordinates.
+/// The channels \p subject covers and their rectangle, in image coordinates.
 /**
-    The rectangle is the data window, narrowed to \p roi when the subject asks for it. Empty means there is
-    nothing to edit.
+    The rectangle is the data window, intersected with \p roi if \p subject.selection_only is set and \p roi is
+    not empty. An empty rectangle means there is nothing to edit.
 */
 std::pair<std::vector<int>, Box2i> resolve_subject(const ConstImagePtr &img, const EditSubject &subject,
                                                    const Box2i &roi);
 
 /** \name Editing an image
-    Each lands as one undoable edit: it cancels the statistics tasks reading the pixels, builds the undo
-    entry from the image as it was, applies the change, pushes the entry onto the image's history and
-    invalidates the caches keyed on the pixels. All return whether anything was edited -- false for an image
-    that refuses edits, or a subject that names nothing. The async pair on EditContext ends up here too,
-    once its worker is done.
+    Each function makes one undoable edit through modify_image(). It cancels the statistics tasks that read the
+    pixels, builds the undo entry from the unchanged image, applies the change, pushes the entry onto the image's
+    history and invalidates the cached statistics. Each returns whether it edited anything: false if can_edit()
+    returns false or the subject covers no pixels. The async functions of EditContext call modify_image() when
+    their worker thread finishes.
 */
 ///@{
 
-/// Apply \p op to the context's image and record how to reverse it; the only thing that writes pixels.
+/// Apply \p op to the context's image and record an undo entry for it.
 /**
-    \param ctx       What is being edited
-    \param name      Shown beside "Undo"/"Redo", e.g. "Rotate 90 CW"
-    \param op        Makes the change
-    \param make_undo Builds the entry that reverses it, called before \p op so it can capture what \p op
-                     is about to overwrite
-    \param extent    How far \p op reaches, which says whether the layer tree is rebuilt and the view refit
+    \param ctx       The image to edit
+    \param name      The name shown beside "Undo" and "Redo", e.g. "Rotate 90 CW"
+    \param op        The change
+    \param make_undo Builds the undo entry; we call it before \p op so that it can copy what \p op overwrites
+    \param extent    What \p op changes; unless it is EditExtent_Pixels, we rebuild the layer tree
 */
 bool modify_image(const EditContext &ctx, const std::string &name, const std::function<void(Image &)> &op,
                   const UndoFactory &make_undo, EditExtent extent = EditExtent_Pixels);
 
 /// Apply \p op to every pixel the subject covers, one at a time.
 /**
-    \p op is handed a value, its position in image coordinates, and which of the subject's channels it
-    belongs to -- 0 for the first, so a group's R, G, B, A arrive as 0, 1, 2, 3 -- and returns what to
-    replace it with. Both the GPU upload and the undo entry cover only the subject's rectangle.
+    \p op receives a sample, its position in image coordinates and the index of its channel among the subject's
+    (a group's R, G, B, A are 0, 1, 2, 3), and returns the new value. The GPU upload and the undo entry cover only
+    the subject's rectangle.
 */
 bool modify_pixels(const EditContext &ctx, const std::string &name, const std::function<float(float, int2, int)> &op);
 
-/// Apply \p op to each covered group's channels together, so it can mix them into each other.
+/// Apply \p op to the channels of each covered color group together, so that \p op can mix them.
 /**
-    \p op is handed the group's values, the position in image coordinates, and the group's index into
-    Image::groups, which is how it reads elsewhere in the group. Only color groups are covered, RGB and
-    RGBA; a group without alpha gets 1 in that slot and whatever \p op returns there is dropped.
+    \p op receives the group's values, the position in image coordinates and the group's index into
+    Image::groups, which \p op can use to read other pixels of the group. We cover only RGB and RGBA groups. A
+    group without alpha passes 1 in the fourth slot, and we discard what \p op returns there.
 
-    \p retag, if given, retags the image's color metadata in the same history entry, so undoing takes back
-    both what \p op wrote and what it means.
+    \p retag, if given, changes the image's color metadata in the same undo entry as the pixels.
 */
 bool modify_colors(const EditContext &ctx, const std::string &name,
                    const std::function<float4(const float4 &, int2, int)> &op,
                    const std::function<void(Image &)>                     &retag = {});
 
-/// Apply \p op to the image's visible channel group, whatever kind it is, whatever the subject's scope.
+/// Apply \p op to the image's visible channel group, of any type and whatever the subject's scope.
 /**
-    \p op is handed the group's values in order, with the slots past its last taken from (0, 0, 0, 1), and the
-    position in image coordinates. The selection still bounds it as the subject says.
+    \p op receives the group's values in order, with the slots past its last channel filled from (0, 0, 0, 1),
+    and the position in image coordinates. The subject's selection still bounds the edit.
 */
 bool modify_group(const EditContext &ctx, const std::string &name,
                   const std::function<float4(const float4 &, int2)> &op);
 
 /// Apply \p edit to the subject: a per-sample op through modify_pixels(), a color op through modify_colors().
 /**
-    \p retag goes to modify_colors(), so it applies only with a color op.
+    We pass \p retag to modify_colors(), so it has an effect only with a color op.
 */
 bool apply_point_edit(const EditContext &ctx, const std::string &name, const PointEdit &edit,
                       const std::function<void(Image &)> &retag = {});
 
 ///@}
 
-/// \p img's visible channel group alone, as a new image with its colors converted into the primaries \p to.
+/// A new image holding only \p img's visible channel group, with its colors converted to the primaries \p to.
 /**
-    Only an RGB or RGBA group's samples are converted, premultiplied as they are stored, and retagged; any other
-    group is copied as it is.
+    We convert and retag only an RGB or RGBA group, working on the samples premultiplied as stored. We copy any
+    other group unchanged.
 */
 ImagePtr visible_group_in(const Image &img, const Chromaticities &to, AdaptationMethod method);

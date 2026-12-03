@@ -37,7 +37,7 @@ using std::string;
 
 namespace
 {
-/// The preview frame of an edit confirmed and handed to a worker, whose preview stays up until its result lands.
+/// The preview frame of an edit confirmed and passed to a worker, whose preview stays until its result arrives.
 constexpr int k_preview_held = std::numeric_limits<int>::max();
 
 std::optional<std::vector<ClipboardFile>> copy_to_system_clipboard(const Image &img, bool sdr);
@@ -47,15 +47,15 @@ ImagePtr HDRViewApp::target_image() { return m_target_image_override ? m_target_
 
 std::vector<int> HDRViewApp::target_groups(const ConstImagePtr &img) const
 {
-    // the override names a group of one image, and every image numbers its own groups, so it says
-    // nothing about the others a fan-out reaches
+    // the override identifies a group of one image, and each image numbers its own groups, so it does not apply
+    // to the other images an edit covers
     return ::target_groups(img, img == m_target_image_override ? m_target_group_override : -1);
 }
 
 void HDRViewApp::with_target_group(int image_index, int group, const std::function<void()> &body)
 {
-    // restored however `body` leaves things: pointing at a group must not move the selection, and an
-    // action that removes the group would leave the override naming one that is gone
+    // restored however `body` exits: targeting a group must not change the selection, and an action that
+    // removes the group would leave the override pointing to a deleted group
     auto      previous_image = m_target_image_override;
     const int previous_group = m_target_group_override;
 
@@ -73,7 +73,7 @@ void HDRViewApp::invoke_action_on_group(const string &action_name, int image_ind
 
 std::vector<ImagePtr> HDRViewApp::edit_command_images(const EditCommand &cmd)
 {
-    // a pointed-at group names one image, which need not be the current one; see target_groups()
+    // a targeted group belongs to one image, which may not be the current one; see target_groups()
     if (m_target_image_override)
     {
         if (!cmd.info().fans_out || !m_target_image_override->is_group_selected(m_target_group_override))
@@ -112,7 +112,7 @@ EditContext HDRViewApp::edit_context(ImagePtr img)
         // recomputes each group's visibility and the layer tree's counts, then rebinds the textures
         update_visibility();
 
-        // the view was framing an image of a different size, unless a preview already had it framing the result
+        // the view framed an image of a different size, unless a preview already framed the result
         if (extent == EditExtent_Structure)
             fit_display_window();
     };
@@ -141,8 +141,8 @@ EditContext HDRViewApp::edit_context(ImagePtr img)
 
 void HDRViewApp::apply_edit_command(EditCommand &cmd)
 {
-    // one context and one apply() per image, so each lands as its own undo entry. Each starts from the
-    // same selection, since cropping clears it and the images after the first would find nothing to crop.
+    // one context and one apply() per image, so each is its own undo entry. Each starts from the same
+    // selection, since cropping clears it and the images after the first would have nothing to crop.
     const Box2i roi           = m_roi;
     const auto  clipboard_was = m_clipboard;
     for (const auto &img : edit_command_images(cmd))
@@ -151,7 +151,7 @@ void HDRViewApp::apply_edit_command(EditCommand &cmd)
         cmd.apply(edit_context(img));
     }
 
-    // what Copy or Cut put in the app's clipboard goes on the system's too
+    // Copy and Cut also put the app's clipboard image on the system clipboard
     if (m_clipboard && m_clipboard != clipboard_was)
         copy_to_system_clipboard(*m_clipboard, false);
 }
@@ -159,17 +159,17 @@ void HDRViewApp::apply_edit_command(EditCommand &cmd)
 namespace
 {
 
-/// zlib's fastest level, for the PNG and the TIFF, since nothing keeps a clipboard's file.
+/// zlib's fastest level, for the PNG and the TIFF, since a clipboard's file is temporary.
 /**
-    Several times faster than its default, for a file at most an eighth larger.
+    It is several times faster than the default, for a file at most an eighth larger.
 */
 constexpr int k_clipboard_zlib_level = 1;
 
-/// \p img in each encoding a copy carries, or with \p sdr only its 8-bit ones, which Copy as SDR writes.
+/// \p img in each encoding a copy includes, or with \p sdr only the 8-bit ones, which Copy as SDR writes.
 /**
-    The EXR and the TIFF hold the samples as they are, in the image's own primaries, and the PNG holds them as PQ, in
-    BT.2020's, where ClipboardEncodings says so. The 8-bit encodings, the sRGB PNG and the bitmap, are dithered and
-    clipped at SDR white.
+    The EXR and the TIFF store the samples unchanged, in the image's own primaries, and the PNG stores them as PQ, in
+    BT.2020's, where ClipboardEncodings enables it. We dither the 8-bit encodings, the sRGB PNG and the bitmap, and
+    clip them at SDR white.
 */
 std::vector<ClipboardFile> encode_for_clipboard(const Image &img, bool sdr)
 {
@@ -184,7 +184,7 @@ std::vector<ClipboardFile> encode_for_clipboard(const Image &img, bool sdr)
 
     if (carried.exr && !sdr)
         add("image/x-exr", [&](std::ostream &os) { save_exr_image(img, os, "clipboard.exr"); });
-    // after the floating-point predictor, which every float TIFF gets: about the EXR's size
+    // with the floating-point predictor, which every float TIFF uses, about the EXR's size
     if (carried.tiff && !sdr)
         add("image/tiff",
             [&](std::ostream &os)
@@ -215,8 +215,8 @@ std::vector<ClipboardFile> encode_for_clipboard(const Image &img, bool sdr)
 
 /// Put \p img on the system clipboard, encoded as encode_for_clipboard() does, returning the files, or nothing.
 /**
-    HDRView's own paste recognizes these files when it reads them back, and takes the app's clipboard instead, which
-    holds the image at full precision.
+    HDRView's own paste recognizes these files when it reads them back, and uses the app's clipboard instead, which
+    stores the image at full precision.
 */
 std::optional<std::vector<ClipboardFile>> copy_to_system_clipboard(const Image &img, bool sdr)
 {
@@ -237,10 +237,10 @@ std::optional<std::vector<ClipboardFile>> copy_to_system_clipboard(const Image &
     }
 }
 
-/// Read the system clipboard's image and hand it to \p use within a frame.
+/// Read the system clipboard's image and pass it to \p use within a frame.
 /**
-    Natively the read completes at once, inside the frame that asked for it. On the web it completes outside any
-    frame, once the browser has read the clipboard, and \p use waits for the next one.
+    Natively the read completes immediately, in the frame that requested it. On the web it completes outside any
+    frame, once the browser has read the clipboard, and we call \p use in the next frame.
 */
 void read_clipboard_then(HDRViewApp &app, std::function<void(ClipboardRead)> use)
 {
@@ -254,7 +254,7 @@ void read_clipboard_then(HDRViewApp &app, std::function<void(ClipboardRead)> use
         });
 }
 
-/// \p stem with the extension that \p file's type has.
+/// \p stem with the extension of \p file's type.
 string clipboard_file_name(const string &stem, const ClipboardFile &file)
 {
     const auto slash = file.type.find('/');
@@ -268,14 +268,14 @@ string next_pasted_image_name()
     return fmt::format("Pasted image ({})", ++count);
 }
 
-/// Take another application's image that \p read found into the app's clipboard, returning whether it then holds one.
+/// Store another application's image from \p read in the app's clipboard, returning whether it then has one.
 /**
-    HDRView's own copy is already there. A read that finds anything else means another application has copied since,
-    which leaves that copy stale, so a paste never falls back to it.
+    HDRView's own copy is already there. If the read finds anything else, another application has copied since,
+    so HDRView's copy is stale and a paste does not fall back to it.
 */
 bool take_clipboard_file(HDRViewApp &app, const ClipboardRead &read)
 {
-    // HDRView has already logged why a failed read failed
+    // we have already logged the reason for a failed read
     if (read.failed || (read.file && is_own_clipboard_file(*read.file)))
         return app.clipboard() != nullptr;
 
@@ -287,7 +287,7 @@ bool take_clipboard_file(HDRViewApp &app, const ClipboardRead &read)
     }
     try
     {
-        // decoded here and now, since the paste that asked for it runs next
+        // decoded immediately, since the paste that requested it runs next
         SpanIStream in{read.file->bytes};
         auto        images = load_image(in, clipboard_file_name("clipboard", *read.file), load_image_options());
         if (!images.empty())
@@ -300,7 +300,7 @@ bool take_clipboard_file(HDRViewApp &app, const ClipboardRead &read)
     return app.clipboard() != nullptr;
 }
 
-/// Open another application's image that \p read found, or else a copy of HDRView's own, beside the current image.
+/// Open another application's image from \p read, or else a copy of HDRView's own, beside the current image.
 void open_clipboard_file(HDRViewApp &app, const ClipboardRead &read)
 {
     const auto &file = read.file;
@@ -308,14 +308,14 @@ void open_clipboard_file(HDRViewApp &app, const ClipboardRead &read)
         app.load_image(clipboard_file_name(next_pasted_image_name(), *file), file->bytes, true);
     else if (!file && !read.failed)
     {
-        // another application has copied something else since, which leaves HDRView's own copy stale
+        // another application has copied something else since, so HDRView's own copy is stale
         app.set_clipboard(nullptr);
         spdlog::warn("The clipboard holds no image.");
     }
     else if (auto clip = app.clipboard())
     {
-        // a copy, since edits to the new image must not reach the clipboard; named without an extension, since no
-        // file format holds it
+        // a copy, since edits to the new image must not change the clipboard; named without an extension, since it
+        // has no file format
         if (auto copy = clip->duplicate(Box2i{}))
         {
             copy->filename = next_pasted_image_name();
@@ -340,7 +340,7 @@ void HDRViewApp::copy_rendition_to_clipboard()
     if (!files)
         return;
 
-    // the PNG read back, so a paste in HDRView gives what other applications get
+    // we read the PNG back, so a paste in HDRView gives what other applications get
     try
     {
         SpanIStream in{files->front().bytes};
@@ -373,11 +373,11 @@ void HDRViewApp::invoke_edit_command(EditCommand &cmd)
     if (!cmd.info().reads_clipboard)
         return run();
 
-    // read the system clipboard first, since another application may have copied an image since HDRView last did
+    // we read the system clipboard first, since another application may have copied an image since HDRView did
     read_clipboard_then(*this,
                         [this, run](ClipboardRead read)
                         {
-                            // with nothing to paste into, a paste opens what it would have pasted
+                            // without an image to paste into, a paste opens the clipboard's image
                             if (!target_image())
                                 return open_clipboard_file(*this, read);
                             if (take_clipboard_file(*this, read))
@@ -387,12 +387,12 @@ void HDRViewApp::invoke_edit_command(EditCommand &cmd)
 
 bool HDRViewApp::edit_command_enabled(const EditCommand &cmd)
 {
-    // with nothing to paste into, a paste opens the clipboard's image instead; see invoke_edit_command()
+    // without an image to paste into, a paste opens the clipboard's image instead; see invoke_edit_command()
     if (cmd.info().reads_clipboard && !target_image())
         return can_open_clipboard_image();
     if (cmd.info().needs_editable && !can_edit(target_image()))
         return false;
-    // another application's image, which the command sees only once invoke_edit_command() has read it
+    // another application's image, which the command receives only after invoke_edit_command() reads it
     if (cmd.info().reads_clipboard && clipboard_holds_image())
         return true;
     return cmd.enabled(edit_context());
@@ -426,16 +426,16 @@ void HDRViewApp::post_edit_preview(const EditPreview &preview)
 
 const EditPreview *HDRViewApp::edit_preview() const
 {
-    // held while the edit's worker runs, over the image it was made for and no other the view may have moved to
+    // kept while the edit's worker runs, only over the image it was made for, even if the view changed images
     if (m_edit_preview_frame == k_preview_held)
         return m_running_filter && m_edit_preview.image.lock() == current_image() ? &m_edit_preview : nullptr;
-    // the dialogs ask during the frame, after the viewport has drawn, so last frame's request is this frame's
+    // the dialogs request it during the frame, after the viewport has drawn, so last frame's request applies now
     return ImGui::GetFrameCount() - m_edit_preview_frame <= 1 ? &m_edit_preview : nullptr;
 }
 
 bool HDRViewApp::begin_navigable_dialog(const char *title, bool &open, bool &folded)
 {
-    // A modal takes the fade's color as it begins, so a clear one leaves the app unfaded around it.
+    // a modal reads the dim color when it begins, so a transparent one leaves the app undimmed around it
     ImGui::PushStyleColor(ImGuiCol_ModalWindowDimBg, IM_COL32_BLACK_TRANS);
     const bool shown = ImGui::BeginModalDialog(title, open, ImGui::DialogPosition::Center,
                                                ImGuiWindowFlags_AlwaysAutoResize, &folded, true);
@@ -450,12 +450,12 @@ void HDRViewApp::draw_edit_command_dialog(EditCommand &cmd, bool &open)
     const auto &info = cmd.info();
     auto        ctx  = edit_context();
 
-    // before BeginModalDialog(), which consumes `open`: this is the frame the dialog was asked for
+    // before BeginModalDialog(), which resets `open`: this is the frame in which the dialog was requested
     if (open)
         cmd.on_open(ctx);
 
-    // Closed from its title bar as Cancel closes it. Dear ImGui handles that close button itself, which is told apart
-    // as the one way a dialog open going in comes out unshown.
+    // The title bar's close button acts like Cancel. Dear ImGui handles that button, and we detect it as the only way
+    // a dialog that was open before the call is not shown after it.
     const char *title    = info.names.front().c_str();
     const bool  was_open = ImGui::IsPopupOpen(title);
     static bool folded   = false;
@@ -467,14 +467,14 @@ void HDRViewApp::draw_edit_command_dialog(EditCommand &cmd, bool &open)
     }
     if (shown)
     {
-        // The dialog is as wide as its widest row, and what fills the width (wrapped text, a strip) follows it. Dear
-        // ImGui measures a reopened popup on a hidden first frame at no width at all, which wraps text a word to a
-        // line; one more hidden frame shows it at the size it settles at.
+        // The dialog is as wide as its widest row, and items that fill the width (wrapped text, a strip) follow it.
+        // Dear ImGui measures a reopened popup on a hidden first frame at zero width, which wraps text one word per
+        // line; one more hidden frame shows it at its final size.
         if (ImGui::IsWindowAppearing())
             ImGui::GetCurrentWindow()->HiddenFramesCannotSkipItems = 2;
 
-        // A command that describes a preview shows it in the viewport as the controls move, through the code that
-        // applies it; ctx.previewing tells the command, before it draws, whether this one does.
+        // A command that describes a preview shows it in the viewport as the controls change, through the code that
+        // applies it; ctx.previewing indicates to the command, before it draws, whether the preview is shown.
         static bool preview     = true;
         const bool  previewable = make_edit_preview(cmd, ctx).has_value();
         ctx.previewing          = preview && previewable;
@@ -484,8 +484,8 @@ void HDRViewApp::draw_edit_command_dialog(EditCommand &cmd, bool &open)
         if (info.draws_subject_selector)
             draw_edit_subject_selector();
 
-        // The footer: what the edit covers and whether it is previewed, beside the buttons. Selection only is shown
-        // only while there is a selection, without which an edit covers the whole image anyway.
+        // The footer: the edit's scope and whether it is previewed, beside the buttons. We show Selection only only
+        // while there is a selection, since without one an edit covers the whole image.
         if (info.draws_subject_selector && m_roi.has_volume())
         {
             ImGui::Checkbox("Selection only", &m_edit_subject.selection_only);
@@ -510,14 +510,14 @@ void HDRViewApp::draw_edit_command_dialog(EditCommand &cmd, bool &open)
                 }
         }
 
-        // applied on confirm, not as the controls move: an edit per frame of a drag would fill the
+        // applied on confirm, not as the controls change, since an edit per frame of a drag would fill the
         // history and rewrite every pixel it covers
         const auto result = ImGui::DialogButtons(info.confirm.c_str());
         if (result == ImGui::DialogResult::Confirm)
         {
-            // The dialog is drawn against the current image, but confirming applies across the selection. An edit
-            // made in the frame has landed already, where drawing its preview would apply it twice; one handed to a
-            // worker keeps its preview up until the result lands on the current image.
+            // We draw the dialog for the current image, but confirming applies the edit across the selection. An
+            // edit made in this frame is already applied, so drawing its preview would apply it twice; an edit passed
+            // to a worker keeps its preview until the result arrives on the current image.
             const bool previewed = edit_preview() != nullptr;
             apply_edit_command(cmd);
             m_edit_preview_frame = previewed && m_running_filter ? k_preview_held : -2;
@@ -539,8 +539,8 @@ void HDRViewApp::after_modify(const ImagePtr &img)
 {
     ++img->content_version; // invalidates the cached statistics and histograms
 
-    // not finalize(): that would premultiply a straight-alpha image a second time. A structural entry has
-    // rebuilt the layer tree itself by the time this runs.
+    // not finalize(), which would premultiply a straight-alpha image a second time; a structural entry has
+    // already rebuilt the layer tree when this runs
     update_visibility();
 }
 
@@ -556,7 +556,7 @@ bool HDRViewApp::step_selected_histories(bool forward)
         record_annotation_edit(*current);
     const auto before = current ? current->annotations : std::vector<Annotation>{};
 
-    // one image's own history, stepped one entry; false when it had nothing to step
+    // steps one image's own history by one entry; false when it has no entry to step
     auto step = [this, forward](const ImagePtr &img)
     {
         if (!can_step_history(img, forward))
@@ -575,7 +575,7 @@ bool HDRViewApp::step_selected_histories(bool forward)
         return true;
     };
 
-    // every selected image steps, but the answer is the current image's
+    // every selected image steps, but the result is the current image's
     bool stepped = false;
     for (const auto &img : selected_images())
     {
@@ -625,7 +625,7 @@ void HDRViewApp::close_all_images()
 
 bool HDRViewApp::scope_matters(const ConstImagePtr &img)
 {
-    // with one group every scope names the same channels, so there is nothing to decide
+    // with one group, every scope selects the same channels
     return img && img->groups.size() > 1;
 }
 
@@ -655,7 +655,7 @@ void HDRViewApp::apply_pending_discard()
 
 void HDRViewApp::draw_confirm_discard_dialog(bool &open)
 {
-    // one prompt for all three cases; which is being asked about is in m_pending_discard
+    // one prompt for all three cases; m_pending_discard stores which one applies
     const char *message = m_pending_discard == PendingDiscard::CloseImage
                               ? "This image has edits that have not been saved. Closing it will discard them."
                               : "Some open images have edits that have not been saved. Continuing will discard them.";
@@ -672,11 +672,11 @@ void HDRViewApp::draw_confirm_discard_dialog(bool &open)
 
 void HDRViewApp::draw_edit_subject_selector()
 {
-    // the same setting the Edit menu shows, so the two cannot disagree about what the next edit covers
+    // the same setting the Edit menu shows, so the two always agree on the next edit's scope
     auto       img     = current_image();
     const bool matters = scope_matters(img);
 
-    // always settable, since the setting is remembered across images; the footer has "Selection only"
+    // always settable, since the setting persists across images; the footer has "Selection only"
     ImGui::Spacing();
     if (ImGui::BeginCombo("Apply to", edit_scope_name(m_edit_subject.scope)))
     {
@@ -690,9 +690,9 @@ void HDRViewApp::draw_edit_subject_selector()
                                    : "Which channels the edit covers.");
 }
 
-/// A filter running off the main thread, with what is needed to finish or abandon it.
+/// A filter running on a worker thread, with the state needed to finish or cancel it.
 /**
-    The worker writes only `results` and `progress`; the main thread reads `done` once a frame and applies
+    The worker writes only `results` and `progress`; the main thread reads `done` once per frame and applies
     the results.
 */
 struct HDRViewApp::RunningFilter
@@ -706,13 +706,13 @@ struct HDRViewApp::RunningFilter
     std::function<Array2Df(const Array2Df &, int, AtomicProgress)> filter;
 
     int2                  new_size{0};                   ///< The size of the results; zero keeps the image's shape.
-    EditExtent            extent = EditExtent_Structure; ///< How a reshaping lands, whether the view refits to it
+    EditExtent            extent = EditExtent_Structure; ///< Whether the view refits to a reshaping
     std::vector<Array2Df> results;
     AtomicProgress        progress{true};
     std::atomic<bool>     done{false};
     std::thread           worker;
 
-    /// Cancel and join the worker, which reads this object and the thread pool.
+    /// Cancel and join the worker, which uses this object and the thread pool.
     ~RunningFilter()
     {
         progress.cancel();
@@ -744,8 +744,8 @@ void HDRViewApp::modify_channels_async(const ImagePtr &img, const string &name, 
     running->channels = channels;
     running->bounds   = bounds;
 
-    // the filter sees the whole channel but produces only this rectangle, so a selection costs the
-    // selection and not the image
+    // the filter reads the whole channel but produces only this rectangle, so the cost scales with the
+    // selection, not the image
     const int2  offset = bounds.min - img->data_window.min;
     const Box2i local{offset, offset + bounds.size()};
     running->filter = [filter, local](const Array2Df &channel, int slot, AtomicProgress p)
@@ -782,7 +782,7 @@ void HDRViewApp::resample_image_async(const ImagePtr &img, const string &name, i
 
 void HDRViewApp::start_filter(std::shared_ptr<RunningFilter> running)
 {
-    // the statistics tasks read the very pixels the filter is about to
+    // the statistics tasks read the pixels the filter will overwrite
     running->image->cancel_stats();
 
     running->results.resize(running->channels.size());
@@ -796,8 +796,8 @@ void HDRViewApp::start_filter(std::shared_ptr<RunningFilter> running)
         const float share = 1.f / float(raw->channels.size());
         for (size_t i = 0; i < raw->channels.size() && !raw->progress.canceled(); ++i)
         {
-            // a share of the same total, not a copy, so Cancel reaches the filter partway through a
-            // channel and not only between channels
+            // a share of the same total, not a copy, so Cancel stops the filter partway through a channel, not
+            // only between channels
             raw->results[i] = raw->filter(raw->image->channels[size_t(raw->channels[i])], int(i),
                                           AtomicProgress{raw->progress, share});
         }
@@ -809,21 +809,21 @@ void HDRViewApp::start_filter(std::shared_ptr<RunningFilter> running)
     };
 
 #if defined(__EMSCRIPTEN__)
-    // the web build has no pthreads, so this runs inline: the page stops responding for the duration and
-    // there is nothing to cancel
+    // the web build has no pthreads, so this runs inline: the page does not respond meanwhile, and the user
+    // cannot cancel
     do_the_work();
     drain_running_filter();
 #else
     dialog("Applying filter...").open = true;
 
-    // reading the channels is safe for as long as this runs: a second edit is refused while a filter is
-    // in flight, and the image cannot be closed without canceling it. Kept rather than detached, so
-    // closing the window can stop it and wait; see ~RunningFilter().
+    // Reading the channels is safe while this runs, since we refuse a second edit while a filter is running,
+    // and closing the image cancels the filter. We keep the thread instead of detaching it, so closing the
+    // window can stop it and wait; see ~RunningFilter().
     raw->worker = std::thread(
         [this, do_the_work]
         {
             do_the_work();
-            // the frame loop may be idle waiting on window events rather than spinning
+            // the frame loop may be waiting for window events instead of running
             wake_event_loop();
         });
 #endif
@@ -837,16 +837,16 @@ void HDRViewApp::drain_running_filter()
     auto running     = std::move(m_running_filter);
     m_running_filter = nullptr;
 
-    // a preview held for this result ends as it lands, or with the run
+    // a preview kept for this result ends when the result arrives, or when the run ends
     if (m_edit_preview_frame == k_preview_held &&
         (running->image == m_edit_preview.image.lock() || running->progress.canceled()))
         m_edit_preview_frame = -2;
 
-    // a partial result is a wrong one, so an abandoned run changes nothing
+    // a partial result is wrong, so a canceled run changes nothing
     if (running->progress.canceled())
     {
         spdlog::debug("Filter '{}' was canceled.", running->name);
-        // cancel means the whole run, not just the image it had reached
+        // cancel stops the whole run, not only the current image
         m_filter_queue.clear();
         return;
     }
@@ -859,8 +859,8 @@ void HDRViewApp::drain_running_filter()
 
     if (const int2 size = running->new_size; size.x > 0 && size.y > 0)
     {
-        // the results are a different size than what they were computed from, so the channels are
-        // replaced outright and the windows moved to match
+        // the results differ in size from their input, so we replace the channels and move the windows to
+        // match
         modify_image(
             ctx, running->name,
             [size, &results](Image &image)
@@ -922,20 +922,20 @@ void HDRViewApp::draw_filter_progress_dialog(bool &open)
             return;
         }
 
-        // as above: the window is sized from its contents, so a bar filling the available width has none
-        // to fill and the dialog shrinks to the Cancel button
+        // as above: the window is sized from its contents, so a bar that fills the available width has no
+        // width to fill, and the dialog shrinks to the Cancel button
         ImGui::Dummy(ImVec2(24.f * HelloImGui::EmSize(), 0.f));
 
         ImGui::TextUnformatted(m_running_filter->name.c_str());
         if (!m_filter_queue.empty())
         {
-            // the bar measures one image; a multi-selection runs them one after another
+            // the bar shows one image's progress; a multi-selection processes the images in sequence
             ImGui::SameLine();
             ImGui::TextDisabled("(%d more image%s)", int(m_filter_queue.size()), m_filter_queue.size() == 1 ? "" : "s");
         }
         ImGui::ProgressBar(m_running_filter->progress.progress(), ImVec2(-FLT_MIN, 0.f));
 
-        // only asks the filter to stop; drain_running_filter() throws the partial result away
+        // only requests a stop; drain_running_filter() discards the partial result
         if (ImGui::Button("Cancel") || ImGui::Shortcut(ImGuiKey_Escape))
             m_running_filter->progress.cancel();
 

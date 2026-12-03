@@ -7,8 +7,8 @@
 /** \file channels.cpp
     \author Wojciech Jarosz
 
-    The edits that change which channels an image has, and how they are grouped. None carries a subject:
-    the channels they cover come from HDRViewApp::target_groups().
+    These edits change which channels an image has and how they are grouped. They ignore the subject and act on
+    the channels of target_groups().
 */
 
 #include "edit/commands.h"
@@ -26,8 +26,8 @@ namespace
 
 /// Every channel of \p img in the layer \p layer that ungrouping marked.
 /**
-    Marked, not merely standing alone: a channel whose name never grouped has no flag to clear, and undo
-    would then set one.
+    We return only marked channels, not every channel that stands alone: a channel whose name never formed a group
+    has no flag to clear, and an undo would then set one.
 */
 std::vector<int> ungrouped_in_layer(const ImagePtr &img, const std::string &layer)
 {
@@ -50,7 +50,7 @@ std::vector<int> group_channels(const ImagePtr &img, int group)
     return img->groups[size_t(group)].channel_indices();
 }
 
-/// Every channel of every group an edit is about to act on.
+/// The channels of every target group.
 std::vector<int> target_channels(const EditContext &ctx)
 {
     std::vector<int> out;
@@ -59,10 +59,10 @@ std::vector<int> target_channels(const EditContext &ctx)
     return out;
 }
 
-/// A channel of the group the viewport shows, to leave it on after a rebuild, or -1 when it shows none.
+/// A channel of the group the viewport shows, to show again after a rebuild, or -1 if it shows none.
 /**
-    Whether or not the edit changes that group: the rebuild renumbers every group, so an index left alone
-    can afterwards name another one; see select_channels_group().
+    We need it whether or not the edit changes that group, since the rebuild renumbers every group; see
+    select_channels_group().
 */
 int shown_channel(const ImagePtr &img)
 {
@@ -70,17 +70,17 @@ int shown_channel(const ImagePtr &img)
     return showing.empty() ? -1 : showing.front();
 }
 
-/// The layer \p group belongs to, which is the prefix its channel names share.
+/// The layer of \p group, the prefix its channel names share.
 std::string layer_of(const ImagePtr &img, int group)
 {
     const std::vector<int> channels = group_channels(img, group);
     return channels.empty() ? std::string{} : Channel::head(img->channels[size_t(channels.front())].name);
 }
 
-/// The channels regrouping would put back together: every marked channel of every group invoked on.
+/// The channels that regrouping would rejoin: every marked channel of every target group.
 /**
-    One group alone cannot say which channels to rejoin, ungrouping having left each standing alone, so it
-    restores its whole layer instead.
+    A single target group, which ungrouping left as one channel, does not determine which channels to rejoin, so we
+    restore its whole layer.
 */
 std::vector<int> regroup_channels(const EditContext &ctx)
 {
@@ -101,9 +101,9 @@ std::vector<int> regroup_channels(const EditContext &ctx)
     return out;
 }
 
-/// Leave the viewport on whichever group now holds \p channel.
+/// Show whichever group now contains \p channel.
 /**
-    A rebuild renumbers the groups, so the index that was selected can afterwards mean something else.
+    A rebuild renumbers the groups, so the selected index may afterwards refer to another group.
 */
 void select_channels_group(Image &img, int channel)
 {
@@ -116,13 +116,12 @@ void select_channels_group(Image &img, int channel)
             }
 }
 
-/// Mark \p channels as standing alone or not and rebuild the groups derived from their names.
+/// Mark \p channels as ungrouped or not and rebuild the groups from their names.
 /**
-    Leaves the viewport on whichever group now holds \p follow. Ungrouping and regrouping are this in both
-    directions.
+    Afterwards the viewport shows the group that contains \p follow. Ungrouping and regrouping both call this.
 
-    The selection is kept on the channels, so every group the rebuild makes of selected channels would come out
-    selected. Where any of \p channels was selected, the group on screen is selected in their place.
+    We store the selection on the channels, so every group the rebuild makes of selected channels would be
+    selected. If any of \p channels was selected, we select the shown group in their place.
 */
 std::function<void(Image &)> mark_ungrouped(std::vector<int> channels, int follow, bool ungrouped)
 {
@@ -145,10 +144,9 @@ std::function<void(Image &)> mark_ungrouped(std::vector<int> channels, int follo
     };
 }
 
-/// Show a group's channels one at a time rather than as a color.
+/// Show a group's channels one at a time instead of as a color.
 /**
-    Groups are derived from channel names, so this marks the channels and the rebuild that follows declines
-    to put them back together.
+    We derive groups from channel names, so we mark the channels, and the rebuild then leaves them ungrouped.
 */
 class UngroupChannels final : public EditCommand
 {
@@ -163,7 +161,7 @@ public:
     {
     }
 
-    /// Only worth offering while one of the target groups holds more than one channel.
+    /// Whether a target group has more than one channel.
     bool enabled(const EditContext &ctx) const override { return !ungroupable_channels(ctx).empty(); }
 
     void apply(const EditContext &ctx) override
@@ -184,10 +182,9 @@ public:
     }
 
 private:
-    /// The channels of the target groups that hold more than one.
+    /// The channels of the target groups that have more than one.
     /**
-        A group already standing alone is skipped, since marking it would change nothing but would still
-        record an entry.
+        We skip a single-channel group, since marking it would change nothing but still record an undo entry.
     */
     static std::vector<int> ungroupable_channels(const EditContext &ctx)
     {
@@ -202,12 +199,11 @@ private:
     }
 };
 
+/// Put ungrouped channels back into the groups their names define; the inverse of ungrouping.
 /**
-    Put ungrouped channels back into the groups their names ask for; the counterpart to ungrouping.
-
-    The groups are still derived from the names, so this only decides which channels are available to
-    match: with A held out of the selection, R,G,B,A comes up short and R,G,B matches instead. A single
-    selected group falls back to its whole layer; see regroup_channels().
+    We still derive groups from names, so this only chooses which channels are available to match: with A excluded
+    from the selection, R,G,B,A is incomplete and R,G,B matches instead. For a single selected group we restore its
+    whole layer; see regroup_channels().
 */
 class RegroupChannels final : public EditCommand
 {
@@ -242,9 +238,9 @@ public:
     }
 };
 
-/// Remove a group's channels from the image outright, so saving writes the smaller image.
+/// Remove a group's channels from the image, so that saving writes the smaller image.
 /**
-    Undo brings them back, the whole channel list being what a structural entry records.
+    An undo restores them, since a structural entry records the whole channel list.
 */
 class DeleteChannelGroup final : public EditCommand
 {
@@ -259,7 +255,7 @@ public:
     {
     }
 
-    /// Never every group: an image with no channels is not an image.
+    /// Whether some group would remain, since an image needs at least one channel.
     bool enabled(const EditContext &ctx) const override
     {
         auto img = ctx.image;
@@ -280,11 +276,11 @@ public:
         if (channels.empty() || channels.size() >= img->channels.size())
             return;
 
-        // erase from the back, so the indices still to be erased are not shifted
+        // erase from the back so that erasing does not shift the indices still to erase
         std::sort(channels.begin(), channels.end(), std::greater<int>());
 
-        // the shown group's channel, by name, since erasing shifts the indices of those after it; gone if the
-        // shown group is deleted, when the rebuild falls back to another
+        // we find the shown group's channel by name, since erasing shifts later indices; if we delete the shown
+        // group, the rebuild shows another
         const int         shown  = shown_channel(img);
         const std::string follow = shown >= 0 && std::find(channels.begin(), channels.end(), shown) == channels.end()
                                        ? img->channels[size_t(shown)].name
@@ -313,7 +309,7 @@ public:
 
 std::string delete_channels_label(const ImagePtr &img, const std::vector<int> &groups)
 {
-    // only the menu label varies; the action's own name is the key everything addresses it by
+    // only the menu label varies; the action's name stays its key in the registry
     if (groups.size() > 1)
         return "Delete channel groups";
 

@@ -32,7 +32,7 @@ public:
     void finish() override { cancel_drag(); }
     const std::vector<Command> &commands() const override { return m_commands; }
 
-    /** \name What goes on whichever tool is selected
+    /** \name Functions that run under any tool
         Under any tool, the user can select, restyle and rename annotations in the panel, and undo and redo.
     */
     ///@{

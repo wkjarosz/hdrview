@@ -21,8 +21,8 @@ struct Channel;
 
 /// One reversible change to an Image.
 /**
-    An entry restores principal data only: the pixels and the windows they sit in. Derived data
-    (textures, mip chains, statistics, the layer tree) is flagged for recomputation by whoever applies it.
+    An entry restores only the pixels and the windows. The caller marks derived data (textures, mip chains,
+    statistics, the layer tree) for recomputation.
 */
 class UndoEntry
 {
@@ -35,23 +35,19 @@ public:
     /// What the Edit menu shows beside "Undo"/"Redo", e.g. "Invert".
     virtual std::string name() const = 0;
 
-    /// Bytes of pixel data this entry holds, which CommandHistory uses to bound itself.
+    /// The bytes of pixel data this entry stores, whose total CommandHistory limits.
     virtual size_t memory_usage() const { return 0; }
 
-    /// Whether this entry changes the image's pixels or windows; only an annotation-only entry does not.
+    /// Whether this entry changes the image's pixels or windows, which only an annotation-only entry does not.
     /**
-        An annotation-only entry leaves the pixels as the file has them, so it can be undone or redone on an image
-        whose pixels cannot be edited.
+        We can undo and redo an annotation-only entry even on an image whose pixels cannot be edited.
     */
     virtual bool changes_pixels() const { return true; }
 };
 
 using UndoPtr = std::unique_ptr<UndoEntry>;
 
-/// Undo and redo given as lambdas, storing no pixels at all.
-/**
-    For the edits that re-derive their inverse: a flip, or a quarter turn the other way.
-*/
+/// An entry whose undo and redo are functions, for an edit whose inverse we can compute, such as a flip.
 class LambdaUndo : public UndoEntry
 {
 public:
@@ -71,8 +67,8 @@ private:
 
 /// Rectangles of some channels, saved before an edit overwrote them.
 /**
-    An edit command saves one rectangle, and a paint stroke saves the tiles it touched. Undo and redo both swap
-    the stored pixels with the image's, so only those rectangles are uploaded to the GPU.
+    An edit command saves one rectangle, and a paint stroke saves the tiles it painted. Undo and redo both swap the
+    stored pixels with the image's, and upload only those rectangles to the GPU.
 */
 class ChannelRectsUndo : public UndoEntry
 {
@@ -109,7 +105,7 @@ public:
     size_t      memory_usage() const override;
 
 private:
-    /// Exchange the stored pixels with the image's, leaving this entry holding what it just replaced.
+    /// Swap the stored pixels with the image's, so that the entry then stores the pixels it replaced.
     void swap(Image &img);
 
     std::string       m_name;
@@ -123,7 +119,7 @@ class StructureUndo : public UndoEntry
 public:
     /// Snapshot the channels, windows and shown groups of \p img, which must be in its pre-edit state.
     StructureUndo(const Image &img, std::string name);
-    /// Out of line because Channel is incomplete here and the vector has to destroy them.
+    /// Defined in undo.cpp, where Channel is a complete type, as the vector's destructor requires.
     ~StructureUndo() override;
 
     void        undo(Image &img) override { swap(img); }
@@ -137,7 +133,7 @@ private:
     std::string          m_name;
     std::vector<Channel> m_channels;
     Box2i                m_data_window, m_display_window;
-    int                  m_selected_group, m_reference_group; ///< Indices into the groups m_channels build
+    int                  m_selected_group, m_reference_group; ///< Indices into the groups built from m_channels
 };
 
 /// An image's color metadata: what its pixel values mean, apart from the values themselves.
@@ -152,20 +148,20 @@ struct ColorMetadata
     WhitePoint_                   white_point;
     std::string                   color_profile; ///< metadata["color profile"], the panel's "Profile name"
 
-    /// \p img's color metadata as it stands.
+    /// The color metadata of \p img.
     static ColorMetadata of(const Image &img);
-    /// Gives \p img this color metadata.
+    /// Set \p img's color metadata to this.
     void apply_to(Image &img) const;
 
     bool operator==(const ColorMetadata &other) const;
     bool operator!=(const ColorMetadata &other) const { return !(*this == other); }
 };
 
-/// The pixels a color conversion rewrote and the color metadata describing them, taken back together.
+/// An entry that restores the pixels a color conversion rewrote, together with the color metadata.
 class ColorMetadataUndo : public UndoEntry
 {
 public:
-    /// As ChannelRectsUndo, and \p img's color metadata alongside.
+    /// Save \p bounds of \p channels, as ChannelRectsUndo does, and \p img's color metadata.
     ColorMetadataUndo(const Image &img, std::vector<int> channels, const Box2i &bounds, std::string name);
 
     void        undo(Image &img) override { swap(img); }
@@ -180,17 +176,16 @@ private:
     ColorMetadata   m_metadata;
 };
 
-/// Records edits of an image's color metadata alone, as the Colorspace panel makes them, as one undo entry each.
+/// Records each edit that the Colorspace panel makes to an image's color metadata as one undo entry.
 /**
-    Call begin() before the panel draws and end() after. An edit spans the frames from the first that changes the
-    metadata to the one where no widget is active anymore, so a whole drag, or all the typing in one field, undoes
-    at once.
+    Call begin() before the panel draws and end() after it. An edit lasts from the first frame that changes the
+    metadata until no widget is active, so that one undo reverts a whole drag, or all the typing in one field.
 */
 class ColorMetadataEdit
 {
 public:
     void begin(const Image &img);
-    /// \p editing says a widget is still being dragged or typed in, so the edit has not ended.
+    /// End the frame; \p editing is whether a widget is still being dragged or typed in, which continues the edit.
     void end(Image &img, bool editing);
 
 private:
@@ -199,7 +194,7 @@ private:
     std::optional<ColorMetadata> m_edit_start;
 };
 
-/// Builds the entry that reverses an edit, from the image as it was before it; see modify_image().
+/// A function that builds the entry reversing an edit, from the image before the edit; see modify_image().
 using UndoFactory = std::function<UndoPtr(const Image &, const std::string &)>;
 
 /// An edit of an image's annotations: the list before and after the edit, and the pixels if it painted any.
@@ -243,7 +238,7 @@ int changed_annotation(const std::vector<Annotation> &before, const std::vector<
 */
 bool record_annotation_edit(Image &img, const std::string &name = "");
 
-/// Saves the whole channel list and the windows, for the edits that reshape the image.
+/// An entry that saves the whole channel list and the windows, for the edits that reshape the image.
 UndoPtr structure_undo(const Image &img, const std::string &name);
 
 /// An edit that re-derives its inverse: \p backward must undo \p forward, as a flip or a quarter turn does.
@@ -256,7 +251,7 @@ public:
     /// \param already_modified True for an image that differs from its file before any edit
     explicit CommandHistory(bool already_modified = false) : m_saved_state(already_modified ? -1 : 0) {}
 
-    /// Whether the pixels differ from the file's; annotation-only entries do not count, as files lack annotations.
+    /// Whether the pixels differ from the file's; annotation-only entries do not count, since files lack annotations.
     bool is_modified() const;
     void mark_saved() { m_saved_state = m_current_state; }
 
@@ -273,8 +268,8 @@ public:
     std::string redo_name() const { return has_redo() ? m_entries[size_t(m_current_state)]->name() : ""; }
 
     //
-    // What the History panel reads. The cursor sits between entries: a state is an index into [0, size()],
-    // an entry an index into [0, size()), and state k is the image after entries 0 through k-1.
+    // For the History panel. A state is an index into [0, size()], and an entry is an index into [0, size()).
+    // State k is the image after entries 0 through k-1.
     //
     int         current_state() const { return m_current_state; }
     int         saved_state() const { return m_saved_state; }
@@ -284,15 +279,15 @@ public:
     /// Record \p entry as the newest change, discarding anything that had been undone.
     void add(UndoPtr entry);
 
-    /// Step back one entry, applying it to \p img. False if there was nothing to undo.
+    /// Undo one entry on \p img; return false if there was nothing to undo.
     bool undo(Image &img);
-    /// Step forward one entry, applying it to \p img. False if there was nothing to redo.
+    /// Redo one entry on \p img; return false if there was nothing to redo.
     bool redo(Image &img);
 
-    /// Total bytes held by the entries.
+    /// The total bytes the entries store.
     size_t memory_usage() const;
 
-    /// Largest total the entries may occupy before the oldest are dropped; generous, since dropping one is silent.
+    /// The most memory the entries may use before we drop the oldest; generous, since the user is not told of a drop.
     static constexpr size_t k_max_memory = size_t(1) << 30; // 1 GiB
 
 private:
@@ -301,11 +296,6 @@ private:
 
     std::vector<UndoPtr> m_entries;
 
-    // it is best to think of this state as pointing in between the entries in the m_entries vector
-    // it can range from [0,size()]
-    // m_current_state == 0 indicates that there is nothing to undo
-    // m_current_state == size() indicates that there is nothing to redo
-    int m_current_state = 0;
-    // where the image last agreed with what is on disk; -1 once that point can no longer be reached
-    int m_saved_state = 0;
+    int m_current_state = 0; ///< The number of entries applied, in [0, size()]
+    int m_saved_state   = 0; ///< The state that matches the file on disk, or -1 if no reachable state does
 };

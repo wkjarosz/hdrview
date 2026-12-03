@@ -1,9 +1,9 @@
 /** \file dither.h
-    The noise HDRView adds before quantizing, compiled into the shaders and into C++ from this one source; see
-    shim.h for the dialect it is written in.
+    This file defines the noise HDRView adds before quantizing, which the shaders and C++ compile from one source;
+    see shim.h for the dialect.
 
-    Both read a blue-noise texture of 8-bit ranks, the shaders through a sampler and C++ through
-    dither_texture_data(); these turn a rank into the noise.
+    Both languages read a blue-noise texture of 8-bit ranks, the shaders through a sampler and C++ through
+    dither_texture_data(). These functions convert a rank into noise.
 */
 
 #ifndef HDRVIEW_SHARED_DITHER_H
@@ -20,9 +20,9 @@ SHARED_FN float box_from_rank(float rank) { return (rank + 0.5f) / 256.0f - 0.5f
 
 /// Triangular noise in (-0.5, 0.5), peaked at zero, from uniform noise \p box in (-0.5, 0.5).
 /**
-    Inverts the triangle's distribution function on each side of zero. The sum of two independent uniform
-    variables has this distribution, which, at twice this width, leaves quantization error independent of the
-    signal in both its mean and its variance.
+    We invert the triangle's distribution function on each side of zero. The sum of two independent uniform
+    variables has this distribution, which, at twice this width, makes the mean and variance of the quantization
+    error independent of the signal.
 */
 SHARED_FN float tent_from_box(float box)
 {

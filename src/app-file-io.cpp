@@ -38,9 +38,9 @@ using namespace std;
 namespace
 {
 
-// Stable, lowercase snake_case identifiers for enum values as stored in .hsess session files. Independent
-// of the GUI display-string tables (blend_mode_names()/channel_names() in common.cpp), so relabeling a
-// dropdown cannot change what an existing session file means.
+// Stable, lowercase snake_case identifiers for enum values as stored in .hsess session files. They are
+// independent of the GUI's display strings (blend_mode_names()/channel_names() in common.cpp), so relabeling a
+// dropdown cannot change the meaning of an existing session file.
 const char *const g_blend_mode_ids[BlendMode_COUNT] = {
     "normal",     "multiply",           "divide", "add", "average", "subtract", "relative_subtract",
     "difference", "relative_difference"};
@@ -48,9 +48,9 @@ const char *const g_tonemap_ids[Tonemap_COUNT]  = {"gamma", "false_color", "posi
 const char *const g_channel_ids[Channels_COUNT] = {"rgba", "rgb", "red", "green", "blue", "alpha", "y"};
 const char *const g_bg_mode_ids[BackgroundMode_COUNT] = {"black", "white", "dark_checker", "light_checker",
                                                          "custom_color"};
-// A session records the alpha override the user chose, not the interpretation it produced: with no override
-// the file is read afresh, so a corrected loader or an edited file is picked up. The trailing entry is that
-// "no override" case, which is why this table is one longer than the enum.
+// A session records the alpha override the user chose, not the resulting interpretation, so without an override
+// we interpret the file again, and a corrected loader or an edited file takes effect. The last entry is the
+// "no override" case, so this table is one longer than the enum.
 const char *const g_transparency_type_ids[TransparencyType_COUNT + 1] = {"none", "premultiplied-linear",
                                                                          "premultiplied-nonlinear", "straight", ""};
 
@@ -74,16 +74,15 @@ Enum id_to_enum(const json &j, const char *key, const char *const (&ids)[N], Enu
     return default_value;
 }
 
-// The alpha override an image entry asks for, empty when it uses the file's own interpretation.
+// The alpha override of an image entry, empty when it uses the file's own interpretation.
 optional<TransparencyType> transparency_override_from_id(const json &j)
 {
     auto at = id_to_enum(j, "transparency_override", g_transparency_type_ids, TransparencyType_COUNT);
     return at == TransparencyType_COUNT ? optional<TransparencyType>{} : at;
 }
 
-// Checks "type"/"version" on a parsed session manifest (`source_name` is a filename or zip archive name,
-// for the log message only). False means `j` does not look like a session at all, which callers should
-// treat as "not a session" rather than a failure.
+// Checks "type"/"version" on a parsed session manifest (`source_name` is a filename or zip archive name, for the
+// log message only). False means `j` is not a session, which callers should treat as such, not as a failure.
 bool validate_session_manifest(const json &j, const string &source_name)
 {
     if (j.value<string>("type", "") != "HDRView session")
@@ -105,7 +104,7 @@ bool validate_session_manifest(const json &j, const string &source_name)
     return true;
 }
 
-/// Whether a rendition of \p img, blended with \p reference, has alpha: whether either group it shows does.
+/// Whether a rendition of \p img, blended with \p reference, has alpha, that is, whether either displayed group does.
 bool rendition_has_alpha(const ConstImagePtr &img, const ConstImagePtr &reference)
 {
     auto has_alpha = [](const ConstImagePtr &i, Target_ target)
@@ -119,7 +118,7 @@ void HDRViewApp::draw_save_dialog(bool &open, SaveMode mode)
 {
     const bool  rendition = mode == SaveMode_Rendition;
     static bool folded    = false;
-    // closed from its title bar as Cancel closes it, its Cancel doing nothing but close
+    // the title bar's close button acts like Cancel, which only closes the dialog
     if (begin_navigable_dialog(rendition ? "Export rendition..." : "Save as...", open, folded))
     {
         // Define enum for save formats
@@ -240,15 +239,15 @@ void HDRViewApp::draw_save_dialog(bool &open, SaveMode mode)
 
         // ImGui::PushItemWidth(-HelloImGui::EmSize(10));
 
-        // Ultra HDR writes two renditions of the view, so Save as, which writes the data, does not offer it
+        // Ultra HDR stores two renditions of the view, so Save as, which writes the data, does not offer it
         const auto offered = [&](int i)
         { return format_enabled[i] && (mode == SaveMode_Rendition || i != Format_JPEG_UHDR); };
         if (!offered(save_format))
             save_format = Format_EXR;
 
-        // what the format's options are told about the image, and say about the encoding they chose
+        // the image properties passed to the format's options, and the options' report on the chosen encoding
         SaveContext ctx;
-        // every format's options and the rendition's share a table ID, which syncs their columns' widths
+        // every format's options and the rendition's share a table ID, so their columns have the same widths
         ctx.table     = "##save options";
         ctx.rendition = mode == SaveMode_Rendition;
         if (auto img = current_image())
@@ -260,8 +259,8 @@ void HDRViewApp::draw_save_dialog(bool &open, SaveMode mode)
         ImGui::TextUnformatted("File format:");
         ImGui::PopFont();
         // ImGui::SetNextItemWidth(HelloImGui::EmSize(10.f));
-        // the list and the options beside it share one height, tall enough for most formats' options; each scrolls
-        // what does not fit
+        // the list and the options beside it share one height, tall enough for most formats' options; each
+        // scrolls when its content does not fit
         const float column_height = HelloImGui::EmSize(17.f) + 3 * ImGui::GetFrameHeightWithSpacing();
         if (ImGui::BeginListBox("##File format", ImVec2{HelloImGui::EmSize(8.f), column_height}))
         {
@@ -270,7 +269,7 @@ void HDRViewApp::draw_save_dialog(bool &open, SaveMode mode)
                 if (!offered(i))
                     continue;
                 bool is_selected = (save_format == i);
-                // keyboard navigation moves the focus, and the selection follows it
+                // keyboard navigation moves the focus, and the selection follows the focus
                 if (ImGui::Selectable(save_format_names[i], is_selected) || (ImGui::IsItemFocused() && !is_selected))
                     save_format = (Format_)i;
                 if (is_selected)
@@ -293,7 +292,7 @@ void HDRViewApp::draw_save_dialog(bool &open, SaveMode mode)
 
         // the image to save, and for a gain map the SDR rendition it also needs
         std::function<void(const Image &, std::ostream &, const std::string_view, const Image *)> save_func;
-        // what the format writes unless one of its options says otherwise
+        // the format's default output, unless one of its options overrides it
         std::string save_extension = save_format_extensions[save_format];
 
         switch (save_format)
@@ -306,8 +305,8 @@ void HDRViewApp::draw_save_dialog(bool &open, SaveMode mode)
         }
         break;
 
-        // Two entries, so the file's extension and the codec inside it cannot disagree: AVIF is AV1 by
-        // definition, while a .heif may hold HEVC, JPEG or JPEG 2000.
+        // two entries, so the file's extension always matches its codec: AVIF is AV1 by definition, while a
+        // .heif may contain HEVC, JPEG or JPEG 2000
         case Format_HEIF:
         case Format_AVIF:
         {
@@ -336,7 +335,7 @@ void HDRViewApp::draw_save_dialog(bool &open, SaveMode mode)
         case Format_JPEG2000:
         {
             auto opts = j2k_parameters_gui(ctx);
-            // the container is one of its options, so the extension follows what was chosen there
+            // the container is one of its options, so the extension follows that choice
             save_extension = j2k_extension(opts);
             save_func      = [opts](const Image &img, std::ostream &os, const std::string_view filename, const Image *)
             { save_j2k_image(img, os, filename, opts); };
@@ -353,8 +352,8 @@ void HDRViewApp::draw_save_dialog(bool &open, SaveMode mode)
 
         case Format_EXR:
         {
-            // A rendition is a single color group, which the options list in place of the image's own groups; one of
-            // these stands in for it, since it is only built once the file is chosen.
+            // A rendition is a single color group, which the options list instead of the image's own groups. We pass
+            // one of these in its place, since we build the rendition only after the user chooses the file.
             static const auto stand_in = [](int channels)
             {
                 auto img = make_shared<Image>(int2{1, 1}, channels);
@@ -443,12 +442,12 @@ void HDRViewApp::draw_save_dialog(bool &open, SaveMode mode)
         break;
         }
 
-        // A rendition is written for a target display: SDR white when the format's encoding cannot hold more
-        // (ctx.hdr), else a chosen peak. The view's highlight mode resolves against that display's ceiling rather
-        // than this one's. Where the format records primaries, the rendition may also be written in others.
-        float          target_ceiling = 0.f; //< in stops above SDR white
+        // We write a rendition for a target display: SDR white when the format's encoding cannot exceed it
+        // (ctx.hdr), else a chosen peak. The view's highlight mode uses that display's peak instead of this one's.
+        // Where the format records primaries, we can also write the rendition in other primaries.
+        float          target_ceiling = 0.f; // in stops above SDR white
         Chromaticities rendition_primaries;
-        bool           use_rendition_primaries = false; //< else the image's own
+        bool           use_rendition_primaries = false; // else the image's own
         if (rendition)
         {
             ImGui::Spacing();
@@ -460,7 +459,7 @@ void HDRViewApp::draw_save_dialog(bool &open, SaveMode mode)
             static int   gamut  = 0;
             if (begin_options_table(ctx))
             {
-                // the display only for an encoding that can hold more than SDR white
+                // the display only for an encoding that can exceed SDR white
                 if (ctx.hdr)
                 {
                     ImGui::PE::Combo("Written for", &target,
@@ -484,7 +483,7 @@ void HDRViewApp::draw_save_dialog(bool &open, SaveMode mode)
                     target_ceiling = target == 3 ? m_rolloff.display_ceiling
                                                  : std::log2(std::max(1.f, peak_nits / HDR_REFERENCE_WHITE_NITS));
                 }
-                // the primaries only where the format can say which they are
+                // the primaries only where the format can record them
                 if (ctx.records_primaries)
                 {
                     const auto  source  = current_image() && current_image()->chromaticities
@@ -504,7 +503,7 @@ void HDRViewApp::draw_save_dialog(bool &open, SaveMode mode)
                         "The primaries the rendition is written in. Colors outside them clip, in a format that stores "
                         "no negative values.");
                 }
-                // what the view's highlight mode does at the target; a colormap has no highlights to handle
+                // the view's highlight mode at the target; a colormap has no highlights to process
                 if (m_tonemap == Tonemap_Gamma)
                 {
                     auto level = [](float stops)
@@ -543,8 +542,8 @@ void HDRViewApp::draw_save_dialog(bool &open, SaveMode mode)
 
         ImGui::Spacing();
 
-        // What is saved, beside the buttons that save it: whole or only the part under the selection on the left,
-        // Cancel and Save on the right.
+        // the scope of the save beside the buttons: the whole image or only the selection on the left, Cancel
+        // and Save on the right
         static bool selection_only = false;
         ImGui::BeginDisabled(!m_roi.has_volume());
         ImGui::Checkbox("Selection only", &selection_only);
@@ -555,8 +554,8 @@ void HDRViewApp::draw_save_dialog(bool &open, SaveMode mode)
         static string save_as_name;
         save_as_name          = fmt::format("Save as {}...", save_format_names[save_format]).c_str();
         const auto &style     = ImGui::GetStyle();
-        // the Save button is as wide as its longest label over the formats, so neither it nor Cancel moves as the
-        // format changes
+        // the Save button is as wide as its longest label over all formats, so neither it nor Cancel moves when
+        // the format changes
         float save_w = 0.f;
         for (int i = 0; i <= Format_Last; ++i)
             if (offered(i))
@@ -575,7 +574,7 @@ void HDRViewApp::draw_save_dialog(bool &open, SaveMode mode)
 
         ImGui::SameLine();
 
-        // the native dialog this asks for the file name with is out of reach (see init_file_dialogs())
+        // the native file dialog is unavailable (see init_file_dialogs())
         bool no_dialog = !file_dialog_problem().empty();
 #if defined(HDRVIEW_ENABLE_GUI_TEST_ENGINE)
         no_dialog = no_dialog && m_test_save_path.empty();
@@ -616,7 +615,7 @@ void HDRViewApp::draw_save_dialog(bool &open, SaveMode mode)
                 if (!img)
                     throw runtime_error("the selection does not cover any of the image");
 
-                // the SDR rendition a gain map needs: the same view, resolved at SDR white
+                // the SDR rendition a gain map requires: the same view, rendered for SDR white
                 ConstImagePtr sdr_base =
                     ctx.sdr_base
                         ? image_to_save(mode, cropping, 0.f, use_rendition_primaries ? &rendition_primaries : nullptr)
@@ -641,8 +640,8 @@ void HDRViewApp::draw_save_dialog(bool &open, SaveMode mode)
                 );
 #endif
 
-                // The file now holds what the image holds, so its edits count as saved. Not for part of it or a
-                // rendition, which reopening would not give the image back from.
+                // The file now matches the image, so its edits are saved. This does not apply to part of the image
+                // or to a rendition, since reopening those would not restore the image.
                 if (!rendition && !cropping)
                     current_image()->history.mark_saved();
             }
@@ -671,7 +670,7 @@ ConstImagePtr HDRViewApp::image_to_save(SaveMode mode, bool selection_only, floa
         return region.has_volume() ? img->duplicate(region) : img;
 
     // A new image of the view, blended with the reference when there is one, over the image's data window or the
-    // part of it under the selection, which keeps its place in the frame as duplicate() keeps it.
+    // selected part of it, which keeps its position in the frame, as in duplicate().
     Box2i bounds = img->data_window;
     if (region.has_volume())
         bounds.intersect(region);
@@ -679,23 +678,23 @@ ConstImagePtr HDRViewApp::image_to_save(SaveMode mode, bool selection_only, floa
         return nullptr;
     const int num_channels = rendition_has_alpha(img, reference_image()) ? 4 : 3;
     auto      out          = make_shared<Image>(bounds.size(), num_channels);
-    // pixel_value() is linear BT.709; the result goes to the chosen primaries or else back to the current image's,
-    // labeled with them, so a wide gamut survives in a format that can record it
+    // pixel_value() is linear BT.709; we convert the result to the chosen primaries or else back to the current
+    // image's, labeled with them, so a format that can record a wide gamut preserves it
     out->chromaticities = primaries ? *primaries : img->chromaticities.value_or(Chromaticities{});
     out->finalize();
     if (bounds != img->data_window)
         out->data_window = out->display_window = bounds;
     const float3x3 M_from_sRGB = inverse(out->M_to_sRGB);
 
-    // mastered for the target display, with SDR white at 203 cd/m^2, which the savers record where a format has room
+    // mastered for the target display, with SDR white at 203 cd/m^2, which the savers record where a format can
     json &header = out->metadata["header"];
     add_mastering_display(header, *out->chromaticities, k_mastering_display_min_nits,
                           HDR_REFERENCE_WHITE_NITS * std::exp2(target_ceiling), "rendition's target display");
     add_white_luminance(header, HDR_REFERENCE_WHITE_NITS, "rendition's target display");
 
-    // The highlights are handled for the target display. Only Clip at SDR white clips, as it does on screen, bounding
-    // the straight color so premultiplied values stay under alpha; Pass through writes the values unchanged, for the
-    // file's encoding or its reader's display to bound, and a rolloff stops at its own ceiling.
+    // We process the highlights for the target display. Only Clip at SDR white clips, as on screen, bounding the
+    // straight color so premultiplied values stay below alpha. Pass through writes the values unchanged, leaving
+    // the bound to the file's encoding or the reader's display, and a rolloff ends at its own ceiling.
     const Rolloff rolloff = rolloff_for(target_ceiling);
     const int     width   = bounds.size().x;
     parallel_for(blocked_range<int>(0, bounds.size().y, std::max(1, 1024 * 1024 / width)),
@@ -734,13 +733,13 @@ void HDRViewApp::load_images(const vector<string> &filenames)
 
         if (to_lower(fs::path(filenames[i]).extension().string()) == ".hsess")
         {
-            // a session file arrives by the same paths as an image (drag-and-drop, CLI args, Finder
-            // "Open With", the "Open image..." dialog), so route it to session loading
+            // a session file arrives through the same paths as an image (drag-and-drop, CLI args, Finder
+            // "Open With", the "Open image..." dialog), so we pass it to session loading
             load_session(filenames[i]);
             continue;
         }
 
-        // A .zip might be a session bundle, which background_load() checks for once it has the bytes.
+        // a .zip might be a session bundle, which background_load() checks once it has the bytes
         load_image(filenames[i], std::nullopt, i == 0, opts);
     }
 }
@@ -768,13 +767,13 @@ void HDRViewApp::open_image()
                 spdlog::debug("User uploaded a {:.0h} file with filename '{}' of mime-type '{}'",
                               human_readible{buffer.size()}, filename, mime_type);
 
-                // A zip might be a session bundle; background_load() checks for that.
+                // a zip might be a session bundle; background_load() checks
                 hdrview()->load_image(filename, buffer, true, load_image_options());
             }
         });
 #else
-    // every format at once to begin with, then one at a time, since the Linux dialogs spell out each filter's
-    // extensions in its name, which across all of them is a long one
+    // all formats in one filter first, then one at a time, since the Linux dialogs list each filter's extensions
+    // in its name, which for all formats together is long
     vector<FileFilter> filters{{"All images", fmt::format("{},zip", fmt::join(Image::loadable_formats(), ","))}};
     for (const auto &[name, extensions] : Image::loadable_format_groups())
         filters.push_back({name, fmt::format("{}", fmt::join(extensions, ","))});
@@ -808,8 +807,8 @@ void HDRViewApp::open_session_bundle()
             spdlog::debug("User uploaded a {:.0h} file with filename '{}' of mime-type '{}'",
                           human_readible{buffer.size()}, filename, mime_type);
 
-            // Explicit "load a session" entry point: an error, not a silent fallback to plain image
-            // loading, if the uploaded zip is not a session bundle.
+            // the explicit "load a session" entry point reports an error, instead of loading plain images, if
+            // the uploaded zip is not a session bundle
             if (!hdrview()->try_load_zip_as_session(buffer, filename))
                 spdlog::error("'{}' does not contain a session manifest at its root.", filename);
         });
@@ -833,8 +832,8 @@ void HDRViewApp::load_url(string_view url, bool should_select, ImagePtr to_repla
 #else
     spdlog::info("Entered URL: {}", url);
 
-    // Everything the callbacks need travels through the payload: emscripten takes them as plain function
-    // pointers, so they are captureless.
+    // we pass everything the callbacks need through the payload, since emscripten takes them as plain function
+    // pointers, which cannot capture
     struct Payload
     {
         string           url;
@@ -850,7 +849,7 @@ void HDRViewApp::load_url(string_view url, bool should_select, ImagePtr to_repla
         data->url.c_str(), "GET", nullptr, data, true,
         (em_async_wget2_data_onload_func)[](unsigned, void *data, void *buffer, unsigned buffer_size) {
             auto payload = reinterpret_cast<Payload *>(data);
-            // copy out everything needed before the payload goes away
+            // copy everything needed before the payload is freed
             string           url           = payload->url;
             bool             should_select = payload->should_select;
             ImagePtr         to_replace    = payload->to_replace;
@@ -860,7 +859,7 @@ void HDRViewApp::load_url(string_view url, bool should_select, ImagePtr to_repla
             auto filename    = get_filename(url);
             auto char_buffer = reinterpret_cast<const char *>(buffer);
             spdlog::info("Downloaded file '{}' with size {} from url '{}'", filename, buffer_size, url);
-            hdrview()->m_remaining_download = 0; // the last progress callback need not have reported it
+            hdrview()->m_remaining_download = 0; // the last progress callback may not have reported it
             hdrview()->load_image(url, string_view{char_buffer, (size_t)buffer_size}, should_select, opts, to_replace);
         },
         (em_async_wget2_data_onerror_func)[](unsigned, void *data, int err, const char *desc) {
@@ -904,16 +903,16 @@ bool HDRViewApp::can_reload(const ConstImagePtr &image) const
     if (!image)
         return false;
 
-    // A live image's pixels are pushed in by another process; there is no file to read again.
+    // another process sends a live image's pixels, so there is no file to read again
     if (image->is_live)
         return false;
 
 #if defined(__EMSCRIPTEN__)
-    // A URL can be fetched again; bytes the browser handed over once carry only a display name.
+    // we can fetch a URL again; bytes the browser provided have only a display name
     return is_url(image->filename);
 #else
-    // Every way in reads from disk, so there is always something to read again. Whether it is still there
-    // is reload_image()'s problem: this gates a shortcut, whose enabled() runs every frame per image.
+    // Every source reads from disk, so there is always a file to read again. reload_image() handles a file that
+    // no longer exists; this enables a shortcut, whose enabled() runs every frame for every image.
     return true;
 #endif
 }
@@ -940,7 +939,7 @@ void HDRViewApp::reload_image(ImagePtr image, bool should_select)
         opts.transparency_override = *image->transparency_override;
 
 #if defined(__EMSCRIPTEN__)
-    // A URL was never on a filesystem to be re-read from; fetch it again instead.
+    // a URL has no file to read again, so we fetch it again
     if (is_url(image->filename))
     {
         load_url(image->filename, should_select, image, opts);
@@ -957,25 +956,25 @@ void HDRViewApp::duplicate_image()
     if (!img)
         return;
 
-    // With a selection, what is duplicated is the selection; the menu says which of the two it will do.
+    // with a selection, we duplicate the selection; the menu label states which
     auto copy = img->duplicate(m_roi);
     if (!copy)
         return;
 
-    // A duplicate is not the file it came from; the part name keeps the Images panel able to tell them
-    // apart while the file name still says where it came from.
+    // a duplicate is not its source file; the part name distinguishes the two in the Images panel, while the
+    // file name still identifies the source
     copy->partname = m_roi.has_volume() ? "selection" : "copy";
 
-    // Annotations are in image coordinates, so they only land correctly on a copy of the whole image; a
-    // duplicated selection is a different region and starts unmarked.
+    // annotations are in image coordinates, so they are positioned correctly only on a copy of the whole image;
+    // a duplicated selection is a different region and starts without annotations
     if (!m_roi.has_volume())
         copy->annotations = img->annotations;
 
-    // Nothing on disk holds this, so it counts as unsaved from the start and closing it will say so.
+    // no file stores this image, so it is unsaved from the start, and closing it prompts the user
     copy->history = CommandHistory{true};
 
-    // Not finalize(): duplicate() has already built the layers, and these samples came from an image that
-    // was finalized once already, so premultiplying again would darken the copy.
+    // not finalize(): duplicate() has already built the layers, and these samples come from an image that was
+    // already finalized, so premultiplying again would darken the copy
 
     add_image_beside_current(copy, copy->partname);
 }
@@ -987,7 +986,7 @@ void HDRViewApp::add_image_beside_current(ImagePtr img, const string &partname)
 
     img->partname = partname;
 
-    // Nothing on disk holds this, so it counts as unsaved from the start and closing it will say so.
+    // no file stores this image, so it is unsaved from the start, and closing it prompts the user
     img->history = CommandHistory{true};
 
     const int index = current_image_index();
@@ -1105,15 +1104,15 @@ void HDRViewApp::close_image_immediately(int index)
 
 void HDRViewApp::close_all_images_immediately()
 {
-    // Nothing left for a queued filter to be applied to.
+    // no image remains for a queued filter
     m_filter_queue.clear();
 
     m_images.clear();
     m_current   = -1;
     m_reference = -1;
     m_active_directories.clear();
-    // Only the folders opened alongside these images; one the user asked to watch stays watched, since it
-    // is there for files that do not exist yet.
+    // only the folders opened with these images; a folder the user chose to watch stays watched, since it is
+    // for files that do not exist yet
     m_image_loader.remove_watched_directories([](const fs::path &) { return true; }, /* keep_explicit */ true);
     update_visibility(); // this also calls set_image_textures();
 }
@@ -1124,9 +1123,9 @@ json HDRViewApp::build_session_manifest(const std::function<string(ConstImagePtr
     j["type"]    = "HDRView session";
     j["version"] = fmt::format("{}.{}.{}", version_major(), version_minor(), version_patch());
 
-    // A live image's pixels come from a running process, so a session, which records where to find its
-    // images again, has nothing to write for it. Leaving it out renumbers the remaining entries, hence the
-    // map from image index to manifest entry for the current/reference indices below.
+    // A live image's pixels come from a running process, so a session, which records where to find its images,
+    // omits it. Omitting it renumbers the remaining entries, so we map image indices to manifest entries for the
+    // current and reference indices below.
     json             images = json::array();
     std::vector<int> entry_of_image(m_images.size(), -1);
     for (size_t i = 0; i < m_images.size(); ++i)
@@ -1145,24 +1144,23 @@ json HDRViewApp::build_session_manifest(const std::function<string(ConstImagePtr
         entry["selected_group"]  = img->selected_group;
         entry["reference_group"] = img->reference_group;
 
-        // The multi-selection, by channel name: a group index means whatever the rebuild after loading
-        // makes it mean, while the names are what the grouping is derived from.
+        // the multi-selection, by channel name, since the rebuild after loading may renumber the groups, while
+        // the grouping is derived from the names
         json selected_channels = json::array();
         for (const auto &c : img->channels)
             if (c.selected)
                 selected_channels.push_back(c.name);
         entry["selected_channels"] = selected_channels;
 
-        // The user's own markup, in the order it draws in. Written even when empty is not worth it, so a
-        // session from an image with none says nothing about them.
+        // the user's annotations, in draw order; omitted when empty
         if (!img->annotations.empty())
             entry["annotations"] = img->annotations;
 
         images.push_back(entry);
     }
     j["images"] = images;
-    // Indices into "images", not paths: the same file can be listed more than once, so a path alone can't
-    // identify which occurrence is current/reference. -1 when there is no such image.
+    // Indices into "images", not paths, since the same file can be listed more than once, and a path alone
+    // cannot identify the current or reference occurrence; -1 when there is no such image.
     auto entry_index = [&](int idx) { return idx >= 0 && idx < (int)entry_of_image.size() ? entry_of_image[idx] : -1; };
     j["current"]     = entry_index(image_index(current_image()));
     j["reference"]   = entry_index(image_index(reference_image()));
@@ -1247,8 +1245,8 @@ void HDRViewApp::export_session_bundle()
     if (filename.empty())
         return;
 
-    // Flatten every image into "images/<index>_<original filename>" inside the bundle; the index prefix
-    // keeps two source images that share a filename from colliding.
+    // we store every image as "images/<index>_<original filename>" inside the bundle; the index prefix prevents
+    // collisions between source images that share a filename
     vector<string> archive_paths(m_images.size());
     for (size_t i = 0; i < m_images.size(); ++i)
         archive_paths[i] = fmt::format("images/{:03d}_{}", i, m_images[i]->path.filename().u8string());
@@ -1269,14 +1267,14 @@ void HDRViewApp::export_session_bundle()
     for (size_t i = 0; ok && i < m_images.size(); ++i)
     {
         if (m_images[i]->is_live)
-            continue; // no file behind it, and build_session_manifest() left it out too
+            continue; // it has no file, and build_session_manifest() also omits it
 
         string source = m_images[i]->path.u8string();
         string source_zip, entry_path;
         if (split_zip_entry(source, source_zip, entry_path) && !entry_path.empty())
         {
-            // This image's source is an entry inside another zip, not a standalone file on disk, so
-            // re-extract its bytes from that zip and embed them directly.
+            // this image's source is an entry inside another zip, not a file on disk, so we extract its bytes
+            // from that zip again and embed them
             ifstream ifs{fs::u8path(source_zip), std::ios::binary};
             string   zip_bytes{std::istreambuf_iterator<char>(ifs), std::istreambuf_iterator<char>()};
             auto     bytes = ifs ? zip_extract_entry(zip_bytes, entry_path) : std::nullopt;
@@ -1313,26 +1311,26 @@ void HDRViewApp::export_session_bundle()
 #endif
 }
 
-/// A parsed session file waiting on the user to confirm closing the currently-open images.
+/// A parsed session file awaiting the user's confirmation to close the open images.
 struct HDRViewApp::UnconfirmedSession
 {
     json     j;
-    fs::path dir;       ///< Where a plain .hsess's entries are relative to
-    string   zip_bytes; ///< Empty for a plain .hsess; begin_session_load() needs these again after the confirm
+    fs::path dir;       ///< The directory a plain .hsess's entries are relative to
+    string   zip_bytes; ///< Empty for a plain .hsess; begin_session_load() uses these after the confirmation
     string   zip_name;
 };
 
-/// A session whose images have been issued to the loader and are loading asynchronously.
+/// A session whose images the loader is loading asynchronously.
 struct HDRViewApp::LoadingSession
 {
     struct Entry
     {
         fs::path                    path;
         string                      channel_selector;
-        optional<TransparencyType>  transparency_override; ///< Empty when the file's own interpretation was used
+        optional<TransparencyType>  transparency_override; ///< Empty when we used the file's own interpretation
         int                         selected_group = 0, reference_group = 0;
         vector<string>              selected_channels; ///< The multi-selection, by channel name; see Channel::selected
-        vector<Annotation>          annotations;       ///< The user's markup over this image, in draw order
+        vector<Annotation>          annotations;       ///< The user's annotations on this image, in draw order
         ImagePtr loaded; ///< Set once this entry's image arrives; still null => not yet arrived, or failed
     };
     vector<Entry> entries;                                  ///< One per saved "images" entry, in file order
@@ -1340,8 +1338,8 @@ struct HDRViewApp::LoadingSession
     BlendMode     blend_mode;
     json          view; ///< The session file's "view" sub-object, applied verbatim once loading completes
 
-    // An arrival fills the earliest entry sharing its load options. Entries sharing a key ask for identical
-    // content, so any one-to-one assignment is right whatever order the loads finish in.
+    // An arriving image fills the earliest entry with the same load options. Entries with the same key request
+    // identical content, so any one-to-one assignment is correct in whatever order the loads finish.
     using Key =
         std::tuple<fs::path, string, optional<TransparencyType>>; ///< path, channel_selector, transparency_override
     map<Key, deque<int>> unresolved;
@@ -1362,8 +1360,8 @@ void HDRViewApp::load_session(const string &filename)
 #if !defined(__EMSCRIPTEN__)
     if (to_lower(fs::path(filename).extension().string()) == ".zip")
     {
-        // An explicit "load a session" action: an error if the zip is not a bundle, unlike a zip opened
-        // generically via drag-and-drop or "Open image...", which falls back to plain image loading.
+        // the explicit "load a session" action reports an error if the zip is not a bundle, unlike a zip opened
+        // via drag-and-drop or "Open image...", which loads plain images instead
         ifstream ifs{filename, ios::binary};
         string   bytes;
         if (ifs)
@@ -1457,8 +1455,8 @@ bool HDRViewApp::try_load_zip_as_session(string_view zip_bytes, const string &zi
 
 void HDRViewApp::begin_session_load(const UnconfirmedSession &load)
 {
-    // Loading a session was already confirmed, by the prompt that warned it would replace what is
-    // open; asking a second time here would stall a load that is already underway.
+    // the user already confirmed loading the session, in the prompt that warned it would replace the open
+    // images; prompting again here would stall a load in progress
     close_all_images_immediately();
 
     const json &j        = load.j;
@@ -1483,9 +1481,9 @@ void HDRViewApp::begin_session_load(const UnconfirmedSession &load)
         if (rel.empty())
             continue;
 
-        // A bundled entry takes the same "zip_name/entry_path" synthetic identity regular zip-loaded images
-        // get (see extract_and_schedule() in image_loader.cpp), so "reveal in file manager" and
-        // reload_image() need no session-specific handling.
+        // A bundled entry gets the same synthetic "zip_name/entry_path" identity as regular zip-loaded images
+        // (see extract_and_schedule() in image_loader.cpp), so "reveal in file manager" and reload_image() need
+        // no session-specific handling.
         LoadingSession::Entry e;
         e.path                  = from_zip ? fs::path(load.zip_name) / fs::u8path(rel) : resolve(rel);
         e.channel_selector      = entry.value<string>("channel_selector", "");
@@ -1504,8 +1502,8 @@ void HDRViewApp::begin_session_load(const UnconfirmedSession &load)
             bytes = zip_extract_entry(load.zip_bytes, rel);
             if (!bytes)
             {
-                // Never issued to the loader, so it stays unresolved and finish_loading_session() reports it
-                // as a load failure, as it does a missing file on disk.
+                // we never pass it to the loader, so it stays unresolved and finish_loading_session() reports a
+                // load failure, as for a missing file on disk
                 spdlog::warn("Session bundle '{}' references '{}', but it isn't present in the zip.", load.zip_name,
                              rel);
                 continue;
@@ -1538,8 +1536,8 @@ void HDRViewApp::resolve_loading_session_image(const ImagePtr &new_image)
     if (!m_loading_session)
         return;
 
-    // Resolve this arrival to the earliest not-yet-filled entry sharing its load options; see LoadingSession
-    // for why that key is the right one to match on.
+    // we assign this image to the earliest unfilled entry with the same load options; see LoadingSession for
+    // why that key is correct
     auto key = LoadingSession::Key{new_image->path, new_image->channel_selector, new_image->transparency_override};
     auto it  = m_loading_session->unresolved.find(key);
     if (it == m_loading_session->unresolved.end())
@@ -1567,32 +1565,33 @@ void HDRViewApp::finish_loading_session()
             spdlog::warn("Session referenced '{}', but it failed to load.", e.path.u8string());
         else
         {
-            // Group indices are whatever the file holds, and the image they name is only known now that it
-            // has loaded. reference_group is left unchecked: every reader guards it with is_valid_group(),
-            // and -1 is the "no reference group" state update_visibility() assigns.
+            // The group indices come from the file, and we can check them only now that the image has loaded.
+            // We leave reference_group unchecked, since every reader checks it with is_valid_group(), and -1 is
+            // the "no reference group" state update_visibility() assigns.
             e.loaded->selected_group  = clamp(e.selected_group, 0, std::max(0, (int)e.loaded->groups.size() - 1));
             e.loaded->reference_group = e.reference_group;
 
-            // A name the image no longer has selects nothing, and a session with no "selected_channels"
-            // leaves every channel unselected; update_visibility() below then collapses the selection onto
-            // the group each image is showing.
+            // A name the image no longer has selects nothing, and a session without "selected_channels" leaves
+            // every channel unselected; update_visibility() below then reduces the selection to each image's
+            // displayed group.
             for (auto &c : e.loaded->channels)
                 c.selected = std::find(e.selected_channels.begin(), e.selected_channels.end(), c.name) !=
                              e.selected_channels.end();
 
-            // In image coordinates, so they need nothing from the image to be placed correctly.
+            // in image coordinates, so they are positioned correctly without any information from the image
             e.loaded->annotations = e.annotations;
         }
 
-    // Rebuild m_images in the saved order: images arrive in whatever order their background loads finish,
-    // and the same path can appear more than once, so entries -> loaded is what carries order and identity.
+    // We rebuild m_images in the saved order, since images arrive in the order their background loads finish,
+    // and the same path can appear more than once; the mapping from entries to loaded images preserves order
+    // and identity.
     m_images.clear();
     for (auto &e : entries)
         if (e.loaded)
             m_images.push_back(e.loaded);
 
-    // current_index/reference_index index into `entries`, not m_images, so bounds-check against that
-    // rather than with is_valid().
+    // current_index/reference_index index into `entries`, not m_images, so we check bounds against `entries`
+    // instead of with is_valid()
     auto entry_loaded = [&entries](int idx) -> ImagePtr
     { return (idx >= 0 && idx < (int)entries.size()) ? entries[idx].loaded : nullptr; };
 
@@ -1606,8 +1605,8 @@ void HDRViewApp::finish_loading_session()
 
     const json &view = m_loading_session->view;
     m_exposure_live = m_exposure = view.value<float>("exposure", m_exposure);
-    // Only the floor; see MIN_GAMMA. Exposure and offset have no unsafe values, and a session has to carry
-    // back whatever Ctrl+click entry and the keyboard shortcuts can set.
+    // Only a lower bound; see MIN_GAMMA. Exposure and offset have no unsafe values, and a session must restore
+    // any value that Ctrl+click entry and the keyboard shortcuts can set.
     m_gamma_live = m_gamma = std::max(MIN_GAMMA, view.value<float>("gamma", m_gamma));
     m_offset_live = m_offset = view.value<float>("offset", m_offset);
     m_tonemap                = id_to_enum(view, "tonemap", g_tonemap_ids, m_tonemap);
@@ -1629,8 +1628,8 @@ void HDRViewApp::finish_loading_session()
     m_auto_fit_selection = view.value<bool>("auto_fit_selection", m_auto_fit_selection);
     m_draw_grid          = view.value<bool>("draw_grid", m_draw_grid);
     m_draw_pixel_info    = view.value<bool>("draw_pixel_info", m_draw_pixel_info);
-    // "draw_clip_warnings" is the older key, a single toggle covering both ends; fall back to it so sessions
-    // written by an earlier version still restore their clip warnings
+    // "draw_clip_warnings" is the older key, a single toggle for both ends; we read it as a fallback so that
+    // sessions from an earlier version still restore their clip warnings
     bool both       = view.value<bool>("draw_clip_warnings", false);
     m_clip_warnings = view.value<bool2>("clip_warnings", bool2{both, both});
     m_clip_range    = view.value<float2>("clip_range", m_clip_range);
@@ -1638,8 +1637,8 @@ void HDRViewApp::finish_loading_session()
     {
         view["roi"][0].get_to(m_roi.min);
         view["roi"][1].get_to(m_roi.max);
-        // Deselect leaves the inverted box, which make_valid() would turn into one covering everything, so corners in
-        // the wrong order are no selection
+        // Deselect leaves the inverted box, which make_valid() would turn into one covering everything, so corners
+        // in the wrong order mean no selection
         if (m_roi.is_empty())
             m_roi = Box2i{int2{0}};
     }
@@ -1648,8 +1647,8 @@ void HDRViewApp::finish_loading_session()
     m_request_sort = true;
     m_loading_session.reset();
 
-    // m_images was rebuilt above and m_visible_images indexes into it, so leaving the old indices in place
-    // would walk off the end of the new vector.
+    // we rebuilt m_images above, and m_visible_images indexes into it, so the old indices could exceed the new
+    // vector's bounds
     update_visibility();
 }
 

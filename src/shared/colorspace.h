@@ -1,9 +1,9 @@
 /** \file colorspace.h
-    Color math that the shaders and C++ compile from this one source: luminance-chroma decoding and every
-    transfer function HDRView reads or writes. See shim.h for the dialect it is written in.
+    This file holds color math that the shaders and C++ compile from one source: luminance-chroma decoding and
+    every transfer function HDRView reads or writes. See shim.h for the dialect.
 
-    Float only, since shading languages have no double; tests/test_colorspace.cpp holds these functions to
-    values the standards publish, and to their inverses and symmetries.
+    The code is float only, since shading languages lack double. tests/test_colorspace.cpp checks these functions
+    against published values, their inverses and their symmetries.
 */
 
 #ifndef HDRVIEW_SHARED_COLORSPACE_H
@@ -18,7 +18,7 @@ SHARED_BEGIN
 /// Luminance-chroma {RY, Y, BY} to RGB, given the luminance weights Yw of the RGB primaries.
 SHARED_FN vec3 YC_to_RGB(vec3 c, vec3 Yw)
 {
-    // both chroma channels zero: return the luminance itself, which the general formula only rounds toward
+    // with zero chroma we return the luminance exactly, which the general formula only approximates
     if (c.x == 0.0f && c.z == 0.0f)
         return vec3(c.y, c.y, c.y);
 
@@ -43,16 +43,15 @@ SHARED_FN float linear_to_sRGB_positive(float linear)
         return 1.055f * pow(linear, inv_gamma) - 0.055f;
 }
 
-/** Apply \p f to the magnitude of \p v and restore v's sign -- the odd extension of \p f.
+/** Apply \p f to the magnitude of \p v and restore v's sign: the odd extension of \p f.
 
-    Out-of-gamut color is carried as negative components, so a transfer function has to be mirrored around
-    the origin rather than clamped: clamping would silently collapse whichever channels a gamut conversion
-    pushed below zero. This is the convention OpenColorIO's LIN_TO_PQ ("negative values are mirrored around
-    the origin") and colour-science's signed-power ST 2084 both follow. It also keeps pow, sqrt
-    and log away from the negative inputs for which they have no real result.
+    We store out-of-gamut colors as negative components, so we mirror a transfer function around the origin instead
+    of clamping, which would collapse the channels that a gamut conversion pushed below zero. OpenColorIO's
+    LIN_TO_PQ ("negative values are mirrored around the origin") and colour-science's signed-power ST 2084 follow
+    the same convention. Mirroring also keeps pow, sqrt and log away from negative inputs.
 
-    A macro rather than a function, since GLSL cannot take \p f as an argument. It tests `v < 0` rather than
-    multiplying by sign(v), so that a NaN passes through, and evaluates \p v more than once.
+    This is a macro instead of a function, since GLSL cannot take \p f as an argument. It tests `v < 0` instead of
+    multiplying by sign(v), so that a NaN passes through, and it evaluates \p v more than once.
 */
 #define SHARED_ODD(f, v) ((v) < 0.0f ? -f(-(v)) : f(v))
 
@@ -124,9 +123,9 @@ SHARED_PER_COMPONENT(OETF_ITU)
 
 /** ITU-R BT.1886's reference EOTF for a display with a black level of 0: a plain gamma of 2.4.
 
-    HDRView decodes and encodes the BT.709 curve (CICP codes 1, 6, 14 and 15) through this display EOTF rather than
-    by inverting the camera OETF_ITU(), since BT.709 video is graded on such displays and Apple's ImageIO, Chromium
-    and OpenImageIO all show content so labeled this way. Mirrored around the origin, as for PQ and sRGB.
+    HDRView decodes and encodes BT.709 (CICP codes 1, 6, 14 and 15) through this display EOTF instead of the inverse
+    of the camera OETF_ITU(), since BT.709 video is graded on such displays, and Apple's ImageIO, Chromium and
+    OpenImageIO all display content labeled BT.709 this way. We mirror it around the origin, as for PQ and sRGB.
 */
 SHARED_FN float EOTF_BT1886(float nonlinear) { return spow(nonlinear, 2.4f); }
 SHARED_PER_COMPONENT(EOTF_BT1886)
@@ -294,8 +293,8 @@ SHARED_FN float OOTF_BT2100_HLG(float E_S, float Y_S, float alpha, float gamma)
 */
 SHARED_FN float inverse_OOTF_BT2100_HLG(float E_D, float Y_D, float alpha, float gamma)
 {
-    // The luminance only scales the result, so its magnitude is what matters, as colour-science's inverse
-    // OOTF also takes. E_D carries the sign; a zero luminance would diverge, the exponent being negative.
+    // We use the magnitude of the luminance, which only scales the result, as colour-science's inverse OOTF does.
+    // E_D carries the sign. A zero luminance would diverge, since the exponent is negative.
     const float Y_abs = abs(Y_D);
     if (!(Y_abs > 0.0f))
         return 0.0f;
@@ -511,10 +510,10 @@ SHARED_PER_COMPONENT(EOTF_DCI_P3)
 SHARED_FN float inverse_EOTF_DCI_P3(float linear) { return spow(linear / 52.37f, 1.0f / 2.6f); }
 SHARED_PER_COMPONENT(inverse_EOTF_DCI_P3)
 
-/// TransferFunction::Type_, as plain ints the shaders can switch on; colorspace.cpp asserts that they agree.
+/// TransferFunction::Type_ as plain ints for the shaders; colorspace.cpp asserts that they agree.
 /**
-    The colorpass gets the display's transfer function already translated out of wp_color_manager_v1's
-    numbering (see display_colorspace.h), so no protocol code points appear here.
+    The colorpass receives the display's transfer function already translated from wp_color_manager_v1's
+    numbering (see display_colorspace.h), so protocol code points do not appear here.
 */
 SHARED_CONST int TF_UNSPECIFIED   = 0;
 SHARED_CONST int TF_LINEAR        = 1;

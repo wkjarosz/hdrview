@@ -29,7 +29,7 @@ void write_rect(Image &image, const std::vector<int> &channels, const Box2i &bou
     stp::parallel_for(stp::blocked_range<int>(0, extent.y, block_size),
                       [&](int y0, int y1, int, int) { op(y0, y1, staging); });
 
-    // upload_tile() writes the pixels and pushes just this rectangle to the GPU
+    // upload_tile() writes the pixels and uploads only this rectangle to the GPU
     for (size_t i = 0; i < channels.size(); ++i)
         image.channels[size_t(channels[i])].upload_tile(Box2i{offset, offset + extent}, staging[i].data());
 }
@@ -49,7 +49,7 @@ int premultiplying_alpha_slot(const Image &img)
     if (!img.is_valid_group(g))
         return -1;
     const ChannelGroup &group = img.groups[size_t(g)];
-    // the samples in memory are premultiplied whenever alpha means transparency
+    // the samples are stored premultiplied whenever alpha means transparency
     return img.alpha_is_transparency() && group_has_alpha(group.type) ? group.num_channels - 1 : -1;
 }
 
@@ -58,13 +58,11 @@ std::vector<int> target_groups(const ConstImagePtr &img, int pointed_at)
     if (!img)
         return {};
 
-    // a group pointed at from the Images panel names itself alone, unless it is one of the selected
-    // ones, in which case the right-click covers the selection, the same way a click inside one does
+    // a right-click on a group outside the selection edits that group alone; one inside it edits the selection
     if (pointed_at >= 0 && !img->is_group_selected(pointed_at))
         return {pointed_at};
 
-    // the fallback is for an image the panel has never had a say over: one a command just produced, or
-    // a test driving a command directly
+    // an image that a command just created, or that a test edits directly, may have no selected group
     std::vector<int> groups = img->selected_groups();
     if (groups.empty() && img->is_valid_group(img->active_group_index(Target_Primary)))
         groups.push_back(img->active_group_index(Target_Primary));
@@ -100,11 +98,10 @@ bool modify_image(const EditContext &ctx, const string &name, const function<voi
 
     spdlog::debug("Editing '{}': {}", img->filename, name);
 
-    // a statistics task reads these pixels from a worker thread, so it has to be off them before the
-    // write, and before the undo entry reads them
+    // a statistics task reads these pixels on a worker thread, so we cancel it before make_undo and op
     img->cancel_stats();
 
-    // built first: an entry that stores pixels has to see them as they were
+    // before op, so that the entry can copy the pixels op overwrites
     auto entry = make_undo(*img, name);
 
     op(*img);
@@ -112,7 +109,7 @@ bool modify_image(const EditContext &ctx, const string &name, const function<voi
     if (entry)
         img->history.add(std::move(entry));
 
-    // the channel list changed wholesale, so the layers and groups built from its names are rebuilt
+    // we rebuild the layers and groups, which come from the channel names
     if (extent != EditExtent_Pixels)
         img->rebuild_layers();
 
@@ -126,7 +123,7 @@ bool modify_image(const EditContext &ctx, const string &name, const function<voi
 
 bool modify_pixels(const EditContext &ctx, const string &name, const function<float(float, int2, int)> &op)
 {
-    // Named apart: C++17 cannot capture a structured binding in a lambda.
+    // not a structured binding, since a C++17 lambda cannot capture one
     auto  resolved = resolve_subject(ctx.image, ctx.subject, ctx.roi);
     auto &channels = resolved.first;
     auto &bounds   = resolved.second;
@@ -161,7 +158,7 @@ bool modify_pixels(const EditContext &ctx, const string &name, const function<fl
 namespace
 {
 
-/// Apply \p op to each of \p groups' channels together; \p channels are all of theirs, for the undo entry.
+/// Apply \p op to the channels of each of \p groups together; \p channels lists all of them, for the undo entry.
 bool modify_groups(const EditContext &ctx, const string &name, const std::vector<int> &groups,
                    const std::vector<int> &channels, const function<float4(const float4 &, int2, int)> &op,
                    const function<void(Image &)> &retag)
@@ -190,8 +187,8 @@ bool modify_groups(const EditContext &ctx, const string &name, const std::vector
                                for (int y = y0; y < y1; ++y)
                                    for (int x = 0; x < extent.x; ++x)
                                    {
-                                       // opaque where the group has no alpha, so an op may read the fourth
-                                       // component whatever kind of group it was handed
+                                       // alpha is 1 in a group without one, so op can read the fourth
+                                       // component of any group
                                        float4 c{0.f, 0.f, 0.f, 1.f};
                                        for (int k = 0; k < n; ++k)
                                            c[k] = image.channels[size_t(group_channels[size_t(k)])](offset.x + x,
@@ -209,7 +206,7 @@ bool modify_groups(const EditContext &ctx, const string &name, const std::vector
         },
         [&channels, &bounds, &retag](const Image &image, const string &n) -> UndoPtr
         {
-            // the pixels and what they mean changed together, so they are taken back together
+            // one undo restores both the pixels and their color metadata
             if (retag)
                 return std::make_unique<ColorMetadataUndo>(image, channels, bounds, n);
             return std::make_unique<ChannelRectsUndo>(image, channels, bounds, n);
@@ -227,7 +224,7 @@ bool modify_colors(const EditContext &ctx, const string &name, const function<fl
     const auto color = subject_color_groups(*ctx.image, ctx.subject);
     if (color.first.empty())
     {
-        // e.g. an ungrouped image or a depth pass: nothing here is color
+        // e.g. an ungrouped image or a depth pass
         spdlog::warn("'{}' covers no color channel group of '{}'.", name, ctx.image->file_and_partname());
         return false;
     }

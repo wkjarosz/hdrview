@@ -139,7 +139,7 @@ struct Exif::Impl
     std::unique_ptr<ExifData, decltype(&exif_data_unref)> exif_data{nullptr, &exif_data_unref};
     std::unique_ptr<ExifLog, decltype(&exif_log_unref)>   exif_log{nullptr, &exif_log_unref};
 
-    /// libexif's log callback keeps firing after the constructor (e.g. from to_json()), so this can't be local.
+    /// libexif's log callback keeps firing after the constructor (e.g. from to_json()), so this cannot be local.
 };
 
 Exif::Exif(const uint8_t *data_ptr, size_t data_size) : m_impl(std::make_unique<Impl>())
@@ -183,8 +183,8 @@ Exif::Exif(const uint8_t *data_ptr, size_t data_size) : m_impl(std::make_unique<
                 {
                 case EXIF_LOG_CODE_NONE: spdlog::info("{}: {}", domain, msg); break;
                 case EXIF_LOG_CODE_DEBUG: spdlog::debug("{}: {}", domain, msg); break;
-                // libexif carries on past a tag it cannot follow and the readable tags still arrive, so
-                // this says what was skipped rather than announcing a failure that did not happen
+                // libexif continues past a tag it cannot follow and still returns the readable tags, so we log
+                // what was skipped as a warning, not as a failure
                 case EXIF_LOG_CODE_CORRUPT_DATA: spdlog::warn("{}: {}", domain, msg); break;
                 case EXIF_LOG_CODE_NO_MEMORY: spdlog::error("{}: {}", domain, msg); break;
                 }
@@ -534,7 +534,7 @@ std::optional<double> Exif::apple_makernote_value(uint16_t wanted_tag) const
         m_impl->exif_data.get(),
         [&](uint16_t tag, uint16_t format, uint32_t components, const uint8_t *data, Endian endian)
         {
-            // the note may repeat a tag; the first well-formed one wins
+            // the note may repeat a tag; we keep the first well-formed one
             if (result || tag != wanted_tag)
                 return;
 
@@ -581,8 +581,8 @@ json Exif::to_json() const
 
             spdlog::debug("Exif::to_json: Processing entry {} (tag 0x{:04x}) in IFD {}", i, (int)entry->tag, ifd_idx);
 
-            // entry_to_json() reads each value back out of JSON as the scalar its tag number implies, at
-            // dozens of sites the file is not obliged to agree with; one bad tag must not lose the rest
+            // entry_to_json() reads each value back from JSON as the scalar its tag number implies, at dozens of
+            // sites where the file may disagree; we catch per tag so that one bad tag does not lose the rest
             try
             {
                 ifd_json.update(entry_to_json(entry, exif_data_get_byte_order(ed), ifd_idx));

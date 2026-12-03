@@ -7,7 +7,7 @@
 /** \file mipmap.cpp
     \author Wojciech Jarosz
 
-    Building a mip pyramid from an image.
+    This command builds a mip pyramid from an image.
 */
 
 #include "edit/commands.h"
@@ -25,8 +25,8 @@ namespace
 {
 /// Shrink the image level by level, adding each level as a separate Image.
 /**
-    Separate Images because all the channels of one Image share a data window. Unrelated to OpenEXR's own
-    mip levels, which are not read.
+    We use separate Images because all channels of one Image share a data window. This is unrelated to OpenEXR's
+    mip levels, which we do not read.
 */
 class GenerateMipmaps final : public EditCommand
 {
@@ -38,7 +38,7 @@ public:
                      true,
                      "Generate"})
     {
-        // rewrites the whole image into a pyramid, so there is no subject to narrow
+        // builds the pyramid from the whole image, so the subject does not apply
         m_info.draws_subject_selector = false;
     }
 
@@ -50,7 +50,7 @@ public:
 
     void on_open(EditContext &ctx) override
     {
-        // the whole chain by default, clamped to what this image has
+        // the whole chain by default, clamped to this image's level count
         if (auto img = ctx.image)
             m_levels = std::min(m_levels, int(mip_level_sizes(img->size(), m_per_octave).size()));
     }
@@ -77,7 +77,7 @@ public:
             ImGui::SliderFloat("Sigma", &m_sigma, 0.2f, 1.5f, "%.2f px");
             ImGui::Tooltip("Set the width of the Gaussian, in each level's pixels. Larger values blur more and alias "
                            "less.");
-            // the range is for dragging; a value typed in past it is kept, as long as it is not negative
+            // the range applies to dragging; we keep a larger typed value, but not a negative one
             m_sigma = std::max(m_sigma, 0.f);
         }
 
@@ -89,7 +89,7 @@ public:
 
         const auto sizes = mip_level_sizes(img->size(), m_per_octave);
         const int  most  = int(sizes.size());
-        // the same depth, in octaves, as the count of levels goes up or down with them
+        // keep the same depth in octaves by scaling the level count with the levels per octave
         if (m_per_octave != per_octave)
             m_levels = (m_levels * m_per_octave + per_octave - 1) / per_octave;
 
@@ -98,7 +98,7 @@ public:
                        "inspected and saved like any other.");
         m_levels = std::clamp(m_levels, 1, most);
 
-        // the count alone does not say how small it gets
+        // list the first sizes, since the count alone does not show how small the levels get
         for (int i = 0; i < m_levels && i < 4; ++i)
             ImGui::TextDisabled("mip %d: %d x %d", i + 1, sizes[i].x, sizes[i].y);
         if (m_levels > 4)
@@ -114,8 +114,8 @@ public:
         const auto sizes = mip_level_sizes(img->size(), m_per_octave);
         const int  want  = std::clamp(m_levels, 1, int(sizes.size()));
 
-        // each level is shrunk from the one before, as a mip chain is, and not resampled from the original; a
-        // Gaussian's blur is counted along the chain, the image itself having none
+        // we shrink each level from the one before, not from the original, and track a Gaussian's accumulated blur
+        // along the chain, starting at none for the image
         ImagePtr previous = img;
         float    blurred  = 0.f;
         for (int level = 1; level <= want; ++level)
@@ -143,7 +143,7 @@ public:
     }
 
 private:
-    int   m_levels     = 32; ///< Clamped to what the image has when the dialog opens
+    int   m_levels     = 32; ///< Clamped to the image's level count when the dialog opens
     int   m_per_octave = 1;
     int   m_filter     = MipFilter_Mitchell;
     float m_sigma      = 0.5f; ///< The Gaussian's standard deviation, in each level's own samples

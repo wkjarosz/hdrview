@@ -11,8 +11,8 @@
 
 struct Image;
 
-// Full definition of EXRSaveOptions, split out of exr.h so files that only pass this around as an opaque
-// pointer don't pay for parsing OpenEXR's headers.
+// the full definition of EXRSaveOptions, separate from exr.h so that files that pass it only as an opaque
+// pointer do not parse OpenEXR's headers
 struct EXRSaveOptions
 {
     std::vector<bool> group_enabled;                      // size = img.groups.size()
@@ -24,5 +24,5 @@ struct EXRSaveOptions
     float             dwa_quality = 45.0f; // Only for DWAA/DWAB
 };
 
-// Enables every channel group in img by default; usable without an active ImGui frame.
+// options with every channel group of img enabled; callable without an active ImGui frame
 EXRSaveOptions exr_default_save_options(const Image &img);

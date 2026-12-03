@@ -9,8 +9,8 @@
 #include <vector>
 
 #if !defined(__EMSCRIPTEN__)
-// nfd_glfw3.h reaches the native window through glfw3native.h, which brings in each window system's own headers
-// and their macros, so it is kept to this file
+// nfd_glfw3.h gets the native window through glfw3native.h, which includes each window system's headers and their
+// macros, so we include it only in this file
 #if defined(_WIN32)
 #define GLFW_EXPOSE_NATIVE_WIN32
 #elif defined(__APPLE__)
@@ -129,13 +129,13 @@ static std::string set_up_file_dialogs()
     if (NFD::Init() != NFD_OKAY)
         return NFD::GetError();
     s_file_dialogs_initialized = true;
-    // under Wayland, the dialogs find HDRView's window through GLFW's display connection
+    // under Wayland, NFDe locates HDRView's window through GLFW's display connection
     NFD_SetDisplayPropertiesFromGLFW();
 #if defined(NFD_PORTAL)
-    // The dialogs are xdg-desktop-portal's, which exports its FileChooser interface only when a backend implements
-    // one (xdg-desktop-portal-wlr, for one, does not), so ask for that interface's version, from 3 on (portal 1.7.1)
-    // also the one that picks folders. A private connection keeps this apart from the one the dialogs share. A
-    // system NFDe built on GTK instead needs no portal.
+    // xdg-desktop-portal provides the dialogs, and exports its FileChooser interface only when a backend implements
+    // one (xdg-desktop-portal-wlr does not). We therefore query that interface's version; from version 3 on (portal
+    // 1.7.1), it also selects folders. We use a private connection, separate from the one the dialogs share. A
+    // system NFDe built on GTK requires no portal.
     DBusError error;
     dbus_error_init(&error);
     std::string problem;
@@ -199,13 +199,13 @@ void quit_file_dialogs()
 /// The handle that makes a native file dialog a child of the GLFW window \p glfw_window.
 static nfdwindowhandle_t file_dialog_parent(void *glfw_window)
 {
-    // a handle left empty, should this fail, opens the dialog unparented
+    // if this fails, the empty handle opens the dialog without a parent
     nfdwindowhandle_t parent{};
     NFD_GetNativeWindowFromGLFWWindow(static_cast<GLFWwindow *>(glfw_window), &parent);
     return parent;
 }
 
-/// Whether a native file dialog returned a choice, logging why if it failed rather than was canceled.
+/// Whether a native file dialog returned a choice, logging the error if it failed rather than being canceled.
 static bool chosen(nfdresult_t result, const char *title)
 {
     if (result == NFD_ERROR)
@@ -278,25 +278,25 @@ std::string folder_path(const char *title, void *glfw_window)
 //------------------------------------------------------------------------------
 //  Javascript interface functions
 //
-/// Two-finger pan and pinch-to-zoom, read straight from the browser's touch events.
+/// Two-finger pan and pinch-to-zoom, read directly from the browser's touch events.
 /**
     GLFW has no gesture API, and the Emscripten port hello_imgui uses tracks a single touch point,
-    synthesizing mouse events from it and discarding the rest. Registering alongside the port's own
-    listeners leaves that synthesis intact, so one finger still pans through the ordinary mouse path.
+    synthesizing mouse events from it and discarding the others. We register beside the port's own listeners,
+    which leaves that synthesis intact, so one finger still pans through the ordinary mouse path.
 
-    The gesture is reduced to how the first two fingers' separation and midpoint changed, per event rather
-    than per frame, since several touchmoves of one continuous motion can arrive between two frames.
+    We reduce the gesture to the change in the first two fingers' separation and midpoint, per event rather
+    than per frame, since several touchmove events can arrive between two frames.
 */
 static EM_BOOL on_touch(int event_type, const EmscriptenTouchEvent *event, void *)
 {
-    // the first two fingers are the gesture; a third changes nothing
+    // the first two fingers define the gesture; we ignore a third
     static float  previous_distance = 0.f;
     static float2 previous_midpoint{0.f};
 
     const bool ending = event_type == EMSCRIPTEN_EVENT_TOUCHEND || event_type == EMSCRIPTEN_EVENT_TOUCHCANCEL;
 
-    // touches[] carries the fingers that just left alongside those still down, so skip the ones that ended
-    // to find what remains on the glass, the first two included
+    // touches[] lists the fingers that just lifted along with those still down, so we skip the ended ones to
+    // find the fingers still touching, the first two included
     int down[2]      = {0, 0};
     int touches_down = 0;
     for (int i = 0; i < event->numTouches; ++i)
@@ -319,7 +319,7 @@ static EM_BOOL on_touch(int event_type, const EmscriptenTouchEvent *event, void 
         const float  distance = length(b - a);
         const float2 midpoint = 0.5f * (a + b);
 
-        // the first event of a pinch has nothing to compare against, so it only sets the baseline
+        // the first event of a pinch only sets the baseline for later events
         if (previous_distance > 0.f && distance > 0.f)
         {
             scale = distance / previous_distance;
@@ -334,14 +334,14 @@ static EM_BOOL on_touch(int event_type, const EmscriptenTouchEvent *event, void 
 
     hdrview()->touch_gesture(touches_down, scale, from, to);
 
-    // claim the event only while pinching, so one finger still reaches the port's mouse synthesis
+    // we consume the event only while pinching, so a single finger still reaches the port's mouse synthesis
     return pinching ? EM_TRUE : EM_FALSE;
 }
 
 void install_touch_handlers()
 {
     // the canvas hello_imgui draws into (id="canvas" in shell.emscripten.html); EMSCRIPTEN_EVENT_TARGET_WINDOW
-    // would also catch touches beginning on the surrounding page
+    // would also receive touches that begin on the surrounding page
     const char *canvas = "#canvas";
     emscripten_set_touchstart_callback(canvas, nullptr, EM_FALSE, on_touch);
     emscripten_set_touchmove_callback(canvas, nullptr, EM_FALSE, on_touch);
@@ -349,7 +349,7 @@ void install_touch_handlers()
     emscripten_set_touchcancel_callback(canvas, nullptr, EM_FALSE, on_touch);
 }
 
-// a non-empty return asks the browser to confirm; it shows its own wording, not this text
+// a non-empty return makes the browser prompt for confirmation, in its own wording rather than this text
 static const char *on_before_unload(int, const void *, void *)
 {
     return hdrview()->num_images() > 0 ? "Images are open and are not saved anywhere." : nullptr;
@@ -389,7 +389,7 @@ static std::function<void()> s_save_app_settings;
 /// Save the settings file as Hello ImGui's TearDown() and the app do on exit, then copy it into the browser's storage.
 static EM_BOOL save_settings_when_hidden(int, const EmscriptenVisibilityChangeEvent *event, void *)
 {
-    // nothing worth saving until the app has run a frame, by when it has loaded the settings it would overwrite
+    // we save only after the app has run a frame, by which time it has loaded the settings a save overwrites
     if (!event->hidden || !ImGui::GetCurrentContext() || ImGui::GetFrameCount() == 0)
         return EM_FALSE;
     const HelloImGui::RunnerParams &params = *HelloImGui::GetRunnerParams();
@@ -406,7 +406,7 @@ static EM_BOOL save_settings_when_hidden(int, const EmscriptenVisibilityChangeEv
 
 void keep_settings_in_browser(const std::string &path, std::function<void()> save_app_settings)
 {
-    // the folder too, which Hello ImGui writes into without creating
+    // create the folder too, since Hello ImGui writes into it without creating it
     std::error_code ec;
     std::filesystem::create_directories(std::filesystem::path(path).parent_path(), ec);
     if (char *saved = hdrview_web_storage_get(path.c_str()))

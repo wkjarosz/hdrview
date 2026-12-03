@@ -1173,7 +1173,7 @@ int move_annotation_handle(Annotation &a, int index, float2 to, const VgTransfor
             a.p0() = to;
         else if (index == 1)
             a.p1() = to;
-        return index; // an endpoint is an endpoint however the line is turned around
+        return index; // a line's endpoints keep their indices however the line is oriented
     }
 
     if (!Annotation::boxed(a.shape))

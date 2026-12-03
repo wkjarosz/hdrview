@@ -14,7 +14,7 @@
 namespace
 {
 
-/// The groups \p subject's scope names, before any filtering by what they contain.
+/// The groups that \p subject's scope names, of any type.
 std::vector<int> subject_groups(const Image &img, const EditSubject &subject)
 {
     std::vector<int> groups;
@@ -34,7 +34,7 @@ std::vector<int> subject_groups(const Image &img, const EditSubject &subject)
 
 std::vector<int> subject_channels(const Image &img, const EditSubject &subject)
 {
-    // every channel, not the union of every group's, so one belonging to no group is still covered
+    // every channel, including those in no group
     if (subject.scope == EditSubject::Scope_AllChannels)
     {
         std::vector<int> channels(img.channels.size());
@@ -60,7 +60,7 @@ std::pair<std::vector<int>, std::vector<int>> subject_color_groups(const Image &
                                 }),
                  groups.end());
 
-    // every channel of every covered group, which is the set an undo entry has to hold
+    // the undo entry stores every channel of these groups
     std::vector<int> channels;
     for (int g : groups)
         for (int c : img.groups[size_t(g)].channel_indices()) channels.push_back(c);

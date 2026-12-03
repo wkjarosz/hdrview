@@ -22,20 +22,20 @@ inline constexpr const char *k_mastering_display_key = "Mastering display";
 /// Metadata key under which a loader records the luminance of an image's (1, 1, 1), its white level.
 inline constexpr const char *k_white_luminance_key = "White luminance";
 
-/// The black level, in cd/m^2, HDRView gives a mastering display it describes, since it models no display's.
+/// The black level, in cd/m^2, of a mastering display that HDRView describes, which does not model a real one.
 /**
-    0.0001 cd/m^2, the conventional HDR10 value and the smallest that SMPTE ST 2086 and H.265 can express.
+    It is 0.0001 cd/m^2, the conventional HDR10 value and the smallest that SMPTE ST 2086 and H.265 can express.
 */
 inline constexpr float k_mastering_display_min_nits = 0.0001f;
 
-/// Records in \p header the luminance, in cd/m^2, that an image's (1, 1, 1) stands for.
+/// Records in \p header the luminance, in cd/m^2, that an image's (1, 1, 1) represents.
 /**
-    OpenEXR's whiteLuminance attribute, for one, which is how a scene-linear file says what its values mean in
+    One source is OpenEXR's whiteLuminance attribute, which states what a scene-linear file's values mean in
     absolute terms. \p source names where the value came from, for the Info panel's description.
 */
 void add_white_luminance(json &header, float nits, std::string_view source);
 
-/// Records a content light level in \p header: MaxCLL and MaxFALL in cd/m^2, 0 meaning the file does not say.
+/// Records a content light level in \p header: MaxCLL and MaxFALL in cd/m^2, or 0 if unknown.
 /**
     MaxCLL bounds the brightest pixel, MaxFALL the brightest frame's average (CTA-861.3). \p source names where
     the values came from, such as a PNG cLLI chunk, for the Info panel's description.
@@ -44,8 +44,8 @@ void add_content_light_level(json &header, float max_cll, float max_fall, std::s
 
 /// Records the mastering display's color volume in \p header: its primaries and white, and luminance in cd/m^2.
 /**
-    SMPTE ST 2086's description of the display an image was graded on. A luminance of 0 means the file does
-    not say. \p source names where the values came from, for the Info panel's description.
+    This is SMPTE ST 2086's description of the display an image was graded on. A luminance of 0 means
+    unknown. \p source names where the values came from, for the Info panel's description.
 */
 void add_mastering_display(json &header, const Chromaticities &primaries, float min_nits, float max_nits,
                            std::string_view source);

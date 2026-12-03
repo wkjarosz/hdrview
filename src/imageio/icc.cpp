@@ -14,8 +14,8 @@ namespace
 {
 
 // Reads the four code points of an ICC `cicp` tag (ICC.1:2022, 9.2.16) out of a profile's bytes, leaving
-// `quad` untouched when the profile has no such tag. The tag table is walked directly since LCMS only
-// gained cmsSigcicpTag in 2.14.
+// `quad` untouched when the profile has no such tag. We walk the tag table directly, since LCMS added
+// cmsSigcicpTag only in 2.14.
 void parse_icc_cicp_tag(const uint8_t *data, size_t size, std::array<int, 4> &quad)
 {
     // Header is 128 bytes, followed by a 4-byte tag count and that many 12-byte tag table entries.
@@ -211,7 +211,7 @@ namespace
 bool is_hdr_tf(const TransferFunction &tf)
 { return tf.type == TransferFunction::BT2100_PQ || tf.type == TransferFunction::BT2100_HLG; }
 
-/// The curve a reader that ignores a profile's cicp tag falls back on: \p tf relative to SDR white, clipped at it.
+/// The curve for a reader that ignores a profile's cicp tag: \p tf relative to SDR white, clipped there.
 ToneCurve hdr_fallback_curve(const TransferFunction &tf)
 {
     constexpr int      num = 4096;
@@ -220,13 +220,13 @@ ToneCurve hdr_fallback_curve(const TransferFunction &tf)
     return ToneCurve{cmsBuildTabulatedToneCurveFloat(CmsContext::thread_local_instance().get(), num, samples.data())};
 }
 
-/// The curve to build a profile for \p tf with: its own, or for PQ and HLG the fallback their cicp tag stands over.
+/// The curve to build a profile for \p tf with: its own, or for PQ and HLG the fallback beneath their cicp tag.
 ToneCurve profile_curve(const TransferFunction &tf) { return is_hdr_tf(tf) ? hdr_fallback_curve(tf) : tone_curve(tf); }
 
 /// Tags \p profile, if \p tf is PQ or HLG, with the cicp code points of \p primaries and \p tf (ICC.1:2022).
 /**
-    A reader that knows the tag takes it over the profile's curves. It is written raw, since LCMS only learned the
-    tag in 2.14. Returns the code points written, as ICCProfile::cicp() reads them, or none.
+    Readers that know the tag use it instead of the profile's curves. We write it raw, since LCMS supports the tag
+    only from 2.14. Returns the code points written, as ICCProfile::cicp() reads them, or none.
 */
 std::array<int, 4> add_cicp_tag(cmsHPROFILE profile, int primaries, const TransferFunction &tf)
 {
@@ -376,7 +376,7 @@ bool ICCProfile::extract_chromaticities(Chromaticities *c) const
         // the chad matrix carries the profile's own white to the PCS's D50, so inverting it carries D50
         // back to that white, out of the profile's own data. Transforming RGB white through the profile
         // instead does not reliably undo the adaptation even at absolute colorimetric with an adaptation
-        // state of zero: on Apple's Display P3 lcms answers (0.278, 0.296), which is no illuminant at all.
+        // state of zero: on Apple's Display P3 lcms returns (0.278, 0.296), which is not an illuminant.
         const float3x3 m{{(float)chad[0], (float)chad[3], (float)chad[6]},
                          {(float)chad[1], (float)chad[4], (float)chad[7]},
                          {(float)chad[2], (float)chad[5], (float)chad[8]}};
@@ -525,7 +525,7 @@ bool ICCProfile::transform_pixels(float *pixels, int3 size, const ICCProfile &pr
     }
 
     // lcms expects CMYK in [0, 100], where 100 is full ink. Adobe's JPEGs store the inverse of that and
-    // JPEG 2000 stores it directly, and nothing in the profile says which, so the caller has to.
+    // JPEG 2000 stores it directly, and the profile does not say which, so the caller specifies it.
     if (is_cmyk)
         for (size_t i = 0, n = (size_t)size.x * size.y * size.z; i < n; ++i)
             pixels[i] = (cmyk_is_inverted ? 1.0f - pixels[i] : pixels[i]) * 100.0f;
@@ -864,8 +864,8 @@ const char *CICPProfile::mc_short_name() const
 
 std::array<CICPProfile::Field, 4> CICPProfile::fields() const
 {
-    // the primaries by their gamut's name where H.273 gives them one, else by its own short name: code 2, unspecified,
-    // stands in for BT.709's primaries, which would be named in its place
+    // the primaries by their gamut's name where H.273 gives them one, else by the code's short name; code 2,
+    // unspecified, maps to BT.709's primaries, whose name would misstate it
     std::string primaries = cp() != 2 && chromaticities_from_CICP(cp()).valid() ? cp_long_name() : cp_short_name();
     return {{{"Color primaries", cp(), std::move(primaries)},
              {"Transfer characteristics", tc(), tc_long_name()},

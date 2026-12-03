@@ -21,24 +21,22 @@ struct EditSubmenu
     std::vector<const char *> commands;
 };
 
-/// The Edit menu's Filters submenus, which list every command but the clipboard's, which sit in the menu itself.
+/// The Edit menu's Filters submenus, which list every command except the clipboard commands.
 const std::vector<EditSubmenu> &edit_submenus();
 
 /// The title of the Edit menu submenu that lists the command named \p name, or null for one in the menu itself.
 const char *edit_submenu_of(std::string_view name);
 
-//
-// One appender per file under edit/commands/, called by all_edit_commands().
-//
+// all_edit_commands() calls one of these for each file in edit/commands/
 void add_clipboard_commands(std::vector<EditCommandPtr> &out);
 void add_tonal_commands(std::vector<EditCommandPtr> &out);
 void add_transform_commands(std::vector<EditCommandPtr> &out);
 void add_color_commands(std::vector<EditCommandPtr> &out);
 void add_channel_commands(std::vector<EditCommandPtr> &out);
 
-/// Menu label for deleting \p groups of \p img: one channel, one group or several.
+/// The menu label for deleting \p groups of \p img, which names one channel, one group or several.
 /**
-    The action's name stays fixed, since that is what addresses it.
+    The action's name does not change, since the action registry looks actions up by name.
 */
 std::string delete_channels_label(const ImagePtr &img, const std::vector<int> &groups);
 void        add_mipmap_commands(std::vector<EditCommandPtr> &out);

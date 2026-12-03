@@ -104,7 +104,7 @@ const ChromaticityGrid &chromaticity_grid()
 
 bool ChromaticityGrid::in_locus(int2 t) const
 {
-    // the locus lies within chromaticity_grid(), so only its texels need testing, once
+    // the locus lies within chromaticity_grid(), so we test only its texels, once
     const ChromaticityGrid      &locus = chromaticity_grid();
     static const vector<uint8_t> mask  = [&locus]
     {

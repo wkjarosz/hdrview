@@ -7,8 +7,7 @@
 /** \file filter.cpp
     \author Wojciech Jarosz
 
-    The edits that read the samples around the one they are writing; see edit/filters.h for the filters
-    themselves.
+    These edits read the samples around the one they write; edit/filters.h has the filters themselves.
 */
 
 #include "edit/commands.h"
@@ -25,11 +24,11 @@
 
 namespace
 {
-/// A setting per axis, as two rows drawn by \p field, joined by a link that keeps them the same.
+/// Draw a per-axis setting as two rows, with a link that makes them equal.
 /**
-    As Image size joins its width and height: the link at the open end of a bracket around the two rows, labeled
-    \p name followed by x and y. While it is closed, \p y follows \p x and its row is disabled. \p field draws one
-    row's widget under the ID it is given.
+    The layout matches Image size's width and height: a link button at the open end of a bracket around the two
+    rows, labeled \p name followed by x and y. While the link is closed, we set \p y to \p x and disable its row.
+    \p field draws one row's widget under the given ID.
 */
 template <typename T, typename Field>
 void axis_pair(const char *name, T *x, T *y, bool *linked, const char *tooltip, Field &&field)
@@ -61,7 +60,7 @@ void axis_pair(const char *name, T *x, T *y, bool *linked, const char *tooltip, 
         *linked = !*linked;
 }
 
-/// The border-mode pair the resampling commands offer.
+/// Draw the border-mode pair of the resampling commands.
 void border_fields(int *border_x, int *border_y, bool *linked, const char *tooltip)
 {
     axis_pair("Border", border_x, border_y, linked, tooltip,
@@ -84,7 +83,6 @@ public:
 
     void draw(EditContext &) override
     {
-        // addressed by the enum, not by literal
         ImGui::RadioButton("Gaussian", &m_kind, Kind_Gaussian);
         ImGui::SameLine();
         ImGui::RadioButton("Fast Gaussian", &m_kind, Kind_FastGaussian);
@@ -96,7 +94,7 @@ public:
             axis_pair("Half-size", &m_half_width, &m_half_width_y, &m_link_axes, nullptr,
                       [](const char *id, int *value) { return ImGui::SliderInt(id, value, 0, 64); });
 
-            // here repeating widens the result, this being the box blur as an effect in its own right
+            // here more passes widen the blur, since this is the box blur as an effect
             ImGui::SliderInt("Passes", &m_iterations, 1, 16);
             ImGui::Tooltip("Each pass widens the blur. For a Gaussian of a given width, use Fast Gaussian.");
         }
@@ -107,8 +105,8 @@ public:
 
             if (m_kind == Kind_FastGaussian)
             {
-                // accuracy alone: the box width is solved for from sigma and the count, so the result
-                // stays the width asked for
+                // only accuracy: we solve for the box width from sigma and the count, so the blur width stays
+                // sigma
                 ImGui::SliderInt("Quality", &m_iterations, 1, 12);
                 ImGui::Tooltip("Box blur passes. More is closer to a true Gaussian and costs proportionally "
                                "more; the amount of blur does not change. Three is already hard to tell "
@@ -144,13 +142,13 @@ public:
     }
 
 private:
-    /// What kernel is wanted, which decides what the controls above mean.
+    /// The kernel, which determines what the controls above mean.
     using Kind = int;
     enum Kind_ : Kind
     {
-        Kind_Gaussian = 0, ///< The real thing, at a cost that grows with sigma
-        Kind_FastGaussian, ///< Repeated boxes converging on it, at a cost independent of sigma
-        Kind_Box           ///< Boxes as an effect in their own right
+        Kind_Gaussian = 0, ///< A sampled Gaussian, at a cost that grows with sigma
+        Kind_FastGaussian, ///< Repeated box blurs approximating a Gaussian, at a cost independent of sigma
+        Kind_Box           ///< Box blurs as an effect
     };
 
     Kind  m_kind         = Kind_Gaussian;
@@ -251,7 +249,7 @@ public:
                        "offsets).");
     }
 
-    /// Moves the offset by the drag, so the image follows the cursor as if grabbed, as panning does.
+    /// Add the drag to the offset, so that the image moves with the cursor as in panning.
     bool drag_preview(float2 from, float2 to, float2 size) override
     {
         m_offset += (to - from) * size;
@@ -300,7 +298,7 @@ public:
                     ImGui::TextFmt("{} NaN and {} infinite samples in this channel.", stats->summary.nan_pixels,
                                    stats->summary.inf_pixels);
 
-        // the second is for when a run of gremlins leaves no good neighbor to ask
+        // Fill with covers runs of non-finite samples that have no finite neighbor
         ImGui::RadioButton("Median of neighbors", &m_mode, Mode_Median);
         ImGui::Tooltip("Puts back something the surrounding samples agree with, so a firefly in a smooth "
                        "region leaves no trace.");
@@ -320,7 +318,7 @@ public:
                                       { return zapped_gremlins(src, r); });
         else
         {
-            // per channel, so the chosen color reaches the component it belongs to
+            // per channel, so that each component of the chosen color goes to its own channel
             const float4 v = m_value;
             modify_pixels(ctx, "Zap gremlins",
                           [v](float s, int2, int slot) { return std::isfinite(s) ? s : v[slot % 4]; });
@@ -371,13 +369,13 @@ public:
                        "is a convention it chooses, and the two are commonly called OpenGL and DirectX.");
     }
 
-    /// The bump map's scale and borders, as the image shader previews it and apply() makes it.
+    /// The bump map's scale and borders, shared by the shader preview and apply().
     std::optional<BumpEdit> bump_preview(const EditContext &ctx) const override
     {
         if (!ctx.image)
             return std::nullopt;
-        // slopes in the image's own coordinates, so height is per unit of the whole image and the same bump map gives
-        // the same normals whatever resolution it is stored at
+        // slopes in image-relative coordinates, with height per unit of the whole image, so that a bump map gives the
+        // same normals at any resolution
         const float2 size{float(ctx.image->size().x), float(ctx.image->size().y)};
         return BumpEdit{float2{m_scale * size.x, (m_flip_y ? -1.f : 1.f) * m_scale * size.y},
                         int2{m_border_x, m_link_borders ? m_border_x : m_border_y}};
@@ -389,8 +387,8 @@ public:
         if (!img)
             return;
 
-        // the heights are read from a copy of the image, so a slope never straddles a normal already
-        // written; the groups are taken with it, since the copy derives its own from the channel names
+        // we read heights from a copy of the image, so that a slope never reads a normal already written; we
+        // copy the groups too, since the copy would derive its own from the channel names
         auto       src    = img->duplicate();
         const auto groups = img->groups;
         if (!src)
@@ -402,8 +400,8 @@ public:
         modify_colors(ctx, "Bump to normal map",
                       [src, groups, scale = bump.scale, bx, by](const float4 &, int2 p, int g)
                       {
-                          // reads anywhere in the channel, not merely the selection; only past the image itself
-                          // does the border mode decide what is there
+                          // we read anywhere in the channel, not only the selection; the border mode applies only
+                          // past the image edge
                           auto height = [&](int2 q)
                           {
                               const int4 channels = groups[size_t(g)].channels;
@@ -411,17 +409,17 @@ public:
                               const int  x        = wrap_coord(q.x - src->data_window.min.x, extent.x, bx);
                               const int  y        = wrap_coord(q.y - src->data_window.min.y, extent.y, by);
 
-                              // where the border mode says there is nothing, no height either
+                              // zero height where the border mode gives no sample
                               if (x < 0 || y < 0)
                                   return 0.f;
 
-                              // a color group's first three channels; its alpha says nothing about height
+                              // the mean of a color group's first three channels, not alpha
                               float sum = 0.f;
                               for (int k = 0; k < 3; ++k) sum += src->channels[size_t(channels[k])](x, y);
                               return sum / 3.f;
                           };
 
-                          // forward differences: the finest slope the pixels can express
+                          // forward differences, the finest slope at pixel resolution
                           return float4{
                               shader::bump_normal(height(p), height(p + int2{1, 0}), height(p + int2{0, 1}), scale),
                               1.f};

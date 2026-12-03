@@ -1,10 +1,10 @@
 /** \file pipeline.h
-    The steps the image shader applies to every pixel, compiled into it and into C++ from this one source; see
-    shim.h for the dialect it is written in.
+    This file defines the steps the image shader applies to every pixel, compiled into the shader and into C++ from
+    one source; see shim.h for the dialect.
 
-    Colors here are premultiplied by alpha, as Image::finalize() stores them. Only the colormap lookup stays
-    outside: the shader reads a texture where C++ reads Colormap::sample(), so tonemap() takes the color the
-    caller looked up at colormap_coordinate().
+    Colors here are premultiplied by alpha, as Image::finalize() stores them. Only the colormap lookup differs: the
+    shader reads a texture and C++ calls Colormap::sample(), so tonemap() takes the color the caller looked up at
+    colormap_coordinate().
 */
 
 #ifndef HDRVIEW_SHARED_PIPELINE_H
@@ -20,9 +20,9 @@ SHARED_BEGIN
 /// The color channels of an RGBA color.
 SHARED_FN vec3 rgb_of(vec4 c) { return vec3(c.x, c.y, c.z); }
 
-/// A color shown opaque, undoing the premultiply when the file stored straight alpha.
+/// A color made opaque, undoing the premultiply if the file stored straight alpha.
 /**
-    A premultiplied file's alpha=0 pixels carry real color, so only straight alpha is divided back out.
+    In a premultiplied file, pixels with alpha 0 can carry real color, so we divide out only straight alpha.
 */
 SHARED_FN vec4 isolate(vec4 rgba, bool straight_alpha)
 {
@@ -32,9 +32,9 @@ SHARED_FN vec4 isolate(vec4 rgba, bool straight_alpha)
 
 /// The channels the viewer shows of one image, in sRGB/BT.709 primaries.
 /**
-    Applied to each image separately, before any blending, so an isolated channel is undone with its own
-    file's alpha and comparison blend modes see unpremultiplied values. Channels_Y weighs with sRGB's
-    luminance weights, since the colors have already been converted to its primaries.
+    We apply this to each image before blending, so an isolated channel is unpremultiplied with its own file's alpha
+    and the comparison blend modes receive unpremultiplied values. Channels_Y uses sRGB's luminance weights, since
+    the colors are already in its primaries.
 */
 SHARED_FN vec4 choose_channel(vec4 rgba, Channels_ channel, bool straight_alpha)
 {
@@ -73,11 +73,11 @@ SHARED_FN vec4 blend(vec4 top, vec4 bottom, BlendMode mode)
     }
 }
 
-/// The exposure step: \p gain is 2^exposure, and the offset, a straight-color quantity, enters scaled by alpha.
+/// The exposure step: \p gain is 2^exposure, and we scale the offset, a straight-color quantity, by alpha.
 SHARED_FN vec4 expose(vec4 value, float gain, float offset)
 { return vec4(rgb_of(value) * gain + vec3(offset * value.w), value.w); }
 
-/// Where a color falls along the colormap of a colormap tonemap: 0 at its first color, 1 at its last.
+/// The position of a color along the colormap of a colormap tonemap: 0 at its first color, 1 at its last.
 SHARED_FN float colormap_coordinate(vec3 rgb, Tonemap_ mode, bool reverse)
 {
     float avg = dot(rgb, vec3(1.0f / 3.0f));
@@ -87,9 +87,8 @@ SHARED_FN float colormap_coordinate(vec3 rgb, Tonemap_ mode, bool reverse)
 
 /// The tonemap step, given the colormap's stored (sRGB-encoded) color at colormap_coordinate().
 /**
-    A colormap answers with a straight color while everything around it is premultiplied, so the two
-    colormap modes premultiply what it gives; the gamma curve, applied to values that already are, does not.
-    The gamma mode ignores \p colormap_sRGB.
+    A colormap returns a straight color while the rest of the pipeline is premultiplied, so the two colormap modes
+    premultiply it. The gamma mode works on values that are already premultiplied and ignores \p colormap_sRGB.
 */
 SHARED_FN vec4 tonemap(vec4 color, Tonemap_ mode, float gamma, vec3 colormap_sRGB)
 {
@@ -98,13 +97,13 @@ SHARED_FN vec4 tonemap(vec4 color, Tonemap_ mode, float gamma, vec3 colormap_sRG
     return vec4(linear_to_gamma(rgb_of(color), 1.0f / gamma), color.w);
 }
 
-/// Where the highlight rolloff's curve leaves the identity, in stops above SDR white; see rolloff_stops().
+/// Where the highlight rolloff leaves the identity, in stops above SDR white; see rolloff_stops().
 /**
-    Half the gap between \p peak and \p ceiling below the ceiling: where BT.2390's EETF (now in BT.2408 Annex 5)
-    puts it, at 1.5 times the target less half the source peak in PQ, and the highest a Hermite leaving the knee at
-    slope 1 can start and stay monotone. Taken in stops of SDR white rather than PQ, it lands within a tenth of a
-    stop of the same place for the headrooms and peaks displays have, and needs no absolute luminance. Without a
-    peak, or with one that fits under the ceiling, there is nothing to roll off, and the knee is out of reach.
+    The knee is half the gap between \p peak and \p ceiling below the ceiling. BT.2390's EETF (now in BT.2408
+    Annex 5) puts it there, at 1.5 times the target less half the source peak in PQ, and it is the highest knee from
+    which a Hermite with slope 1 stays monotone. In stops of SDR white instead of PQ, it lands within a tenth of a
+    stop of the same place for the headrooms and peaks of real displays, without absolute luminance. Without a peak,
+    or with one under the ceiling, there is nothing to roll off, and we return a knee above any input.
 */
 SHARED_FN float rolloff_knee(float ceiling, bool has_peak, float peak)
 {
@@ -115,9 +114,9 @@ SHARED_FN float rolloff_knee(float ceiling, bool has_peak, float peak)
 
 /// The highlight rolloff's curve, BT.2390's EETF, from and to stops of display light above SDR white.
 /**
-    Stops below rolloff_knee() pass unchanged; above it a cubic Hermite leaves the knee at slope 1, so there is no
-    kink, and carries \p peak exactly onto \p ceiling, arriving flat. Nothing ends above the ceiling, even with no
-    rolloff needed, which keeps the curve continuous as the peak crosses the ceiling.
+    Stops below rolloff_knee() pass unchanged. Above it, a cubic Hermite leaves the knee at slope 1, without a kink,
+    and maps \p peak exactly to \p ceiling with zero slope. Every output stays at or below the ceiling, even when no
+    rolloff is needed, so the curve stays continuous as the peak crosses the ceiling.
 */
 SHARED_FN float rolloff_stops(float stops, float ceiling, bool has_peak, float peak)
 {
@@ -143,14 +142,14 @@ SHARED_FN float roll_off_value(float v, float ceiling, bool has_peak, float peak
     return rolled >= stops ? v : exp2(rolled);
 }
 
-/// The highlight rolloff of a tonemapped color, keeping its hue to the degree \p preserve_hue asks.
+/// The highlight rolloff of a tonemapped color, preserving hue by the fraction \p preserve_hue.
 /**
-    At \p preserve_hue 1 the curve takes the brightest channel and the others are scaled by the same ratio, which
-    keeps hue and saturation; at 0 each channel goes through the curve on its own, so bright channels are
-    compressed more and saturated highlights shift toward white, as a film shoulder does. Between, the two results
-    are mixed, as BT.2408 Annex 5 suggests for controlling desaturation; either keeps every channel under the
-    ceiling, so any mix does too. \p color is display-linear and premultiplied, so the curve applies to the
-    straight color. Only the gamma tonemap is rolled off: a colormap's colors are a legend for the data.
+    At \p preserve_hue 1 we pass the brightest channel through the curve and scale the others by the same ratio,
+    which keeps hue and saturation. At 0 each channel goes through the curve independently, so bright channels are
+    compressed more and saturated highlights shift toward white, as with a film shoulder. In between we mix the two
+    results, as BT.2408 Annex 5 suggests for controlling desaturation; both keep every channel under the ceiling, so
+    any mix does too. \p color is display-linear and premultiplied, so we apply the curve to the straight color. We
+    roll off only the gamma tonemap, since a colormap's colors are a legend for the data.
 */
 SHARED_FN vec4 roll_off(vec4 color, Tonemap_ mode, float preserve_hue, float ceiling, bool has_peak, float peak)
 {
@@ -160,7 +159,7 @@ SHARED_FN vec4 roll_off(vec4 color, Tonemap_ mode, float preserve_hue, float cei
     vec3  straight  = rgb_of(color) / a;
     float brightest = max(straight.x, max(straight.y, straight.z));
     float rolled    = roll_off_value(brightest, ceiling, has_peak, peak);
-    // below the knee, where the brightest channel is, so is every other
+    // if the brightest channel is below the knee, so is every other
     if (rolled == brightest)
         return color;
     vec3 together = straight * (rolled / brightest);

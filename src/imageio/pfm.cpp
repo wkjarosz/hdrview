@@ -202,7 +202,7 @@ void write_pfm_image(ostream &os, string_view filename, int width, int height, i
 
     os << (little_endian ? "-1.0000000\n" : "1.0000000\n");
 
-    // data holds its rows top to bottom, and the file stores them bottom to top unless asked otherwise
+    // data holds its rows top to bottom, and the file stores them bottom to top unless top_to_bottom is set
     const size_t row_floats = (size_t)width * num_channels;
     for (int i = 0; i < height; ++i)
     {
@@ -215,7 +215,7 @@ void save_pfm_image(const Image &img, ostream &os, string_view filename, bool to
 {
     Timer timer;
     int   w = 0, h = 0, n = 0;
-    // PFM records no transfer function, and is read back as linear
+    // PFM records no transfer function, so readers treat it as linear
     auto pixels = img.as_interleaved<float>(&w, &h, &n, TransferFunction::Linear);
     write_pfm_image(os, filename, w, h, n, pixels.get(), top_to_bottom);
     spdlog::info("Saved PFM image to \"{}\" in {} seconds.", filename, (timer.elapsed() / 1000.f));

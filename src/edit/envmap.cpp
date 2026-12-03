@@ -21,7 +21,7 @@ namespace
 
 constexpr float k_pi = shader::ENVMAP_PI;
 
-// the cube's faces, which the image shader shares with the mappings (src/shared/envmap.h)
+// cube face lookups shared with the image shader (src/shared/envmap.h)
 using shader::cube_column_face_vector;
 using shader::cube_face_vector;
 using shader::cube_map_face_vector;
@@ -75,20 +75,19 @@ float envmap_jacobian(EnvMapping mapping, float2 uv)
         return k_four_pi;
 
     case EnvMapping_MirrorBall:
-        // Also equal-area, which is less obvious: the sine of half the polar angle growing linearly with
-        // the radius is exactly the condition for it.
+        // also equal-area: the sine of half the polar angle is proportional to the radius
         return 16.f;
 
     case EnvMapping_Angular:
     {
-        // Here the polar angle itself grows linearly with the radius, so the sky compresses towards the rim.
+        // the polar angle is proportional to the radius, so the solid angle per unit area grows toward the rim
         const float r = la::length(2.f * uv - float2{1.f});
         return r < 1e-6f ? k_four_pi * k_pi : k_four_pi * std::sin(k_pi * r) / r;
     }
 
     case EnvMapping_CubeMapColumn:
     {
-        // As below, but the column gives each face a sixth of the image where the cross gives a twelfth.
+        // as below, but each face covers a sixth of the image: 4 * 6 = 24
         const float3 v = cube_column_face_vector(uv);
         const float  l = la::length(v);
         return 24.f / (l * l * l);
@@ -96,8 +95,8 @@ float envmap_jacobian(EnvMapping mapping, float2 uv)
 
     default:
     {
-        // A cube face's solid angle per unit face area is one over the cube of the distance to it; the
-        // cross packs each face into a sixth of the image, which is where the constant comes from.
+        // On a cube face at distance 1, the solid angle per unit area is 1 / l^3. Each face spans [-1, 1]^2, an
+        // area of 4, and covers a twelfth of the cross, so we scale by 4 * 12 = 48.
         const float3 v = cube_map_face_vector(uv);
         const float  l = la::length(v);
         return 48.f / (l * l * l);
@@ -106,14 +105,14 @@ float envmap_jacobian(EnvMapping mapping, float2 uv)
 }
 
 // -------------------------------------------------------------------------------------------------
-// Reading the source by direction, through src/shared/envmap_sample.h, which the image shader's preview shares
+// Reading the source by direction, through src/shared/envmap_sample.h (shared with the image shader's preview)
 // -------------------------------------------------------------------------------------------------
 
 namespace shader
 {
 using EnvValue = float;
 
-/// The source as envmap_sample.h reads it on the CPU: each level's charts, a cube map's six faces to a level.
+/// The source in the form envmap_sample.h reads on the CPU: the charts of each level, six per level for a cube map.
 struct EnvSource
 {
     int                    mapping;
@@ -133,18 +132,18 @@ inline float envmap_fetch(EnvSource src, int level, int chart, ivec2, ivec2 p)
 namespace
 {
 
-/// How many times larger each mip level's texels are than the last's: half an octave.
+/// The ratio of texel sizes between consecutive mip levels: half an octave.
 /**
-    Blending two levels (envmap_ewa()) gets the blur's variance right but not its Gaussian shape, and lets more past
-    Nyquist through the further apart the levels are: a whole octave apart aliases about three times as much as half
-    an octave.
+    Blending two levels (envmap_ewa()) gives the right variance of blur but not a Gaussian shape, and passes more
+    energy above Nyquist the further apart the levels are: levels a whole octave apart alias about three times as
+    much as levels half an octave apart.
 */
 constexpr float k_level_ratio = 1.41421356f; // sqrt(2)
 
-/// The Gaussian blur before each step down, in texels of the level it shrinks.
+/// The standard deviation of the Gaussian blur before each step down, in texels of the larger level.
 /**
-    Enough to remove most of what the smaller level cannot hold, which would otherwise alias to low frequencies that no
-    later filter can tell from real content.
+    It removes most frequencies that the smaller level cannot represent, which would otherwise alias to low
+    frequencies that later filters cannot separate from real content.
 */
 constexpr float k_level_sigma = 0.85f;
 
@@ -161,18 +160,18 @@ float bilinear_clamped(const Array2Df &a, float2 uv)
 }
 
 /**
-    A source image prepared to be read by direction: its charts at every mip level, each a Gaussian blur of the last by
-    k_level_sigma, k_level_ratio times smaller, so that what a read at a level blurs by is known exactly.
+    A source image prepared for reads by direction: its charts at every mip level. Each level is a Gaussian blur of
+    the last by k_level_sigma, shrunk by k_level_ratio, so we know exactly how much a read at each level blurs.
 
-    A cube map's layout is six charts in one image: texels either side of a face join are not neighboring directions,
-    some cells stand for no direction, and a pyramid over the whole picture averages both into the faces. So a cube map
-    is taken apart into six faces, each with its own levels, which read past their edges by direction; every other
-    mapping is one chart, the image, which wraps as envmap_wrap_texel() says.
+    A cube map's layout puts six charts in one image. Texels on either side of a face seam are not neighboring
+    directions, some cells correspond to no direction, and a pyramid over the whole image would average both into the
+    faces. We therefore split a cube map into six faces, each with its own levels, and read past a face's edges by
+    direction. Every other mapping is one chart, the image, which wraps as envmap_wrap_texel() defines.
 */
 class EnvLevels
 {
 public:
-    /// \p with_mips builds the levels EWA reads; supersampling reads only the finest.
+    /// Build the levels EWA reads if \p with_mips; supersampling reads only the finest.
     EnvLevels(const Array2Df &src, EnvMapping mapping, bool with_mips)
     {
         m_source.mapping = mapping;
@@ -184,7 +183,7 @@ public:
         if (shader::envmap_is_cube(mapping))
         {
             // one source texel per face texel whenever the faces divide the image evenly, since the two grids then
-            // share centers; any other shape is resampled onto this one
+            // share centers; we resample any other shape onto this one
             const int n = shader::envmap_face_size(mapping, src.size());
             for (int f = 0; f < 6; ++f)
             {
@@ -204,7 +203,7 @@ public:
         while (with_mips && la::maxelem(shader::envmap_chart_size(source(), m_source.levels - 1)) > 1) add_level();
     }
 
-    /// What envmap_sample.h reads.
+    /// The levels in the form envmap_sample.h reads.
     shader::EnvSource source() const
     {
         shader::EnvSource s = m_source;
@@ -213,7 +212,7 @@ public:
     }
 
 private:
-    /// Which texels of the last level one row or column of the next reads, and the normalized Gaussian weights.
+    /// The texels of the previous level that one new texel reads along an axis, with normalized Gaussian weights.
     struct Taps
     {
         int   first = 0, count = 0;
@@ -240,10 +239,10 @@ private:
         return taps;
     }
 
-    /// The next level: each chart of the last one, Gaussian-blurred and shrunk, read past its edges as the sphere is.
+    /// Build the next level by blurring and shrinking each chart of the last, reading past chart edges by direction.
     /**
-        The Gaussian is separable, so a texel whose taps all lie inside the chart is two passes of a few taps each;
-        only those near an edge, whose taps wrap, read every tap of the square through envmap_texel().
+        The Gaussian is separable, so we filter a texel whose taps all lie inside the chart in two passes. Near an
+        edge, where taps wrap, we read every tap of the square through envmap_texel().
     */
     void add_level()
     {
@@ -261,7 +260,7 @@ private:
         {
             const Array2Df &a = *src.charts[size_t(l * charts + c)];
 
-            // across every row, for the columns whose taps stay inside it
+            // horizontal pass, for the columns whose taps stay inside the chart
             Array2Df rows{int2{to.x, from.y}};
             stp::parallel_for(stp::blocked_range<int>(0, from.y, 1),
                               [&](int y0, int y1, int, int)
@@ -276,7 +275,7 @@ private:
                                           }
                               });
 
-            // then down them, or wherever a tap wraps, over the whole square
+            // vertical pass, or the whole square of taps wherever a tap wraps
             Array2Df &next = m_store.emplace_back(to);
             stp::parallel_for(stp::blocked_range<int>(0, to.y, 1),
                               [&](int y0, int y1, int, int)
@@ -304,7 +303,7 @@ private:
         ++m_source.levels;
     }
 
-    std::deque<Array2Df>          m_store;  ///< The levels made here, which a deque keeps at fixed addresses
+    std::deque<Array2Df>          m_store;  ///< The levels built here, in a deque so their addresses stay fixed
     std::vector<const Array2Df *> m_charts; ///< Every level's charts in order, the source itself first if it is one
     shader::EnvSource             m_source{};
 };
@@ -336,8 +335,8 @@ float3 envmap_euler(const float3x3 &R, float roll)
 
 float4 rotation_between(float3 from, float3 to)
 {
-    // a quaternion of half the angle, from the cross product's axis and the dot product's cosine; opposite
-    // directions, where both vanish, turn a half turn about any axis perpendicular to them
+    // a quaternion of half the angle, from the cross product's axis and the dot product's cosine; for opposite
+    // directions, where both vanish, we rotate a half turn about any perpendicular axis
     const float c = la::dot(from, to);
     if (c < -1.f + 1e-6f)
     {
@@ -355,14 +354,13 @@ Array2Df remapped_envmap(const Array2Df &src, int2 size, EnvMapping dst_mapping,
 {
     Array2Df out{size};
 
-    // supersample means max anisotropy to EWA and samples per axis to point sampling
+    // supersample is the maximum anisotropy for EWA and the samples per axis for point sampling
     const int ss = std::max(1, supersample);
 
-    // prepared once for the whole remap: the levels EWA reads, and, for a cube map, the six faces both read instead
-    // of the cross
-    // the supersampling set's spread, which is the same for every pixel
+    // the spread of the supersampling Gaussian, the same for every pixel
     const float scale = shader::envmap_gaussian_scale(ss, std::max(sigma, 0.f));
 
+    // built once per remap: the levels EWA reads and, for a cube map, the six faces that both samplers read
     const EnvLevels         levels{src, src_mapping, sampling == EnvMapSampling_EWA};
     const shader::EnvSource source = levels.source();
 
@@ -392,9 +390,9 @@ Array2Df remapped_envmap(const Array2Df &src, int2 size, EnvMapping dst_mapping,
 
 std::array<float, 9> irradiance_coefficients(const Array2Df &src, EnvMapping mapping, AtomicProgress progress)
 {
-    // Ramamoorthi and Hanrahan: the cosine kernel falls off fast enough in frequency that nine spherical harmonic
-    // coefficients reproduce the irradiance to about a percent. Summed a row at a time in double, the rows in
-    // parallel, then the rows together.
+    // Following Ramamoorthi and Hanrahan, nine spherical harmonic coefficients reproduce the irradiance to about a
+    // percent, because the cosine kernel falls off fast in frequency. We sum each row in double precision, the rows
+    // in parallel, and then add the rows.
     const int2   in_size = src.size();
     const double dA      = 1.0 / (double(in_size.x) * double(in_size.y));
 
@@ -414,7 +412,7 @@ std::array<float, 9> irradiance_coefficients(const Array2Df &src, EnvMapping map
                                                   (float(y) + 0.5f) / float(in_size.y)};
                                   const float  dw = envmap_jacobian(mapping, uv);
                                   if (dw <= 0.f)
-                                      continue; // not sphere here, so there is nothing to gather
+                                      continue; // off the sphere
 
                                   const float3x3 basis = shader::envmap_sh_basis(envmap_uv_to_xyz(mapping, uv));
                                   const double   L     = double(src(x, y)) * double(dw) * dA;

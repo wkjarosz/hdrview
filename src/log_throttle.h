@@ -3,7 +3,7 @@
 #include <chrono>
 #include <mutex>
 
-// Fires at most once per interval, independent of message content.
+// True at most once per interval, regardless of message content.
 // Usage: if (static LogThrottle guard{std::chrono::seconds(5)}; guard) spdlog::warn(...);
 class LogThrottle
 {

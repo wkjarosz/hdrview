@@ -39,7 +39,7 @@ struct PaintStroke::Tile
     vector<Array2Df> original;      ///< One per channel, as it was when the stroke began; empty until flush() reads it
     vector<Array2Df> painted;       ///< The same with the paint applied, as flush() uploads it
     Array2Df         coverage;      ///< between 0 and 1
-    bool             dirty = false; ///< Whether a stamp has reached it since the last flush()
+    bool             dirty = false; ///< Whether a stamp has covered it since the last flush()
 };
 
 // composite() passes the stroke's mode to brush_sample(), which the image shader's brush preview also calls
@@ -181,7 +181,7 @@ bool PaintStroke::end()
     m_active                  = false;
     m_ctx.image->stats_paused = false;
 
-    // the undo entry needs only the original tiles, since the image already holds the stroke
+    // the undo entry stores only the original tiles, since the image already contains the stroke
     vector<ChannelRectsUndo::Rect> saved;
     for (auto &t : m_tiles)
         if (t)
@@ -287,7 +287,7 @@ void PaintStroke::flush()
     const Array2Df &mask = m_brush.mask();
     const int2      half = (mask.size() - 1) / 2;
 
-    // we create the tiles these stamps reach here, so that each task below touches only its own tile
+    // we create the tiles these stamps cover here, so that each task below writes only its own tile
     vector<Tile *> dirty;
     for (const Stamp &s : m_pending)
     {
