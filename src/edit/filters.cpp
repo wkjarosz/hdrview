@@ -110,10 +110,21 @@ Array2Df convolve_separable(const Array2Df &src, const Box2i &region, const std:
 {
     const int  rx     = taps_x.empty() ? 0 : int(taps_x.size() / 2);
     const int  ry     = taps_y.empty() ? 0 : int(taps_y.size() / 2);
+    const int  kx     = int(taps_x.size());
+    const int  ky     = int(taps_y.size());
+    const int  src_w  = src.width();
+    const int  src_h  = src.height();
     const int2 extent = region.size();
+
+    if (extent.x <= 0 || extent.y <= 0 || src_w <= 0 || src_h <= 0)
+        return Array2Df{extent};
 
     // rows the vertical pass will reach for
     const int rows = extent.y + 2 * ry;
+
+    // Columns of the output region whose horizontal support lies strictly inside [0, src_w).
+    const int in_begin = int(std::clamp<int64_t>(int64_t(rx) - region.min.x, 0, extent.x));
+    const int in_end   = int(std::clamp<int64_t>(int64_t(src_w) - rx - region.min.x, in_begin, extent.x));
 
     Array2Df  horizontal{int2{extent.x, rows}};
     const int block_size = std::max(1, 1024 * 1024 / std::max(1, extent.x));
@@ -129,18 +140,57 @@ Array2Df convolve_separable(const Array2Df &src, const Box2i &region, const std:
                           {
                               if (h_progress.canceled())
                                   return;
-                              const int y = region.min.y - ry + j;
-                              for (int i = 0; i < extent.x; ++i)
+                              const int    y       = region.min.y - ry + j;
+                              const int    cy      = std::clamp(y, 0, src_h - 1);
+                              const float *src_row = src.data() + size_t(cy) * size_t(src_w);
+                              float       *dst_row = horizontal.data() + size_t(j) * size_t(extent.x);
+
+                              if (taps_x.empty())
                               {
-                                  const int x = region.min.x + i;
-                                  if (taps_x.empty())
+                                  for (int i = 0; i < in_begin; ++i)
+                                      dst_row[i] = src_row[std::clamp(region.min.x + i, 0, src_w - 1)];
+                                  if (in_end > in_begin)
+                                      std::copy_n(src_row + (region.min.x + in_begin), size_t(in_end - in_begin),
+                                                  dst_row + in_begin);
+                                  for (int i = in_end; i < extent.x; ++i)
+                                      dst_row[i] = src_row[std::clamp(region.min.x + i, 0, src_w - 1)];
+                                  ++h_progress;
+                                  continue;
+                              }
+
+                              // Left border: clamp each tap against [0, src_w).
+                              for (int i = 0; i < in_begin; ++i)
+                              {
+                                  const int x   = region.min.x + i;
+                                  float     sum = 0.f;
+                                  for (int t = 0; t < kx; ++t)
+                                      sum += taps_x[size_t(t)] * src_row[std::clamp(x - rx + t, 0, src_w - 1)];
+                                  dst_row[i] = sum;
+                              }
+
+                              // Interior: unclamped, tap-outer unit-stride accumulation. horizontal is
+                              // zero-initialized, so starting at t = 0 preserves the sequential summation order.
+                              if (in_end > in_begin)
+                              {
+                                  const int    in_count = in_end - in_begin;
+                                  const float *s_base   = src_row + (region.min.x + in_begin - rx);
+                                  float       *d_base   = dst_row + in_begin;
+                                  for (int t = 0; t < kx; ++t)
                                   {
-                                      horizontal(i, j) = src.clamped(x, y);
-                                      continue;
+                                      const float  w = taps_x[size_t(t)];
+                                      const float *s = s_base + t;
+                                      for (int i = 0; i < in_count; ++i) d_base[i] += w * s[i];
                                   }
-                                  float sum = 0.f;
-                                  for (int k = -rx; k <= rx; ++k) sum += taps_x[size_t(k + rx)] * src.clamped(x + k, y);
-                                  horizontal(i, j) = sum;
+                              }
+
+                              // Right border: clamp each tap against [0, src_w).
+                              for (int i = in_end; i < extent.x; ++i)
+                              {
+                                  const int x   = region.min.x + i;
+                                  float     sum = 0.f;
+                                  for (int t = 0; t < kx; ++t)
+                                      sum += taps_x[size_t(t)] * src_row[std::clamp(x - rx + t, 0, src_w - 1)];
+                                  dst_row[i] = sum;
                               }
                               ++h_progress;
                           }
@@ -157,18 +207,24 @@ Array2Df convolve_separable(const Array2Df &src, const Box2i &region, const std:
                           {
                               if (v_progress.canceled())
                                   return;
-                              for (int x = 0; x < extent.x; ++x)
+                              // the region's row y sits at index y + ry in the taller intermediate
+                              const float *horiz_base = horizontal.data() + size_t(y) * size_t(extent.x);
+                              float       *out_row    = out.data() + size_t(y) * size_t(extent.x);
+
+                              if (taps_y.empty())
                               {
-                                  if (taps_y.empty())
-                                  {
-                                      out(x, y) = horizontal(x, y + ry);
-                                      continue;
-                                  }
-                                  float sum = 0.f;
-                                  // the region's row y sits at index y + ry in the taller intermediate
-                                  for (int k = -ry; k <= ry; ++k)
-                                      sum += taps_y[size_t(k + ry)] * horizontal(x, y + ry + k);
-                                  out(x, y) = sum;
+                                  std::copy_n(horiz_base + size_t(ry) * size_t(extent.x), size_t(extent.x), out_row);
+                                  ++v_progress;
+                                  continue;
+                              }
+
+                              // out is zero-initialized, so accumulating tap-outer preserves the sequential summation
+                              // order while reading and writing contiguous rows.
+                              for (int t = 0; t < ky; ++t)
+                              {
+                                  const float  w      = taps_y[size_t(t)];
+                                  const float *in_row = horiz_base + size_t(t) * size_t(extent.x);
+                                  for (int x = 0; x < extent.x; ++x) out_row[x] += w * in_row[x];
                               }
                               ++v_progress;
                           }

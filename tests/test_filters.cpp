@@ -233,6 +233,76 @@ TEST_CASE("Unsharp masking increases the contrast of an edge")
     CHECK(out(7, 0) < 0.f);
 }
 
+TEST_CASE("A Gaussian blur matches direct clamped separable convolution on small and odd sizes")
+{
+    // Covers images narrower than the kernel (so no pixel lies in the unclamped interior), single-row and
+    // single-column images, odd widths past vector tails, and a single-axis blur (empty tap list on the other).
+    auto direct_gaussian = [](const Array2Df &src, float sx, float sy)
+    {
+        auto make_taps = [](float sigma)
+        {
+            if (sigma <= 0.f)
+                return std::vector<float>{};
+            const int          r = std::max(1, int(std::ceil(3.f * sigma)));
+            std::vector<float> t(size_t(2 * r + 1));
+            float              sum = 0.f;
+            for (int i = -r; i <= r; ++i)
+            {
+                t[size_t(i + r)] = std::exp(-float(i * i) / (2.f * sigma * sigma));
+                sum += t[size_t(i + r)];
+            }
+            for (auto &v : t) v /= sum;
+            return t;
+        };
+        const auto tx = make_taps(sx);
+        const auto ty = make_taps(sy);
+        const int  rx = tx.empty() ? 0 : int(tx.size() / 2);
+        const int  ry = ty.empty() ? 0 : int(ty.size() / 2);
+        const int  w = src.width(), h = src.height();
+        Array2Df   tmp{src.size()};
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+            {
+                if (tx.empty())
+                {
+                    tmp(x, y) = src(x, y);
+                    continue;
+                }
+                float sum = 0.f;
+                for (int k = -rx; k <= rx; ++k) sum += tx[size_t(k + rx)] * src.clamped(x + k, y);
+                tmp(x, y) = sum;
+            }
+        Array2Df out{src.size()};
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+            {
+                if (ty.empty())
+                {
+                    out(x, y) = tmp(x, y);
+                    continue;
+                }
+                float sum = 0.f;
+                for (int k = -ry; k <= ry; ++k) sum += ty[size_t(k + ry)] * tmp.clamped(x, y + k);
+                out(x, y) = sum;
+            }
+        return out;
+    };
+
+    for (const int2 sz : {int2{1, 1}, int2{3, 1}, int2{1, 3}, int2{5, 4}, int2{17, 13}, int2{29, 9}})
+        for (const float2 sig : {float2{2.f, 1.5f}, float2{2.f, 0.f}, float2{0.f, 2.f}})
+        {
+            CAPTURE(sz.x);
+            CAPTURE(sz.y);
+            CAPTURE(sig.x);
+            CAPTURE(sig.y);
+            const Array2Df src = noise(sz);
+            const Array2Df got = gaussian_blurred(src, whole(src), sig.x, sig.y);
+            const Array2Df ref = direct_gaussian(src, sig.x, sig.y);
+            REQUIRE(got.size() == ref.size());
+            for (int i = 0; i < got.num_elements(); ++i) CHECK(got(i) == doctest::Approx(ref(i)).epsilon(1e-6));
+        }
+}
+
 TEST_CASE("Filtering a region gives exactly what filtering everything would have")
 {
     // Every filter, run both ways and compared sample for sample, over a region with real samples on every
