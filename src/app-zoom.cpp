@@ -345,22 +345,20 @@ void HDRViewApp::handle_mouse_interaction()
     if (may_scroll && length2(scroll) > 0.f)
     {
         cancel_autofit = true;
+        // Shift selects whichever of panning and zooming scrolling does not do by itself
         const bool shift = ImGui::IsKeyDown(ImGuiMod_Shift);
-        const auto pan   = [&](float2 by)
-        { reposition_pixel_to_vp_pos(vp_mouse_pos + by, pixel_at_vp_pos(vp_mouse_pos)); };
-
-        if (m_toolbox.scroll_pans && !ImGui::IsKeyDown(ImGuiMod_Ctrl))
+        if (m_toolbox.scroll_pans != shift)
         {
-            // Shift turns a mouse wheel sideways, unless the system has already done so, as macOS does
-            if (shift && scroll.x == 0.f)
-                std::swap(scroll.x, scroll.y);
-            // a trackpad reports a tenth of the distance in pixels, so the image follows the fingers
-            pan(scroll * 10.f);
+            // a trackpad reports a tenth of the distance in pixels, so at a factor of 10 the image follows the fingers
+            const float2 by = scroll * (m_toolbox.scroll_pans ? 10.f : 4.f);
+            reposition_pixel_to_vp_pos(vp_mouse_pos + by, pixel_at_vp_pos(vp_mouse_pos));
         }
-        else if (!m_toolbox.scroll_pans && shift)
-            pan(scroll * 4.f);
         else
-            zoom_at_vp_pos(scroll.y / 4.f, vp_mouse_pos);
+        {
+            // some systems, such as macOS, turn a mouse wheel sideways while Shift is held
+            const bool sideways = shift && std::abs(scroll.x) > std::abs(scroll.y);
+            zoom_at_vp_pos((sideways ? scroll.x : scroll.y) / 4.f, vp_mouse_pos);
+        }
     }
     if (may_scroll && trackpad_pinch != 1.f)
     {

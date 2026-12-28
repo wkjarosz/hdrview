@@ -45,9 +45,7 @@ public:
         ImGui::SameLine(0.f, inner);
         ImGui::IconSwitch("Scroll", *ctx.scroll_pans, {ICON_MY_ZOOM_TOOL, ICON_MY_PAN_ZOOM_TOOL},
                           {"Under any tool, scrolling zooms the view, and Shift+scrolling pans it.",
-                           ImGui::GetIO().ConfigMacOSXBehaviors
-                               ? "Under any tool, scrolling pans the view, and pinching or Cmd+scrolling zooms it."
-                               : "Under any tool, scrolling pans the view, and pinching or Ctrl+scrolling zooms it."});
+                           "Under any tool, scrolling pans the view, and pinching or Shift+scrolling zooms it."});
         return true;
     }
 

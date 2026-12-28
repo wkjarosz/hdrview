@@ -339,8 +339,8 @@ void RegisterTests_Viewport(ImGuiTestEngine *engine)
         IM_CHECK_GT(la::length(panned - unmoved), 10.f);
         IM_CHECK(approx(shift_scroll(0.5f, 20), panned, 1.f));
 
-        // When scrolling pans, the image moves the way the wheel does, sideways with Shift, at one rate for both
-        // devices, and Ctrl+scrolling zooms by the same amount as scrolling did.
+        // When scrolling pans, the image moves the way the wheel does, at one rate for both devices, and
+        // Shift+scrolling zooms by the same amount as scrolling did.
         hdrview()->toolbox().scroll_pans = true;
         scroll(1.f, 1);
         const float2 down = hdrview()->vp_pos_at_pixel(float2{0.f, 0.f}) - unmoved;
@@ -357,13 +357,10 @@ void RegisterTests_Viewport(ImGuiTestEngine *engine)
             for (bool mac : {true, false})
             {
                 mac_behavior = mac;
-                IM_CHECK(approx(shift_scroll(1.f, 1) - unmoved, float2{down.y, 0.f}, 1.f));
+                shift_scroll(1.f, 1);
+                IM_CHECK_LT(std::abs(hdrview()->zoom() - notch), 1e-3f);
             }
         }
-        ctx->KeyDown(ImGuiMod_Ctrl);
-        scroll(1.f, 1);
-        ctx->KeyUp(ImGuiMod_Ctrl);
-        IM_CHECK_LT(std::abs(hdrview()->zoom() - notch), 1e-3f);
 
         // A pinch on a trackpad zooms about the mouse in either mode, by the factor the fingers spread.
         for (bool pans : {true, false})

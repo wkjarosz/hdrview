@@ -38,7 +38,7 @@ struct Toolbox
     PaintColors              colors;       ///< The foreground and background colors the tools paint with
     std::vector<Measurement> measurements; ///< The ruler's measurements, listed after the watched pixels
     Palette                  palette;
-    /// Whether scrolling pans the view and Ctrl+scrolling (Cmd on macOS) zooms it.
+    /// Whether scrolling pans the view and Shift+scrolling zooms it.
     /**
         Otherwise, scrolling zooms and Shift+scrolling pans. A pinch zooms either way.
     */
