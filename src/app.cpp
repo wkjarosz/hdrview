@@ -575,9 +575,7 @@ json HDRViewApp::user_settings() const
     j["background color"]        = m_bg_color.xyz();
     j["draw data window"]        = m_draw_data_window;
     j["draw display window"]     = m_draw_display_window;
-    j["auto fit data window"]    = m_auto_fit_data;
-    j["auto fit display window"] = m_auto_fit_display;
-    j["auto fit selection"]      = m_auto_fit_selection;
+    m_fit.save_settings(j);
     j["draw pixel info"]         = m_draw_pixel_info;
     j["draw pixel grid"]         = m_draw_grid;
     j["exposure"]                = m_exposure;
@@ -617,9 +615,7 @@ void HDRViewApp::apply_user_settings(const json &j)
 
     m_draw_data_window    = j.value<bool>("draw data window", m_draw_data_window);
     m_draw_display_window = j.value<bool>("draw display window", m_draw_display_window);
-    m_auto_fit_data       = j.value<bool>("auto fit data window", m_auto_fit_data);
-    m_auto_fit_display    = j.value<bool>("auto fit display window", m_auto_fit_display);
-    m_auto_fit_selection  = j.value<bool>("auto fit selection", m_auto_fit_selection);
+    m_fit.load_settings(j);
     m_draw_pixel_info     = j.value<bool>("draw pixel info", m_draw_pixel_info);
     m_draw_grid           = j.value<bool>("draw pixel grid", m_draw_grid);
     m_left_align_names    = j.value<bool>("left align names", m_left_align_names);
@@ -1997,60 +1993,45 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                        cancel_autofit();
                    },
                    if_img});
-        add(Action{{"Fit display window"},
-                   ICON_MY_FIT_TO_WINDOW,
-                   ImGuiKey_F,
-                   0,
-                   [this]()
-                   {
-                       fit_display_window();
-                       cancel_autofit();
-                   },
-                   if_img});
-        add(Action{{"Auto fit display window"},
-                   ICON_MY_FIT_TO_WINDOW,
-                   ImGuiMod_Shift | ImGuiKey_F,
-                   0,
-                   [this]() { m_auto_fit_selection = m_auto_fit_data = false; },
-                   if_img,
-                   false,
-                   &m_auto_fit_display});
-        add(Action{{"Fit data window"},
-                   ICON_MY_FIT_TO_WINDOW,
-                   ImGuiMod_Alt | ImGuiKey_F,
-                   0,
-                   [this]()
-                   {
-                       fit_data_window();
-                       cancel_autofit();
-                   },
-                   if_img});
-        add(Action{{"Auto fit data window"},
-                   ICON_MY_FIT_TO_WINDOW,
-                   ImGuiMod_Shift | ImGuiMod_Alt | ImGuiKey_F,
-                   0,
-                   [this]() { m_auto_fit_selection = m_auto_fit_display = false; },
-                   if_img,
-                   false,
-                   &m_auto_fit_data});
-        add(Action{{"Fit selection"},
-                   ICON_MY_FIT_TO_WINDOW,
-                   ImGuiKey_None,
-                   0,
-                   [this]()
-                   {
-                       fit_selection();
-                       cancel_autofit();
-                   },
-                   [if_img, this]() { return if_img() && m_roi.has_volume(); }});
-        add(Action{{"Auto fit selection"},
-                   ICON_MY_FIT_TO_WINDOW,
-                   ImGuiKey_None,
-                   0,
-                   [this]() { m_auto_fit_display = m_auto_fit_data = false; },
-                   [if_img, this]() { return if_img() && m_roi.has_volume(); },
-                   false,
-                   &m_auto_fit_selection});
+        // only fitting has shortcuts: F for the display window, with Alt for the data window and Shift for automatic
+        for (bool fill : {false, true})
+            for (ViewWindow w = 0; w < ViewWindow_COUNT; ++w)
+            {
+                auto enabled = [this, w]()
+                { return current_image() && (w != ViewWindow_Selection || m_roi.has_volume()); };
+                const bool          has_chord = !fill && w != ViewWindow_Selection;
+                const ImGuiKeyChord chord     = ImGuiKey_F | (w == ViewWindow_Data ? ImGuiMod_Alt : ImGuiMod_None);
+                const string        effect    = fill ? "Cover the whole viewport, cropping what extends past it."
+                                                     : "Show all of it in the viewport.";
+                add(Action{{ViewFit::action_name(false, fill, w)},
+                           ICON_MY_FIT_TO_WINDOW,
+                           has_chord ? chord : ImGuiKey_None,
+                           0,
+                           [this, w, fill]()
+                           {
+                               fit_view(w, fill);
+                               cancel_autofit();
+                           },
+                           enabled,
+                           false,
+                           nullptr,
+                           effect});
+                bool *on = &m_fit.automatic[fill][w];
+                add(Action{{ViewFit::action_name(true, fill, w)},
+                           ICON_MY_FIT_TO_WINDOW,
+                           has_chord ? ImGuiMod_Shift | chord : ImGuiKey_None,
+                           0,
+                           [this, w, fill, on]()
+                           {
+                               // the action has already flipped the flag
+                               if (*on)
+                                   m_fit.set_automatic(fill, w);
+                           },
+                           enabled,
+                           false,
+                           on,
+                           effect + " Repeat this as the image or viewport changes, until you pan or zoom."});
+            }
         // the view's flip, which leaves the image unchanged; the Edit menu's Flip image commands mirror the pixels
         add(Action{{"Mirror view horizontally", "Flip view horizontally"},
                    ICON_MY_MIRROR_VIEW_HORIZ,

@@ -76,19 +76,28 @@ void RegisterTests_View(ImGuiTestEngine *engine)
         IM_CHECK_RETV(load_fixture(ctx), );
         auto *app = hdrview();
 
-        std::vector<std::string> toggles{"Auto fit display window", "Auto fit data window",
-                                         "Auto fit selection",      "Mirror view horizontally",
-                                         "Mirror view vertically",  "Draw pixel grid",
-                                         "Draw pixel values",       "Draw data window",
-                                         "Draw display window",     "Dither"};
+        std::vector<std::string> toggles{"Auto fit display window",
+                                         "Auto fit data window",
+                                         "Auto fit selection",
+                                         "Auto fill display window",
+                                         "Auto fill data window",
+                                         "Auto fill selection",
+                                         "Mirror view horizontally",
+                                         "Mirror view vertically",
+                                         "Draw pixel grid",
+                                         "Draw pixel values",
+                                         "Draw data window",
+                                         "Draw display window",
+                                         "Dither"};
         // offered, and enabled, only on a display that supports HDR
         if (app->action("Clamp to LDR").enabled())
             toggles.push_back("Clamp to LDR");
 
-        // the fits exclude one another, so each is turned on from none, and put back as they were after; and
-        // fitting a selection needs one
-        bool fits[3];
-        for (int i = 0; i < 3; ++i)
+        // the automatic fits and fills exclude one another, so each is turned on from none, and put back as they were
+        // after; and those of a selection need one
+        constexpr int num_fits = 6;
+        bool          fits[num_fits];
+        for (int i = 0; i < num_fits; ++i)
         {
             fits[i]                             = *app->action(toggles[i]).p_selected;
             *app->action(toggles[i]).p_selected = false;
@@ -101,7 +110,7 @@ void RegisterTests_View(ImGuiTestEngine *engine)
                        {
                            reset_view_controls(ctx);
                            hdrview()->tonemap() = Tonemap_Gamma;
-                           for (int i = 0; i < 3; ++i) *app->action(toggles[i]).p_selected = fits[i];
+                           for (int i = 0; i < num_fits; ++i) *app->action(toggles[i]).p_selected = fits[i];
                        }};
 
         struct State
@@ -135,9 +144,11 @@ void RegisterTests_View(ImGuiTestEngine *engine)
             State       flipped = before;
             flipped.on[i]       = !flipped.on[i];
 
-            ctx->MenuClick(("View/" + toggles[i]).c_str());
+            const char       *submenu = i >= num_fits ? "" : i < num_fits / 2 ? "Fit/" : "Fill/";
+            const std::string item    = "View/" + std::string(submenu) + toggles[i];
+            ctx->MenuClick(item.c_str());
             check(flipped);
-            ctx->MenuClick(("View/" + toggles[i]).c_str());
+            ctx->MenuClick(item.c_str());
             check(before);
         }
 

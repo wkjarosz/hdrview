@@ -54,7 +54,18 @@ ToolContext HDRViewApp::tool_context()
         fit_window(Box2f{pixel_at_app_pos(region.min), pixel_at_app_pos(region.max)}.make_valid());
         cancel_autofit();
     };
-    ctx.icon             = [this](const char *icon)
+    ctx.zoom_to_100 = [this]
+    {
+        set_zoom_level(0.f);
+        cancel_autofit();
+    };
+    ctx.fit_view = [this](ViewWindow window, bool fill)
+    {
+        fit_view(window, fill);
+        cancel_autofit();
+    };
+    ctx.fit  = &m_fit;
+    ctx.icon = [this](const char *icon)
     {
         ImGui::AlignTextToFramePadding();
         ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 16.f / 14.f);

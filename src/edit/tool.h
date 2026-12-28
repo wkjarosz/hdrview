@@ -11,6 +11,7 @@
 #include "fwd.h"
 #include "json.h"
 #include "vector_overlay.h"
+#include "view_fit.h"
 
 #include <algorithm>
 #include <cmath>
@@ -91,6 +92,9 @@ struct ToolContext
     std::function<void(float, float2)> zoom_by; ///< Scale the view about a position.
     std::function<void(int, float2)> zoom_step; ///< Zoom in (1) or out (-1) to the next power of two, about a position.
     std::function<void(const Box2f &)> zoom_to; ///< Fit a region to the viewport.
+    std::function<void()>                 zoom_to_100; ///< Show each image pixel as one screen pixel.
+    std::function<void(ViewWindow, bool)> fit_view; ///< Fit one of the image's windows, or fill the viewport with it.
+    ViewFit *fit = nullptr; ///< The automatic fit or fill command, and the options bar's settings
     ///@}
     /// Draw an icon (the tool's or a setting's) in the options bar, on the same line as the next widget.
     std::function<void(const char *)> icon;

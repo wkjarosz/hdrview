@@ -18,6 +18,7 @@
 #include "edit/undo.h"
 #include "imageio/image_loader.h"
 #include "imgui_ext.h"
+#include "view_fit.h"
 #if HDRVIEW_ENABLE_IPC
 #include "ipc/ipc_server.h"
 #endif
@@ -418,15 +419,11 @@ public:
     //-----------------------------------------------------------------------------
     /// Centers the image without affecting the scaling factor.
     void center() { m_translate = float2(0.f, 0.f); }
-    /// Centers and zooms the view so that the image's display window fits inside the viewport.
-    void fit_display_window();
-    /// Centers and zooms the view so that \p window, in pixel coordinates, fits inside the viewport.
-    void fit_window(const Box2f &window);
-    /// Centers and zooms the view so that the image's data window fits inside the viewport.
-    void fit_data_window();
-    /// Centers and zooms the view so that the selection fits inside the viewport.
-    void fit_selection();
-    /// Applies one of the above depending on which auto-fitting mode is enabled (if any).
+    /// Centers and zooms the view so that \p window, in pixel coordinates, fits inside the viewport or fills it.
+    void fit_window(const Box2f &window, bool fill = false);
+    /// Calls fit_window() with one of the current image's windows, or does nothing if there is none.
+    void fit_view(ViewWindow window, bool fill);
+    /// Applies the automatic fit or fill command that is on, if any.
     void auto_fit_viewport();
     /**
         Changes the zoom factor by the provided amount modified by the zoom sensitivity member variable.
@@ -943,13 +940,11 @@ private:
     //-----------------------------------------------------------------------------
     // Pan/zoom/flip and the viewport's on-screen extent
     //-----------------------------------------------------------------------------
-    void cancel_autofit() { m_auto_fit_selection = m_auto_fit_display = m_auto_fit_data = false; }
+    void cancel_autofit() { m_fit.cancel(); }
 
     float m_zoom_sensitivity = 1.0717734625f;
 
-    bool      m_auto_fit_display   = false; ///< Continually keep the image display window fit within the viewport
-    bool      m_auto_fit_data      = false; ///< Continually keep the image data window fit within the viewport
-    bool      m_auto_fit_selection = false; ///< Continually keep the selection box fit within the viewport
+    ViewFit   m_fit;                                 ///< The automatic fit or fill command, if one is on
     bool2     m_flip               = {false, false}; ///< Whether to flip the image horizontally and/or vertically
     float     m_zoom               = 1.f;            ///< The zoom factor (image pixel size / logical pixel size)
     float2    m_translate          = {0.f, 0.f};     ///< The panning offset of the image

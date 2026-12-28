@@ -323,7 +323,7 @@ void reset_view(ImGuiTestContext *ctx)
     // markup belongs to the shot that draws it; left in place it turns up in every picture after
     for (int i = 0; i < hdrview()->num_images(); ++i) hdrview()->image(i)->annotations.clear();
     *hdrview()->action("Draw annotations").p_selected = true;
-    ctx->MenuClick("View/Fit display window");
+    ctx->MenuClick("View/Fit/Fit display window");
     ctx->SetRef("");
 
     ImGui::GlobalSpdLogWindow().mark_log_seen();
@@ -447,7 +447,7 @@ void RegisterTests_Screenshots(ImGuiTestEngine *engine)
         {
             select_image_containing(fs::path(subject).stem().string());
             ctx->SetRef("##MainMenuBar");
-            ctx->MenuClick("View/Fit display window");
+            ctx->MenuClick("View/Fit/Fit display window");
             ctx->SetRef("");
         }
 
@@ -522,7 +522,7 @@ void RegisterTests_Screenshots(ImGuiTestEngine *engine)
         hdrview()->exposure() = hdrview()->exposure_live() = 4.f;
 
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("View/Fit display window");
+        ctx->MenuClick("View/Fit/Fit display window");
         ctx->SetRef("");
 
         capture(ctx, "screenshot-compare");
@@ -558,7 +558,7 @@ void RegisterTests_Screenshots(ImGuiTestEngine *engine)
         else
         {
             ctx->SetRef("##MainMenuBar");
-            ctx->MenuClick("View/Fit display window");
+            ctx->MenuClick("View/Fit/Fit display window");
             ctx->SetRef("");
         }
 
@@ -602,7 +602,7 @@ void RegisterTests_Screenshots(ImGuiTestEngine *engine)
         IM_CHECK(img != nullptr);
 
         ctx->SetRef("##MainMenuBar");
-        ctx->MenuClick("View/Fit display window");
+        ctx->MenuClick("View/Fit/Fit display window");
         ctx->SetRef("");
 
         *hdrview()->action("Show History window").p_selected = true;

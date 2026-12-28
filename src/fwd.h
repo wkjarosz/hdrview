@@ -131,6 +131,17 @@ inline const char *target_name(Target_ t)
     }
 }
 
+using ViewWindow = int;
+/// The part of the image that a fit or fill command shows; see view_fit.h.
+enum ViewWindow_ : ViewWindow
+{
+    ViewWindow_Display = 0,
+    ViewWindow_Data,
+    ViewWindow_Selection,
+
+    ViewWindow_COUNT
+};
+
 using MouseMode = int;
 /// The tools the mouse can be in, in the order the Tools menu and the tool palette list them; see edit/tool.h.
 enum MouseMode_ : MouseMode

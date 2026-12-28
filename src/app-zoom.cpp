@@ -50,41 +50,31 @@ void HDRViewApp::set_zoom(float zoom)
     m_zoom = std::isfinite(zoom) ? clamp(zoom, MIN_ZOOM, MAX_ZOOM) : 1.f;
 }
 
-void HDRViewApp::fit_display_window()
+void HDRViewApp::fit_window(const Box2f &window, bool fill)
 {
-    if (auto img = current_image())
-    {
-        set_zoom(minelem(viewport_size() / img->display_window.size()));
-        center();
-    }
-}
-
-void HDRViewApp::fit_window(const Box2f &window)
-{
-    set_zoom(minelem(viewport_size() / window.size()));
+    const float2 ratios = viewport_size() / window.size();
+    set_zoom(fill ? maxelem(ratios) : minelem(ratios));
     reposition_pixel_to_vp_pos(viewport_size() / 2.f, window.center());
 }
 
-void HDRViewApp::fit_data_window()
+void HDRViewApp::fit_view(ViewWindow window, bool fill)
 {
-    if (auto img = current_image())
-        fit_window(Box2f{img->data_window});
-}
-
-void HDRViewApp::fit_selection()
-{
-    if (current_image() && m_roi.has_volume())
-        fit_window(Box2f{m_roi});
+    auto img = current_image();
+    if (!img)
+        return;
+    const Box2i box = window == ViewWindow_Display ? img->display_window
+                      : window == ViewWindow_Data  ? img->data_window
+                                                   : m_roi;
+    if (box.has_volume())
+        fit_window(Box2f{box}, fill);
 }
 
 void HDRViewApp::auto_fit_viewport()
 {
-    if (m_auto_fit_display)
-        fit_display_window();
-    if (m_auto_fit_data)
-        fit_data_window();
-    if (m_auto_fit_selection)
-        fit_selection();
+    for (bool fill : {false, true})
+        for (ViewWindow w = 0; w < ViewWindow_COUNT; ++w)
+            if (m_fit.automatic[fill][w])
+                fit_view(w, fill);
 }
 
 float HDRViewApp::zoom_level() const { return log(m_zoom * pixel_ratio()) / log(m_zoom_sensitivity); }

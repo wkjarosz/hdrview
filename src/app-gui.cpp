@@ -502,12 +502,16 @@ void HDRViewApp::draw_menus()
         MenuItem(action("Zoom out"));
         MenuItem(action("Center"));
         MenuItem(action("100%"));
-        MenuItem(action("Fit display window"));
-        MenuItem(action("Auto fit display window"));
-        MenuItem(action("Fit data window"));
-        MenuItem(action("Auto fit data window"));
-        MenuItem(action("Fit selection"));
-        MenuItem(action("Auto fit selection"));
+        for (bool fill : {false, true})
+            if (ImGui::BeginMenu(fill ? "Fill" : "Fit"))
+            {
+                for (ViewWindow w = 0; w < ViewWindow_COUNT; ++w)
+                {
+                    MenuItem(action(ViewFit::action_name(false, fill, w)));
+                    MenuItem(action(ViewFit::action_name(true, fill, w)));
+                }
+                ImGui::EndMenu();
+            }
         MenuItem(action("Mirror view horizontally"));
         MenuItem(action("Mirror view vertically"));
 

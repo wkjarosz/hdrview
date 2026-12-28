@@ -114,7 +114,7 @@ EditContext HDRViewApp::edit_context(ImagePtr img)
 
         // the view framed an image of a different size, unless a preview already framed the result
         if (extent == EditExtent_Structure)
-            fit_display_window();
+            fit_view(ViewWindow_Display, false);
     };
 
     const ImagePtr    subject_image = ctx.image;

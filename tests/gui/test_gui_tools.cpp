@@ -509,7 +509,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             IM_CHECK(approx(app->pixel_at_app_pos(at), pinned, 1e-2f));
         }
 
-        tool.load(json{{"scrubby", true}});
+        ctx->ItemClick(("//##Top_2123243/" + std::string(ICON_MY_SCRUB) + "##Drag0").c_str());
         for (float direction : {1.f, -1.f})
         {
             app->set_zoom(3.f);
@@ -525,7 +525,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
 
         // The region's center moves to the viewport's, and its tighter side fills the viewport, in every flip. Escape
         // abandons a region.
-        tool.load(json{{"scrubby", false}});
+        ctx->ItemClick(("//##Top_2123243/" + std::string(ICON_MY_SELECT) + "##Drag1").c_str());
         FlipState flip;
         for (int f = 0; f < 4; ++f)
         {
@@ -548,6 +548,96 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             IM_CHECK(approx(app->pixel_at_vp_pos(0.5f * vp), middle, 0.5f));
             IM_CHECK_LT(std::abs(app->zoom() / (2.f * std::min(vp.x / by.x, vp.y / by.y)) - 1.f), 0.02f);
         }
+    };
+
+    // Fit shows all of a window and Fill covers the viewport with it, both centered, from the options bar and from the
+    // View menu. Auto repeats the last of them after the view changes, until the user zooms.
+    t           = IM_REGISTER_TEST(engine, "tools", "fit and fill frame each window, once or automatically");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        auto *app = hdrview();
+        IM_CHECK(load_fixture(ctx));
+        const OnExit restore{[app, ctx]
+                             {
+                                 for (bool fill : {false, true})
+                                     for (ViewWindow w = 0; w < ViewWindow_COUNT; ++w)
+                                         *app->action(ViewFit::action_name(true, fill, w)).p_selected = false;
+                                 ctx->SetRef("//##Top_2123243");
+                                 ctx->ComboClick("##FitWindow/Display window");
+                                 ctx->SetRef("");
+                                 app->toolbox().select(MouseMode_PanZoom);
+                                 reset_view_controls(ctx);
+                             }};
+        // three windows with different sizes, shapes and centers
+        auto        img  = app->current_image();
+        const Box2i data = img->data_window;
+        on_main_thread(ctx,
+                       [img, data] { img->display_window = Box2i{data.min - int2{8, 2}, data.max + int2{30, 5}}; });
+        const Box2i selection{data.min + 1, data.min + int2{3, 9}};
+        app->set_selection(selection);
+        app->toolbox().select(MouseMode_Zoom);
+        ctx->Yield(2);
+
+        // whether the view centers a window and shows all of it, or covers the viewport with it, as tightly as it can
+        auto frames = [app](const Box2i &box, bool fill)
+        {
+            const float2 size = float2(box.size()) * app->zoom() / app->viewport_size();
+            return std::abs((fill ? la::minelem(size) : la::maxelem(size)) - 1.f) < 1e-3f &&
+                   approx(app->pixel_at_vp_pos(0.5f * app->viewport_size()), Box2f{box}.center(), 1e-2f);
+        };
+        auto disturb = [app, ctx]
+        {
+            app->set_zoom(1.5f);
+            app->reposition_pixel_to_vp_pos(float2{0.f}, float2{0.f});
+            ctx->Yield(2);
+        };
+
+        ctx->SetRef("//##Top_2123243");
+        const Box2i windows[] = {img->display_window, data, selection};
+        const char *names[]   = {"Display window", "Data window", "Selection"};
+        for (ViewWindow w = 0; w < ViewWindow_COUNT; ++w)
+        {
+            ctx->ComboClick((std::string("##FitWindow/") + names[w]).c_str());
+            for (bool fill : {false, true})
+            {
+                ctx->LogInfo("%s", ViewFit::action_name(false, fill, w).c_str());
+                disturb();
+                ctx->ItemClick(fill ? "Fill" : "Fit");
+                ctx->Yield(2);
+                IM_CHECK(frames(windows[w], fill));
+                disturb(); // a single fit does not repeat
+                IM_CHECK(!frames(windows[w], fill));
+
+                on_main_thread(ctx, [app, w, fill] { app->action(ViewFit::action_name(false, fill, w)).callback(); });
+                IM_CHECK(frames(windows[w], fill));
+            }
+        }
+
+        // Auto starts with the last button used, and then follows the other options
+        for (bool fill : {false, true})
+        {
+            ctx->ItemClick(fill ? "Fill" : "Fit");
+            ctx->ItemClick("Auto");
+            disturb();
+            IM_CHECK(frames(selection, fill));
+            ctx->ItemClick("Auto");
+            disturb();
+            IM_CHECK(!frames(selection, fill));
+        }
+        ctx->ItemClick("Auto");
+        ctx->ItemClick("Fit");
+        disturb();
+        IM_CHECK(frames(selection, false));
+        ctx->ComboClick("##FitWindow/Data window");
+        disturb();
+        IM_CHECK(frames(data, false));
+
+        // a click with the tool zooms, which turns Auto off
+        ctx->MouseMoveToPos(ImVec2(app->app_pos_at_vp_pos(0.5f * app->viewport_size())));
+        ctx->MouseClick(ImGuiMouseButton_Left);
+        ctx->Yield(2);
+        IM_CHECK(!*app->action(ViewFit::action_name(true, false, ViewWindow_Data)).p_selected);
+        IM_CHECK(!frames(data, false));
     };
 
     // On a touch screen the first finger of a pinch is a press until the second one lands, so every tool must undo

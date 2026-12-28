@@ -1183,9 +1183,7 @@ json HDRViewApp::build_session_manifest(const std::function<string(ConstImagePtr
     view["zoom"]               = m_zoom;
     view["translate"]          = m_translate;
     view["flip"]               = m_flip;
-    view["auto_fit_display"]   = m_auto_fit_display;
-    view["auto_fit_data"]      = m_auto_fit_data;
-    view["auto_fit_selection"] = m_auto_fit_selection;
+    m_fit.save_session(view);
     view["draw_grid"]          = m_draw_grid;
     view["draw_pixel_info"]    = m_draw_pixel_info;
     view["clip_warnings"]      = m_clip_warnings;
@@ -1623,9 +1621,7 @@ void HDRViewApp::finish_loading_session()
     set_zoom(view.value<float>("zoom", m_zoom));
     m_translate          = view.value<float2>("translate", m_translate);
     m_flip               = view.value<bool2>("flip", m_flip);
-    m_auto_fit_display   = view.value<bool>("auto_fit_display", m_auto_fit_display);
-    m_auto_fit_data      = view.value<bool>("auto_fit_data", m_auto_fit_data);
-    m_auto_fit_selection = view.value<bool>("auto_fit_selection", m_auto_fit_selection);
+    m_fit.load_session(view);
     m_draw_grid          = view.value<bool>("draw_grid", m_draw_grid);
     m_draw_pixel_info    = view.value<bool>("draw_pixel_info", m_draw_pixel_info);
     // "draw_clip_warnings" is the older key, a single toggle for both ends; we read it as a fallback so that
