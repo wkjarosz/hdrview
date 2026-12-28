@@ -136,12 +136,13 @@ static void apply_hdrview_dark_theme(const Accent &accent)
 }
 
 /// The gray palette and orange accent of Momo Dark, a Blender theme based on Modo.
-static void apply_momo_theme()
+static void apply_modo_dark_theme()
 {
     apply_hdrview_dark_theme(orange_accent);
 
     ImGuiStyle &style        = ImGui::GetStyle();
     style.TabBarOverlineSize = 2.f;
+    style.MenuItemRounding   = 4.f;
 
     ImVec4 *colors                             = style.Colors;
     colors[ImGuiCol_Text]                      = rgb(0xdddddd);
@@ -188,14 +189,18 @@ static void apply_blender_dark_theme()
 {
     apply_hdrview_dark_theme(blue_accent);
 
-    ImVec4 *colors                         = ImGui::GetStyle().Colors;
+    // Blender outlines a button in the color of the panel behind it, so the outline does not show
+    ImGuiStyle &style      = ImGui::GetStyle();
+    style.FrameBorderSize  = 0.f;
+    style.MenuItemRounding = 4.f;
+
+    ImVec4 *colors                         = style.Colors;
     colors[ImGuiCol_Text]                  = rgb(0xe6e6e6);
     colors[ImGuiCol_TextDisabled]          = rgb(0x989898);
-    colors[ImGuiCol_WindowBg]              = rgb(0x303030);
+    colors[ImGuiCol_WindowBg]              = rgb(0x3d3d3d);
     colors[ImGuiCol_ChildBg]               = rgb(0x282828);
     colors[ImGuiCol_PopupBg]               = rgb(0x181818);
-    colors[ImGuiCol_Border]                = rgb(0x3d3d3d);
-    colors[ImGuiCol_BorderShadow]          = rgb(0x000000, 0.15f);
+    colors[ImGuiCol_Border]                = rgb(0x242424);
     colors[ImGuiCol_FrameBg]               = rgb(0x1d1d1d);
     colors[ImGuiCol_FrameBgHovered]        = rgb(0x2b2b2b);
     colors[ImGuiCol_FrameBgActive]         = rgb(0x181818);
@@ -203,7 +208,7 @@ static void apply_blender_dark_theme()
     colors[ImGuiCol_TitleBgActive]         = rgb(0x1d1d1d);
     colors[ImGuiCol_TitleBgCollapsed]      = rgb(0x1d1d1d);
     colors[ImGuiCol_MenuBarBg]             = rgb(0x181818);
-    colors[ImGuiCol_ScrollbarBg]           = rgb(0x303030);
+    colors[ImGuiCol_ScrollbarBg]           = rgb(0x3d3d3d);
     colors[ImGuiCol_ScrollbarGrab]         = rgb(0x545454);
     colors[ImGuiCol_ScrollbarGrabHovered]  = rgb(0x656565);
     colors[ImGuiCol_ScrollbarGrabActive]   = rgb(0x797979);
@@ -216,20 +221,20 @@ static void apply_blender_dark_theme()
     colors[ImGuiCol_Header]                = rgb(0x334d80);
     colors[ImGuiCol_HeaderHovered]         = rgb(0x4772b3);
     colors[ImGuiCol_HeaderActive]          = rgb(0x5680c2);
-    colors[ImGuiCol_Separator]             = rgb(0x3d3d3d);
+    colors[ImGuiCol_Separator]             = rgb(0x2a2a2a);
     colors[ImGuiCol_SeparatorActive]       = rgb(0x4772b3);
     colors[ImGuiCol_ResizeGripActive]      = rgb(0x4772b3);
     colors[ImGuiCol_InputTextCursor]       = rgb(0x71a8ff);
     colors[ImGuiCol_Tab]                   = rgb(0x1d1d1d);
-    colors[ImGuiCol_TabHovered]            = rgb(0x3d3d3d);
-    colors[ImGuiCol_TabSelected]           = rgb(0x303030);
+    colors[ImGuiCol_TabHovered]            = rgb(0x545454);
+    colors[ImGuiCol_TabSelected]           = rgb(0x3d3d3d);
     colors[ImGuiCol_TabDimmed]             = rgb(0x1d1d1d);
-    colors[ImGuiCol_TabDimmedSelected]     = rgb(0x303030);
+    colors[ImGuiCol_TabDimmedSelected]     = rgb(0x3d3d3d);
     colors[ImGuiCol_DockingPreview]        = rgb(0x4772b3);
     colors[ImGuiCol_DockingEmptyBg]        = rgb(0x161616);
-    colors[ImGuiCol_TableHeaderBg]         = rgb(0x3d3d3d);
+    colors[ImGuiCol_TableHeaderBg]         = rgb(0x303030);
     colors[ImGuiCol_TableBorderStrong]     = rgb(0x161616);
-    colors[ImGuiCol_TableBorderLight]      = rgb(0x3d3d3d);
+    colors[ImGuiCol_TableBorderLight]      = rgb(0x303030);
     colors[ImGuiCol_TableRowBgAlt]         = rgb(0xffffff, 0.02f);
     colors[ImGuiCol_TextLink]              = rgb(0x6fa9e6);
     colors[ImGuiCol_TextSelectedBg]        = rgb(0x4772b3);
@@ -330,12 +335,13 @@ static void apply_hdrview_light_theme()
 
 /// The blue-gray palette and orange accent of Momo Light, a Blender theme based on Modo.
 /** Momo Light draws light text on its darkest panels. We have one text color, so we leave those panels out. */
-static void apply_momo_light_theme()
+static void apply_modo_light_theme()
 {
     apply_hdrview_light_theme();
 
     ImGuiStyle &style        = ImGui::GetStyle();
     style.TabBarOverlineSize = 2.f;
+    style.MenuItemRounding   = 4.f;
 
     ImVec4 *colors                             = style.Colors;
     colors[ImGuiCol_Text]                      = rgb(0x212121);
@@ -394,7 +400,10 @@ static void apply_blender_light_theme()
 {
     apply_hdrview_light_theme();
 
-    ImVec4 *colors                         = ImGui::GetStyle().Colors;
+    ImGuiStyle &style      = ImGui::GetStyle();
+    style.MenuItemRounding = 4.f;
+
+    ImVec4 *colors                         = style.Colors;
     colors[ImGuiCol_Text]                  = rgb(0x1a1a1a);
     colors[ImGuiCol_TextDisabled]          = rgb(0x1a1a1a, 0.5f);
     colors[ImGuiCol_WindowBg]              = rgb(0xb3b3b3);
@@ -447,15 +456,15 @@ const char *Theme::name(int t)
     if (t >= 0 && t < ImGuiTheme::ImGuiTheme_Count)
         return ImGuiTheme::ImGuiTheme_Name((ImGuiTheme::ImGuiTheme_)t);
     else if (t == DARK_THEME)
-        return "HDRView dark";
+        return "HDRView dark (blue)";
     else if (t == LIGHT_THEME)
         return "HDRView light";
     else if (t == ORANGE_THEME)
-        return "HDRView orange";
-    else if (t == MOMO_THEME)
-        return "HDRView orange (Momo)";
-    else if (t == MOMO_LIGHT_THEME)
-        return "HDRView orange (Momo light)";
+        return "HDRView dark (orange)";
+    else if (t == MODO_DARK_THEME)
+        return "Modo dark";
+    else if (t == MODO_LIGHT_THEME)
+        return "Modo light";
     else if (t == BLENDER_DARK_THEME)
         return "Blender dark";
     else if (t == BLENDER_LIGHT_THEME)
@@ -484,10 +493,10 @@ static void apply(int theme)
         apply_hdrview_dark_theme(blue_accent);
     else if (theme == Theme::ORANGE_THEME)
         apply_hdrview_dark_theme(orange_accent);
-    else if (theme == Theme::MOMO_THEME)
-        apply_momo_theme();
-    else if (theme == Theme::MOMO_LIGHT_THEME)
-        apply_momo_light_theme();
+    else if (theme == Theme::MODO_DARK_THEME)
+        apply_modo_dark_theme();
+    else if (theme == Theme::MODO_LIGHT_THEME)
+        apply_modo_light_theme();
     else if (theme == Theme::BLENDER_DARK_THEME)
         apply_blender_dark_theme();
     else if (theme == Theme::BLENDER_LIGHT_THEME)
@@ -547,6 +556,8 @@ void Theme::load(json j)
 
     auto name = j["theme"].get<string>();
     spdlog::info("Restoring theme: '{}'", name);
+    if (name == "HDRView dark") // another name for the blue one
+        name = Theme::name(DARK_THEME);
     int ours = LIGHT_THEME;
     while (ours <= DARK_THEME && name != Theme::name(ours)) ++ours;
     if (ours <= DARK_THEME)
@@ -612,6 +623,7 @@ void Theme::load(json j)
             read_float2("ItemInnerSpacing", style.ItemInnerSpacing);
             read_float1("IndentSpacing", style.IndentSpacing);
             read_float2("CellPadding", style.CellPadding);
+            read_float1("MenuItemRounding", style.MenuItemRounding);
             read_float1("ScrollbarSize", style.ScrollbarSize);
             read_float1("ScrollbarRounding", style.ScrollbarRounding);
             read_float1("GrabMinSize", style.GrabMinSize);
@@ -703,6 +715,7 @@ void Theme::save(json &j, float dpiWindowSizeFactor) const
     j_style["ItemInnerSpacing"]            = {style.ItemInnerSpacing.x, style.ItemInnerSpacing.y};
     j_style["IndentSpacing"]               = style.IndentSpacing;
     j_style["CellPadding"]                 = {style.CellPadding.x, style.CellPadding.y};
+    j_style["MenuItemRounding"]            = style.MenuItemRounding;
     j_style["ScrollbarSize"]               = style.ScrollbarSize;
     j_style["ScrollbarRounding"]           = style.ScrollbarRounding;
     j_style["GrabMinSize"]                 = style.GrabMinSize;

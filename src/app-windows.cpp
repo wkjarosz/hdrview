@@ -972,8 +972,8 @@ void HDRViewApp::draw_file_window()
     const float button_gap = ImGui::GetStyle().ItemInnerSpacing.x;
 
     bool show_button = m_file_filter.IsActive() || m_channel_filter.IsActive(); // save here to avoid flicker
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x - 3.f * button_size.x -
-                            2.f * button_gap);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x - 4.f * button_size.x +
+                            ImGui::GetStyle().FrameBorderSize - 2.f * button_gap);
     ImGui::SetNextItemAllowOverlap();
     if (ImGui::InputTextWithHint("##file filter", ICON_MY_FILTER " Filter 'file pattern:channel pattern'",
                                  filter_buffer, IM_ARRAYSIZE(filter_buffer)))
@@ -1020,11 +1020,11 @@ void HDRViewApp::draw_file_window()
     ImGui::Tooltip("Show only the unique portion of each file name.");
 
     ImGui::SameLine(0.f, button_gap);
-    if (ImGui::IconButton(m_left_align_names ? ICON_MY_ALIGN_NAMES_LEFT "##align names button"
-                                             : ICON_MY_ALIGN_NAMES_RIGHT "##align names button"))
-        m_left_align_names = !m_left_align_names;
-    ImGui::Tooltip(m_left_align_names ? "Click to right-align file names, cutting long names off at the left."
-                                      : "Click to left-align file names, cutting long names off at the right.");
+    bool right_align = !m_left_align_names;
+    if (ImGui::IconSwitch("Align names", right_align, {ICON_MY_ALIGN_NAMES_LEFT, ICON_MY_ALIGN_NAMES_RIGHT},
+                          {"Left-align file names, cutting long names off at the right.",
+                           "Right-align file names, cutting long names off at the left."}))
+        m_left_align_names = !right_align;
 
     static const string s_view_mode_icons[] = {ICON_MY_NO_CHANNEL_GROUP, ICON_MY_LIST_VIEW, ICON_MY_TREE_VIEW};
 

@@ -295,3 +295,24 @@ TEST_CASE("A selection's outline surrounds it, and lines up with the border of t
         CHECK(b.max_y - hi.y == doctest::Approx(outside));
     }
 }
+
+TEST_CASE("A log message's color is readable on any background on which the text color is")
+{
+    const ImVec4 white{1.f, 1.f, 1.f, 1.f}, black{0.f, 0.f, 0.f, 1.f}, green{0.f, 1.f, 0.f, 1.f},
+        blue{0.f, 0.f, 1.f, 1.f};
+
+    // green has a contrast of 15.3 with black and 1.4 with white, and blue of 2.4 with black and 8.6 with white
+    const auto same = [](const ImVec4 &a, const ImVec4 &b) { return a.x == b.x && a.y == b.y && a.z == b.z; };
+    CHECK(same(ImGui::ReadableColor(green, black, white), green));
+    CHECK(same(ImGui::ReadableColor(blue, white, black), blue));
+
+    // on the other background we darken green, and lighten blue, but both stay recognizable
+    const ImVec4 dark = ImGui::ReadableColor(green, white, black), light = ImGui::ReadableColor(blue, black, white);
+    // by WCAG's definition, #00AB00 is the brightest pure green with a contrast of 3 with white
+    CHECK(dark.y < 0xb0 / 255.f);
+    CHECK(dark.y > 0x80 / 255.f);
+    CHECK(dark.x == 0.f);
+    CHECK(light.x > 0.f);
+    CHECK(light.x < 0.5f);
+    CHECK(light.z == 1.f);
+}

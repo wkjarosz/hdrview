@@ -59,7 +59,8 @@ public:
     void set_level(spdlog::level::level_enum level);
 
     void  set_level_color(spdlog::level::level_enum level, ImU32 color);
-    ImU32 get_level_color(spdlog::level::level_enum level);
+    /// The color of \p level's messages, adjusted to be readable on the style color \p background.
+    ImU32 get_level_color(spdlog::level::level_enum level, ImGuiCol background = ImGuiCol_FrameBg);
 
     /// snapshot of the highest-severity activity logged since the last mark_log_seen()
     BadgeState badge_state() { return m_ringbuffer_sink->badge_state(); }
@@ -91,6 +92,9 @@ void SetLogVerbosity(spdlog::level::level_enum level);
 
 // icon representing a given spdlog level, from the app's active icon set
 const char *LogLevelIcon(spdlog::level::level_enum level);
+
+/// \p color, or if its contrast with \p background is below 3 to 1, a mix with \p text that reaches that.
+ImVec4 ReadableColor(const ImVec4 &color, const ImVec4 &background, const ImVec4 &text);
 
 ImVec2 IconSize();
 ImVec2 IconButtonSize();

@@ -746,6 +746,13 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                                loaded.load(j);
                                if (!(loaded == theme))
                                    errors += std::string(saved.name()) + " loads as " + loaded.name() + "\n";
+                               // the blue theme also loads by its shorter name
+                               if (theme == Theme::DARK_THEME)
+                               {
+                                   loaded.load(json{{"theme", "HDRView dark"}});
+                                   if (!(loaded == theme))
+                                       errors += std::string("HDRView dark loads as ") + loaded.name() + "\n";
+                               }
                            });
             for (int mode = 0; mode < MouseMode_COUNT; ++mode)
             {

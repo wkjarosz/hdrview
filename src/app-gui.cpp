@@ -111,11 +111,6 @@ void HDRViewApp::draw_status_bar()
         bool show_badge  = has_unseen && badge.level >= spdlog::level::warn;
         bool log_visible = m_log_window && m_log_window->isVisible;
 
-        // the leading icon identifies the log (matching the Log window's menu-bar toggle icon) and is always an
-        // active button; only the message after it has a severity color and icon
-        const string open_icon  = ICON_MY_LOG_WINDOW;
-        const ImU32  open_color = ImGui::GetColorU32(ImGuiCol_Text);
-
         const float inner_spacing = ImGui::GetStyle().ItemInnerSpacing.x;
         const float max_msg_w     = EmSize(15.f);
 
@@ -123,7 +118,7 @@ void HDRViewApp::draw_status_bar()
         ImU32  msg_color = 0;
         if (show_badge)
         {
-            msg_color = ImGui::GlobalSpdLogWindow().get_level_color(badge.level);
+            msg_color = ImGui::GlobalSpdLogWindow().get_level_color(badge.level, ImGuiCol_WindowBg);
 
             // truncated to a fixed width, not to the space remaining on the line, so the message's width depends
             // only on the badge's state
@@ -138,47 +133,40 @@ void HDRViewApp::draw_status_bar()
                                   shown.empty() ? "" : (" " + shown + ellipsis));
         }
 
-        // laid out and drawn manually, since the leading icon and the message have different colors within one
-        // clickable region
-        const ImVec2 open_size = ImGui::CalcTextSize(open_icon.c_str());
-        const ImVec2 msg_size  = show_badge ? ImGui::CalcTextSize(message.c_str()) : ImVec2(0.f, 0.f);
-        const ImVec2 btn_size(open_size.x + (show_badge ? inner_spacing + msg_size.x : 0.f) +
-                                  2 * ImGui::GetStyle().FramePadding.x,
-                              ImGui::GetFrameHeight());
+        // The status bar is shorter than a frame, and so is the toggle. The message after it is a second button.
+        const float  pad = 2.f * ImGui::GetStyle().FramePadding.x;
+        const ImVec2 toggle_size(ImGui::CalcTextSize(ICON_MY_LOG_WINDOW).x + pad, ImGui::GetFrameHeight());
 
         // reserve room for the widest case (an icon-prefixed count plus a full-width message), so the content
         // after it stays at the same x as the badge's state changes
         badge_x    = ImGui::GetCursorPosX();
-        reserved_w = open_size.x + inner_spacing + ImGui::CalcTextSize(ICON_MY_LOG_LEVEL_ERROR " 999").x + max_msg_w +
-                     2 * ImGui::GetStyle().FramePadding.x;
+        reserved_w =
+            toggle_size.x + inner_spacing + ImGui::CalcTextSize(ICON_MY_LOG_LEVEL_ERROR " 999").x + max_msg_w + pad;
 
-        bool clicked = ImGui::FlatButton("##log_badge", log_visible, btn_size);
-
-        ImVec2       btn_min = ImGui::GetItemRectMin();
-        const float2 left    = {btn_min.x + ImGui::GetStyle().FramePadding.x,
-                                (btn_min.y + ImGui::GetItemRectMax().y) * 0.5f};
-        ImGui::AddTextAligned(ImGui::GetWindowDrawList(), left, open_color, open_icon, {0.f, 0.5f});
+        const string unseen = fmt::format("{} unseen log message{}.", badge.count, badge.count > 1 ? "s" : "");
+        bool         show   = log_visible;
+        bool         open   = ImGui::IconButton(ICON_MY_LOG_WINDOW "##log_badge", &show, toggle_size) && show;
+        ImGui::Tooltip(fmt::format("{} Click to {} the Log window.", has_unseen ? unseen : "No new log messages.",
+                                   log_visible ? "hide" : "show")
+                           .c_str());
         if (show_badge)
-            ImGui::AddTextAligned(ImGui::GetWindowDrawList(), left + float2{open_size.x + inner_spacing, 0.f},
-                                  msg_color, message, {0.f, 0.5f});
-
-        ImGui::Tooltip(has_unseen ? fmt::format("{} unseen log message{}. Click to view in the Log window.",
-                                                badge.count, badge.count > 1 ? "s" : "")
-                                        .c_str()
-                                  : "No new log messages. Click to open the Log window.");
-
-        if (clicked && m_log_window)
         {
-            if (log_visible)
-                m_log_window->isVisible = false;
-            else
-            {
-                m_log_window->isVisible              = true;
-                m_log_window->focusWindowAtNextFrame = true;
-                if (has_unseen)
-                    ImGui::GlobalSpdLogWindow().scroll_to(badge.seq);
-            }
+            ImGui::SameLine(0.f, inner_spacing);
+            ImGui::PushStyleColor(ImGuiCol_Text, msg_color);
+            open |= ImGui::FlatButton((message + "###log_message").c_str(), false, ImVec2(0.f, toggle_size.y));
+            ImGui::PopStyleColor();
+            ImGui::Tooltip((unseen + " Click to view in the Log window.").c_str());
         }
+
+        if (open && m_log_window)
+        {
+            m_log_window->isVisible              = true;
+            m_log_window->focusWindowAtNextFrame = true;
+            if (has_unseen)
+                ImGui::GlobalSpdLogWindow().scroll_to(badge.seq);
+        }
+        else if (!show && m_log_window)
+            m_log_window->isVisible = false;
 
         ImGui::SameLine(badge_x + reserved_w);
     }
@@ -798,17 +786,15 @@ void HDRViewApp::draw_top_toolbar()
         {
             for (int n = 0; n < (int)std::size(m_colormaps); n++)
             {
-                const bool is_selected = (m_colormap_index == n);
+                const bool  is_selected = (m_colormap_index == n);
+                const float width       = ImGui::GetContentRegionAvail().x;
                 if (ImGui::Selectable((string("##") + Colormap::name(m_colormaps[n])).c_str(), is_selected, 0,
                                       ImVec2(0, ImGui::GetFrameHeight())))
                     m_colormap_index = n;
                 ImGui::SameLine(0.f, 0.f);
 
-                ImPlot::ColormapButton(
-                    Colormap::name(m_colormaps[n]),
-                    ImVec2(tonemap_width - ImGui::IconButtonSize().x - ImGui::GetStyle().ItemInnerSpacing.x,
-                           ImGui::GetFrameHeight()),
-                    m_colormaps[n]);
+                ImPlot::ColormapButton(Colormap::name(m_colormaps[n]), ImVec2(width, ImGui::GetFrameHeight()),
+                                       m_colormaps[n]);
 
                 // Set the initial focus when opening the combo (scrolling + keyboard navigation focus)
                 if (is_selected)

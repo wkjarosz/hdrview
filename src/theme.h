@@ -10,10 +10,10 @@
 struct Theme
 {
     // our own themes, from LIGHT_THEME to DARK_THEME in the order that menus list them
-    static constexpr int DARK_THEME          = -1; // Dark theme
+    static constexpr int DARK_THEME          = -1; // Dark theme with a blue accent
     static constexpr int ORANGE_THEME        = -2; // Dark theme with Modo's orange as its accent
-    static constexpr int MOMO_THEME          = -3; // Orange theme with the grays of the Blender theme Momo Dark
-    static constexpr int MOMO_LIGHT_THEME    = -4; // The blue-grays and orange of the Blender theme Momo Light
+    static constexpr int MODO_DARK_THEME     = -3; // The grays and orange of Momo Dark, a Blender theme based on Modo
+    static constexpr int MODO_LIGHT_THEME    = -4; // The blue-grays and orange of Momo Light, its light variant
     static constexpr int BLENDER_DARK_THEME  = -5; // The colors of Blender's default dark theme
     static constexpr int BLENDER_LIGHT_THEME = -6; // The colors of Blender's light theme
     static constexpr int LIGHT_THEME         = -7; // Light theme

@@ -2,12 +2,17 @@
     \author Wojciech Jarosz
 
     View-menu actions (zoom, the toggles, the exposure and gamma steps, the tonemap reset) and the toolbar's
-    exposure slider.
+    exposure slider, and the status bar's log button.
 */
 
 #include "app.h"
+#include "fonts.h"
 #include "image.h"
+#include "imgui_ext.h"
 #include "test_gui_registry.h"
+
+#include <hello_imgui/hello_imgui.h>
+#include <spdlog/spdlog.h>
 
 #include <cmath>
 #include <string>
@@ -196,5 +201,40 @@ void RegisterTests_View(ImGuiTestEngine *engine)
         ctx->SetRef("##Top_2123243");
         ctx->ItemInputValue("##ExposureSlider", target_exposure);
         IM_CHECK_EQ(hdrview()->exposure(), target_exposure);
+    };
+
+    // The status bar's log button shows and hides the Log window, and an unseen warning beside it opens the window
+    t           = IM_REGISTER_TEST(engine, "view", "the status bar shows and hides the log");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        auto        *params  = HelloImGui::GetRunnerParams();
+        auto        *log     = params->dockingParams.dockableWindowOfName("Log");
+        bool        &bar     = params->imGuiWindowParams.showStatusBar;
+        const bool   had_bar = bar, had_log = log->isVisible;
+        const OnExit restore{[&]
+                             {
+                                 bar            = had_bar;
+                                 log->isVisible = had_log;
+                             }};
+        bar            = true;
+        log->isVisible = false;
+        ctx->Yield(3);
+
+        const char *button = "//StatusBar/" ICON_MY_LOG_WINDOW "##log_badge";
+        ctx->ItemClick(button);
+        ctx->Yield(2);
+        IM_CHECK(log->isVisible);
+        ctx->ItemClick(button);
+        ctx->Yield(2);
+        IM_CHECK(!log->isVisible);
+
+        // the tests do not attach the window's sink to the logger
+        ImGui::GlobalSpdLogWindow().sink()->log(
+            spdlog::details::log_msg("", spdlog::level::warn, "A warning from the status bar test"));
+        ctx->Yield(3);
+        ctx->ItemClick("//StatusBar/###log_message");
+        ctx->Yield(3);
+        IM_CHECK(log->isVisible);
+        IM_CHECK(!ctx->ItemExists("//StatusBar/###log_message"));
     };
 }

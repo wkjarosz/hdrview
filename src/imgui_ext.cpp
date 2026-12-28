@@ -99,8 +99,10 @@ void SpdLogWindow::draw(ImFont *console_font, float size)
     const ImVec2 button_size   = IconButtonSize();
     bool         filter_active = m_filter.IsActive(); // save here to avoid flicker
 
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 4 * (button_size.x + ImGui::GetStyle().ItemSpacing.x) -
-                            (button_size.x - ImGui::GetStyle().FrameBorderSize)); // the wrap switch has two buttons
+    // the buttons after the filter are closer to each other than to it, as parts of one control
+    const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x - 3.f * gap -
+                            5.f * button_size.x + ImGui::GetStyle().FrameBorderSize); // the wrap switch has two buttons
     ImGui::SetNextItemAllowOverlap();
     if (ImGui::InputTextWithHint(
             "##log filter",
@@ -117,13 +119,14 @@ void SpdLogWindow::draw(ImFont *console_font, float size)
             m_filter.Clear();
     }
     ImGui::SameLine();
-    ImGui::PushStyleColor(ImGuiCol_Text, m_level_colors.at(current_level));
+    ImGui::PushStyleColor(ImGuiCol_Text, get_level_color(current_level));
     if (ImGui::BeginComboButton("##Log level", s_level_icons[int(current_level)].data()))
     {
         for (int i = 0; i < spdlog::level::n_levels; ++i)
         {
-            ImGui::PushStyleColor(ImGuiCol_Text, i < int(current_level) ? ImGui::GetColorU32(ImGuiCol_TextDisabled)
-                                                                        : m_level_colors.at(i));
+            ImGui::PushStyleColor(ImGuiCol_Text, i < int(current_level)
+                                                     ? ImGui::GetColorU32(ImGuiCol_TextDisabled)
+                                                     : get_level_color(spdlog::level::level_enum(i), ImGuiCol_PopupBg));
             if (ImGui::Selectable(
                     (ICON_MY_GREATER_EQUAL + std::to_string(i) + ": " + s_level_icons[i] + " " + level_names[i].data())
                         .c_str(),
@@ -138,14 +141,14 @@ void SpdLogWindow::draw(ImFont *console_font, float size)
     }
     ImGui::PopStyleColor();
     ImGui::Tooltip("Click to choose the verbosity level.");
-    ImGui::SameLine();
+    ImGui::SameLine(0.f, gap);
     if (ImGui::IconButton(ICON_MY_TRASH_CAN))
         m_ringbuffer_sink->clear_messages();
     ImGui::Tooltip("Clear all messages.");
-    ImGui::SameLine();
+    ImGui::SameLine(0.f, gap);
     ImGui::IconButton(ICON_MY_LOCK, &m_auto_scroll);
     ImGui::Tooltip(m_auto_scroll ? "Turn auto scrolling off." : "Turn auto scrolling on.");
-    ImGui::SameLine();
+    ImGui::SameLine(0.f, gap);
     ImGui::IconSwitch("Wrap", m_wrap_text, {ICON_MY_TEXT_WRAP_OFF, ICON_MY_TEXT_WRAP_ON},
                       {"Show each message on one line.", "Wrap long messages."});
 
@@ -222,7 +225,7 @@ void SpdLogWindow::draw(ImFont *console_font, float size)
                     ImGui::SameLine(0.f, 0.f);
 
                     // insert the colorized text
-                    ImGui::PushStyleColor(ImGuiCol_Text, m_level_colors.at(msg.level));
+                    ImGui::PushStyleColor(ImGuiCol_Text, get_level_color(msg.level));
                     ImGui::TextUnformatted(msg.message.c_str() + msg.color_range_start,
                                            msg.message.c_str() + msg.color_range_end);
                     ImGui::SameLine(0.f, 0.f);
@@ -285,9 +288,12 @@ void SpdLogWindow::set_level_color(spdlog::level::level_enum level, ImU32 color)
 {
     m_level_colors.at(static_cast<size_t>(level)) = color;
 }
-ImU32 SpdLogWindow::get_level_color(spdlog::level::level_enum level)
+ImU32 SpdLogWindow::get_level_color(spdlog::level::level_enum level, ImGuiCol background)
 {
-    return m_level_colors.at(static_cast<size_t>(level));
+    // a background may be translucent, over the window's
+    const ImVec4 over = GetStyleColorVec4(background), under = GetStyleColorVec4(ImGuiCol_WindowBg);
+    const ImVec4 color = ColorConvertU32ToFloat4(m_level_colors.at(static_cast<size_t>(level)));
+    return ColorConvertFloat4ToU32(ReadableColor(color, ImLerp(under, over, over.w), GetStyleColorVec4(ImGuiCol_Text)));
 }
 
 string TruncatedText(const string &text, const string &icon, bool keep_tail, const string &suffix)
@@ -355,6 +361,23 @@ string TruncatedText(const string &text, const string &icon, bool keep_tail, con
     return (cut == begin ? text : ellipsis + string(cut, end)) + suffix;
 };
 
+static float Luminance(const ImVec4 &c)
+{ return 0.2126f * std::pow(c.x, 2.2f) + 0.7152f * std::pow(c.y, 2.2f) + 0.0722f * std::pow(c.z, 2.2f); }
+
+/// The contrast ratio of two opaque colors as WCAG defines it, from 1 to 21.
+static float Contrast(const ImVec4 &a, const ImVec4 &b)
+{
+    const float la = Luminance(a) + 0.05f, lb = Luminance(b) + 0.05f;
+    return std::max(la, lb) / std::min(la, lb);
+}
+
+ImVec4 ReadableColor(const ImVec4 &color, const ImVec4 &background, const ImVec4 &text)
+{
+    ImVec4 mix = color;
+    for (int i = 1; i <= 16 && Contrast(mix, background) < 3.f; ++i) mix = ImLerp(color, text, i / 16.f);
+    return mix;
+}
+
 ImVec2 IconSize() { return CalcTextSize(ICON_MY_WIDEST); }
 
 ImVec2 IconButtonSize()
@@ -373,13 +396,9 @@ static ImVec4 HoveredToggleColor()
 /// The color of the icon on a toggle that is on: the theme's text color, or near black where that is hard to read.
 static ImVec4 ToggleIconColor()
 {
-    const auto luminance = [](const ImVec4 &c)
-    { return 0.2126f * std::pow(c.x, 2.2f) + 0.7152f * std::pow(c.y, 2.2f) + 0.0722f * std::pow(c.z, 2.2f); };
-
     const ImVec4 text = ImGui::GetStyleColorVec4(ImGuiCol_Text);
-    const float  a = luminance(text) + 0.05f, b = luminance(ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive)) + 0.05f;
-    // the text is lighter than the fill, but by a contrast ratio of less than 2
-    return a > b && a < 2.f * b ? ImVec4(0.13f, 0.13f, 0.13f, text.w) : text;
+    const ImVec4 fill = ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive);
+    return Luminance(text) > Luminance(fill) && Contrast(text, fill) < 2.f ? ImVec4(0.13f, 0.13f, 0.13f, text.w) : text;
 }
 
 bool IconButton(const char *icon, bool *v, const ImVec2 &size)
