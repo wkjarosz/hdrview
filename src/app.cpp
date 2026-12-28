@@ -481,6 +481,9 @@ void HDRViewApp::setup_persistence_callbacks(optional<float> force_exposure, opt
         // see platform_utils
         install_navigation_guard();
 #endif
+#if defined(__APPLE__) || defined(__EMSCRIPTEN__)
+        install_trackpad_pinch();
+#endif
 
         spdlog::info("Loading user settings from '{}'", IniSettingsLocation(m_params).value_or("(disabled)"));
 

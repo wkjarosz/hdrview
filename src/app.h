@@ -420,6 +420,8 @@ public:
     void center() { m_translate = float2(0.f, 0.f); }
     /// Centers and zooms the view so that the image's display window fits inside the viewport.
     void fit_display_window();
+    /// Centers and zooms the view so that \p window, in pixel coordinates, fits inside the viewport.
+    void fit_window(const Box2f &window);
     /// Centers and zooms the view so that the image's data window fits inside the viewport.
     void fit_data_window();
     /// Centers and zooms the view so that the selection fits inside the viewport.
@@ -432,6 +434,11 @@ public:
         the same place before and after the zoom.
     */
     void zoom_at_vp_pos(float amount, float2 focus_vp_pos);
+    /// Multiplies the zoom factor by \p scale, keeping the image pixel under \p focus_vp_pos in place.
+    void scale_at_vp_pos(float scale, float2 focus_vp_pos);
+    /// Zooms in (\p direction 1) or out (-1) to the next power of two, keeping the pixel under \p focus_vp_pos in
+    /// place.
+    void zoom_step(int direction, float2 focus_vp_pos);
 
     /// Zoom in to the next power of two
     void zoom_in();

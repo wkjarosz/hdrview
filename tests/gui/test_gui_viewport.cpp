@@ -7,6 +7,7 @@
 
 #include "app.h"
 #include "image.h"
+#include "platform_utils.h"
 #include "test_gui_registry.h"
 
 #include "imgui_test_engine/imgui_te_context.h"
@@ -20,8 +21,6 @@ using namespace hdrview_test;
 
 namespace
 {
-
-bool approx(float2 a, float2 b, float eps = 1e-2f) { return la::maxelem(la::abs(a - b)) < eps; }
 
 /// Gives an image, while in scope, an OpenEXR-style display window: offset, and sized unlike the data window.
 /**
@@ -38,25 +37,6 @@ struct ScopedDisplayWindow
         img->display_window = substitute;
     }
     ~ScopedDisplayWindow() { img->display_window = saved; }
-};
-
-/// Every combination of the two flip axes, so no test below checks only the unflipped case.
-struct FlipState
-{
-    bool &h       = *hdrview()->action("Mirror view horizontally").p_selected;
-    bool &v       = *hdrview()->action("Mirror view vertically").p_selected;
-    bool  saved_h = h, saved_v = v;
-
-    void set(int f)
-    {
-        h = (f & 1) != 0;
-        v = (f & 2) != 0;
-    }
-    ~FlipState()
-    {
-        h = saved_h;
-        v = saved_v;
-    }
 };
 
 } // namespace
@@ -358,6 +338,50 @@ void RegisterTests_Viewport(ImGuiTestEngine *engine)
         IM_CHECK_LT(std::abs(hdrview()->zoom() - 1.f), 1e-4f);
         IM_CHECK_GT(la::length(panned - unmoved), 10.f);
         IM_CHECK(approx(shift_scroll(0.5f, 20), panned, 1.f));
+
+        // When scrolling pans, the image moves the way the wheel does, sideways with Shift, at one rate for both
+        // devices, and Ctrl+scrolling zooms by the same amount as scrolling did.
+        hdrview()->toolbox().scroll_pans = true;
+        scroll(1.f, 1);
+        const float2 down = hdrview()->vp_pos_at_pixel(float2{0.f, 0.f}) - unmoved;
+        IM_CHECK_LT(std::abs(hdrview()->zoom() - 1.f), 1e-4f);
+        IM_CHECK_LT(std::abs(down.x), 1e-3f);
+        IM_CHECK_GT(down.y, 10.f);
+        scroll(0.5f, 20);
+        IM_CHECK(approx(hdrview()->vp_pos_at_pixel(float2{0.f, 0.f}) - unmoved, down, 1.f));
+        // macOS turns a wheel sideways itself while Shift is held, which the test engine imitates, and other systems do
+        // not
+        bool &mac_behavior = ImGui::GetIO().ConfigMacOSXBehaviors;
+        {
+            const OnExit restore{[&mac_behavior, saved = mac_behavior] { mac_behavior = saved; }};
+            for (bool mac : {true, false})
+            {
+                mac_behavior = mac;
+                IM_CHECK(approx(shift_scroll(1.f, 1) - unmoved, float2{down.y, 0.f}, 1.f));
+            }
+        }
+        ctx->KeyDown(ImGuiMod_Ctrl);
+        scroll(1.f, 1);
+        ctx->KeyUp(ImGuiMod_Ctrl);
+        IM_CHECK_LT(std::abs(hdrview()->zoom() - notch), 1e-3f);
+
+        // A pinch on a trackpad zooms about the mouse in either mode, by the factor the fingers spread.
+        for (bool pans : {true, false})
+        {
+            hdrview()->toolbox().scroll_pans = pans;
+            hdrview()->set_zoom(1.f);
+            hdrview()->center();
+            const float2 pinned = hdrview()->pixel_at_app_pos(mouse);
+            on_main_thread(ctx,
+                           []
+                           {
+                               add_trackpad_pinch(1.25f);
+                               add_trackpad_pinch(1.2f);
+                           });
+            ctx->Yield(2);
+            IM_CHECK_LT(std::abs(hdrview()->zoom() - 1.5f), 1e-4f);
+            IM_CHECK(approx(hdrview()->pixel_at_app_pos(mouse), pinned, 1e-2f));
+        }
 
         reset_view_controls(ctx);
     };

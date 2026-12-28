@@ -18,6 +18,7 @@
 #include "fonts.h"
 #include "image.h"
 #include "imgui_ext.h"
+#include "platform_utils.h"
 
 #include <hello_imgui/hello_imgui.h>
 
@@ -32,11 +33,27 @@ ToolContext HDRViewApp::tool_context()
     ctx.show_probes      = &m_draw_watched_pixels;
     ctx.show_annotations = &m_draw_annotations;
     ctx.view             = viewport_transform();
+    ctx.scroll_pans      = &m_toolbox.scroll_pans;
     ctx.hovered          = mouse_over_viewport() && !space_pans() && !m_pinching;
     ctx.pixel_at_app_pos = [this](float2 p) { return pixel_at_app_pos(p); };
     ctx.app_pos_at_pixel = [this](float2 p) { return app_pos_at_pixel(p); };
     ctx.tonemap          = [this](float4 v) { return tonemap_value(v); };
     ctx.preview          = [this](const EditPreview &p) { post_edit_preview(p); };
+    ctx.zoom_by          = [this](float scale, float2 at)
+    {
+        scale_at_vp_pos(scale, vp_pos_at_app_pos(at));
+        cancel_autofit();
+    };
+    ctx.zoom_step = [this](int direction, float2 at)
+    {
+        zoom_step(direction, vp_pos_at_app_pos(at));
+        cancel_autofit();
+    };
+    ctx.zoom_to = [this](const Box2f &region)
+    {
+        fit_window(Box2f{pixel_at_app_pos(region.min), pixel_at_app_pos(region.max)}.make_valid());
+        cancel_autofit();
+    };
     ctx.icon             = [this](const char *icon)
     {
         ImGui::AlignTextToFramePadding();
@@ -51,10 +68,13 @@ ToolContext HDRViewApp::tool_context()
 void HDRViewApp::create_tools()
 {
     m_toolbox.tools.resize(MouseMode_COUNT);
+    m_toolbox.scroll_pans = host_is_apple();
 
     m_toolbox.tools[MouseMode_PanZoom] = make_unique<LambdaTool>(
         Tool::Info{"Pan and zoom", ICON_MY_PAN_ZOOM_TOOL, ImGuiKey_P, "Pan around or zoom into the image."}, nullptr,
         nullptr);
+
+    m_toolbox.tools[MouseMode_Zoom] = make_zoom_tool();
 
     m_toolbox.tools[MouseMode_RectangularSelection] = make_unique<LambdaTool>(
         Tool::Info{"Rectangular select", ICON_MY_SELECT, ImGuiKey_M, "Make a selection in the shape of a rectangle."},

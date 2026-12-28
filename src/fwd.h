@@ -136,6 +136,7 @@ using MouseMode = int;
 enum MouseMode_ : MouseMode
 {
     MouseMode_PanZoom = 0,
+    MouseMode_Zoom,
     MouseMode_RectangularSelection,
     // tools that do not change pixels
     MouseMode_ColorInspector,

@@ -77,6 +77,7 @@ struct ToolContext
     bool       *show_probes      = nullptr; ///< Whether the viewport draws the watched pixels and the measurements
     bool       *show_annotations = nullptr; ///< Whether the viewport draws the annotations
     VgTransform view; ///< The image's placement on screen, and the fonts for its vector overlay
+    bool       *scroll_pans = nullptr; ///< Whether scrolling pans the view; see Toolbox::scroll_pans
     /// Whether the mouse is over the viewport this frame, not over a window or dialog, and not panning with Space.
     bool hovered = false;
 
@@ -85,6 +86,12 @@ struct ToolContext
     std::function<float4(float4)> tonemap;          ///< An image value as the viewport would show it.
     /// Preview an edit in the viewport this frame, before the edit is applied; see EditPreview.
     std::function<void(const EditPreview &)> preview;
+    /** \name Functions that zoom the view, with positions in window coordinates */
+    ///@{
+    std::function<void(float, float2)> zoom_by; ///< Scale the view about a position.
+    std::function<void(int, float2)> zoom_step; ///< Zoom in (1) or out (-1) to the next power of two, about a position.
+    std::function<void(const Box2f &)> zoom_to; ///< Fit a region to the viewport.
+    ///@}
     /// Draw an icon (the tool's or a setting's) in the options bar, on the same line as the next widget.
     std::function<void(const char *)> icon;
 

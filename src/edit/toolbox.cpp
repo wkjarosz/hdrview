@@ -34,6 +34,7 @@ void Toolbox::save(json &j) const
     j["tool palette vertical"] = palette.vertical;
     j["tool palette columns"]  = palette.columns;
     j["tool palette corner"]   = palette.corner;
+    j["scroll pans"]           = scroll_pans;
     j["paint colors"]          = {{"foreground", colors.foreground},
                                   {"background", colors.background},
                                   {"foreground exposure", colors.foreground_exposure},
@@ -49,6 +50,7 @@ void Toolbox::load(const json &j)
     palette.shown    = j.value<bool>("show tool palette", palette.shown);
     palette.vertical = j.value<bool>("tool palette vertical", palette.vertical);
     palette.columns  = std::clamp(j.value<int>("tool palette columns", palette.columns), 0, 2);
+    scroll_pans      = j.value<bool>("scroll pans", scroll_pans);
     palette.corner   = std::clamp(j.value<int>("tool palette corner", palette.corner), 0, 3);
     if (const auto c = j.find("paint colors"); c != j.end() && c->is_object())
     {

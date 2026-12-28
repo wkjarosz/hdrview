@@ -470,6 +470,86 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK(ctx->ItemExists("//##Top_2123243/##ExposureSlider"));
     };
 
+    // The zoom tool: a click steps in or out about the mouse, a scrubby drag zooms about where it began, and otherwise
+    // a drag encloses the region that then fills the viewport.
+    t           = IM_REGISTER_TEST(engine, "tools", "the zoom tool zooms by clicks, scrubbing and regions");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        auto        *app = hdrview();
+        const OnExit restore{[app, ctx]
+                             {
+                                 app->toolbox()[MouseMode_Zoom].load(json{{"scrubby", true}});
+                                 app->toolbox().select(MouseMode_PanZoom);
+                                 reset_view_controls(ctx);
+                                 app->center();
+                             }};
+        IM_CHECK(load_fixture(ctx));
+        Tool &tool = app->toolbox()[MouseMode_Zoom];
+        app->toolbox().select(MouseMode_Zoom);
+
+        // clear of the center, so that zooming about the center instead would move the pixel under the mouse
+        ctx->MouseMoveToPos(ImVec2(app->app_pos_at_vp_pos(app->viewport_size() * float2{0.4f, 0.6f})));
+        const float2 at{ImGui::GetIO().MousePos}; // where the pointer landed, which Dear ImGui rounds
+        for (bool scrubby : {true, false})
+        {
+            tool.load(json{{"scrubby", scrubby}});
+            app->set_zoom(3.f);
+            app->center();
+            ctx->MouseMoveToPos(ImVec2(at));
+            const float2 pinned = app->pixel_at_app_pos(at);
+            ctx->MouseClick(ImGuiMouseButton_Left);
+            ctx->Yield(2);
+            IM_CHECK_EQ(app->zoom(), 4.f);
+            IM_CHECK(approx(app->pixel_at_app_pos(at), pinned, 1e-2f));
+            ctx->KeyDown(ImGuiMod_Alt);
+            ctx->MouseClick(ImGuiMouseButton_Left);
+            ctx->KeyUp(ImGuiMod_Alt);
+            ctx->Yield(2);
+            IM_CHECK_EQ(app->zoom(), 2.f);
+            IM_CHECK(approx(app->pixel_at_app_pos(at), pinned, 1e-2f));
+        }
+
+        tool.load(json{{"scrubby", true}});
+        for (float direction : {1.f, -1.f})
+        {
+            app->set_zoom(3.f);
+            const float2 pinned = app->pixel_at_app_pos(at);
+            ctx->MouseMoveToPos(ImVec2(at));
+            ctx->MouseDown(ImGuiMouseButton_Left);
+            for (float x : {20.f, 60.f, 100.f}) ctx->MouseMoveToPos(ImVec2(at + float2{direction * x, 0.f}));
+            ctx->MouseUp(ImGuiMouseButton_Left);
+            ctx->Yield(2);
+            IM_CHECK_GT(direction * std::log2(app->zoom() / 3.f), 0.5f);
+            IM_CHECK(approx(app->pixel_at_app_pos(at), pinned, 1e-2f));
+        }
+
+        // The region's center moves to the viewport's, and its tighter side fills the viewport, in every flip. Escape
+        // abandons a region.
+        tool.load(json{{"scrubby", false}});
+        FlipState flip;
+        for (int f = 0; f < 4; ++f)
+        {
+            flip.set(f);
+            app->set_zoom(2.f);
+            app->center();
+            const float2 by{60.f, 90.f};
+            const float2 middle = app->pixel_at_app_pos(at + 0.5f * by);
+
+            ctx->MouseMoveToPos(ImVec2(at));
+            ctx->MouseDown(ImGuiMouseButton_Left);
+            ctx->MouseMoveToPos(ImVec2(at + by));
+            ctx->KeyPress(ImGuiKey_Escape);
+            ctx->MouseUp(ImGuiMouseButton_Left);
+            ctx->Yield(2);
+            IM_CHECK_EQ(app->zoom(), 2.f);
+
+            drag(ctx, at, by);
+            const float2 vp = app->viewport_size();
+            IM_CHECK(approx(app->pixel_at_vp_pos(0.5f * vp), middle, 0.5f));
+            IM_CHECK_LT(std::abs(app->zoom() / (2.f * std::min(vp.x / by.x, vp.y / by.y)) - 1.f), 0.02f);
+        }
+    };
+
     // On a touch screen the first finger of a pinch is a press until the second one lands, so every tool must undo
     // what that press did. A stroke that has gone on for a while stays. The brush is not drawn during the pinch.
     t           = IM_REGISTER_TEST(engine, "tools", "a pinch leaves nothing behind from its first finger");
