@@ -15,6 +15,7 @@
 #include <functional>
 #include <limits>
 #include <string>
+#include <utility>
 #include <vector>
 
 /// The whole of \p a, for the cases that are about the filter and not the region.
@@ -315,6 +316,40 @@ float box_reference(const Array2Df &a, int x, int y, int rx, int ry)
 }
 
 } // namespace
+
+TEST_CASE("A blur reads the nearest edge sample beyond the image")
+{
+    // Blurring an image is the same as blurring a copy extended with its edge samples, where the kernel stays
+    // inside. The small images are narrower than the kernels, so one kernel crosses both borders at once.
+    constexpr int pad = 24;
+
+    using Blur                                  = std::function<Array2Df(const Array2Df &, const Box2i &)>;
+    const std::pair<const char *, Blur> blurs[] = {
+        {"gaussian", [](const Array2Df &a, const Box2i &r) { return gaussian_blurred(a, r, 2.5f, 1.5f); }},
+        {"box", [](const Array2Df &a, const Box2i &r) { return box_blurred(a, r, 5, 4); }},
+    };
+
+    for (const int2 size : {int2{40, 30}, int2{5, 7}, int2{1, 9}, int2{9, 1}})
+    {
+        const Array2Df src = noise(size);
+        Array2Df       extended{size + 2 * pad};
+        for (int y = 0; y < extended.height(); ++y)
+            for (int x = 0; x < extended.width(); ++x)
+                extended(x, y) = src(std::clamp(x - pad, 0, size.x - 1), std::clamp(y - pad, 0, size.y - 1));
+
+        for (const auto &[what, blur] : blurs)
+        {
+            CAPTURE(what);
+            CAPTURE(size.x);
+            CAPTURE(size.y);
+            const Array2Df direct = blur(src, whole(src));
+            const Array2Df inside = blur(extended, Box2i{int2{pad}, int2{pad} + size});
+            REQUIRE(direct.size() == inside.size());
+            for (int i = 0; i < direct.num_elements(); ++i)
+                CHECK(direct(i) == doctest::Approx(inside(i)).epsilon(1e-5));
+        }
+    }
+}
 
 TEST_CASE("The sliding-window box matches a direct box average")
 {

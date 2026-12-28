@@ -103,13 +103,20 @@ std::vector<float> variance_matched_gaussian_taps(float sigma)
 /// Convolve \p region of \p src with the separable kernel \p taps_x by \p taps_y.
 /**
     The horizontal pass covers the region's columns over rows extended by the vertical radius, which the vertical
-    pass then reads. An empty tap list along an axis skips that axis.
+    pass then reads. An empty tap list along an axis leaves that axis unfiltered.
+
+    Both passes loop over the taps outside and the samples of a row inside, so that the inner loop reads contiguous
+    memory and the compiler can vectorize it.
 */
 Array2Df convolve_separable(const Array2Df &src, const Box2i &region, const std::vector<float> &taps_x,
                             const std::vector<float> &taps_y, AtomicProgress progress)
 {
-    const int  rx     = taps_x.empty() ? 0 : int(taps_x.size() / 2);
-    const int  ry     = taps_y.empty() ? 0 : int(taps_y.size() / 2);
+    const std::vector<float>  identity{1.f};
+    const std::vector<float> &kernel_x = taps_x.empty() ? identity : taps_x;
+    const std::vector<float> &kernel_y = taps_y.empty() ? identity : taps_y;
+
+    const int  rx     = int(kernel_x.size() / 2);
+    const int  ry     = int(kernel_y.size() / 2);
     const int2 extent = region.size();
 
     // rows the vertical pass reads
@@ -125,22 +132,21 @@ Array2Df convolve_separable(const Array2Df &src, const Box2i &region, const std:
     stp::parallel_for(stp::blocked_range<int>(0, rows, block_size),
                       [&](int j0, int j1, int, int)
                       {
+                          // the region's part of a source row, extended by rx clamped samples at each end
+                          std::vector<float> padded(size_t(extent.x + 2 * rx));
                           for (int j = j0; j < j1; ++j)
                           {
                               if (h_progress.canceled())
                                   return;
-                              const int y = region.min.y - ry + j;
-                              for (int i = 0; i < extent.x; ++i)
+                              for (int i = 0; i < int(padded.size()); ++i)
+                                  padded[size_t(i)] = src.clamped(region.min.x - rx + i, region.min.y - ry + j);
+
+                              float *row = &horizontal(0, j);
+                              for (size_t t = 0; t < kernel_x.size(); ++t)
                               {
-                                  const int x = region.min.x + i;
-                                  if (taps_x.empty())
-                                  {
-                                      horizontal(i, j) = src.clamped(x, y);
-                                      continue;
-                                  }
-                                  float sum = 0.f;
-                                  for (int k = -rx; k <= rx; ++k) sum += taps_x[size_t(k + rx)] * src.clamped(x + k, y);
-                                  horizontal(i, j) = sum;
+                                  const float  weight  = kernel_x[t];
+                                  const float *samples = padded.data() + t;
+                                  for (int x = 0; x < extent.x; ++x) row[x] += weight * samples[x];
                               }
                               ++h_progress;
                           }
@@ -157,18 +163,12 @@ Array2Df convolve_separable(const Array2Df &src, const Box2i &region, const std:
                           {
                               if (v_progress.canceled())
                                   return;
-                              for (int x = 0; x < extent.x; ++x)
+                              float *row = &out(0, y);
+                              for (size_t t = 0; t < kernel_y.size(); ++t)
                               {
-                                  if (taps_y.empty())
-                                  {
-                                      out(x, y) = horizontal(x, y + ry);
-                                      continue;
-                                  }
-                                  float sum = 0.f;
-                                  // the region's row y sits at index y + ry in the taller intermediate
-                                  for (int k = -ry; k <= ry; ++k)
-                                      sum += taps_y[size_t(k + ry)] * horizontal(x, y + ry + k);
-                                  out(x, y) = sum;
+                                  const float  weight  = kernel_y[t];
+                                  const float *samples = &horizontal(0, y + int(t));
+                                  for (int x = 0; x < extent.x; ++x) row[x] += weight * samples[x];
                               }
                               ++v_progress;
                           }
