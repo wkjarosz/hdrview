@@ -1,3 +1,8 @@
+#if defined(_WIN32)
+// Several headers below include windows.h, whose min/max macros would conflict with std::max
+#define NOMINMAX
+#endif
+
 #include "platform_utils.h"
 #include "fwd.h" // before imgui.h, whose vector conversions it defines
 
