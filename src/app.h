@@ -439,19 +439,6 @@ public:
     */
     void zoom_at_vp_pos(float amount, float2 focus_vp_pos);
 
-    /// Respond to a touch gesture the browser reported. \see install_touch_handlers() in platform_utils
-    /**
-        Scales the view by \p scale about the fingers while moving the point under \p from_app_pos to
-        \p to_app_pos, so the image follows the fingers.
-
-        \param num_touches  Fingers currently on the screen
-        \param scale        The first two fingers' separation, as a ratio of its previous value
-        \param from_app_pos Midpoint between them before this event
-        \param to_app_pos   Midpoint between them after it
-
-        This is public because Emscripten's event API takes a plain function pointer.
-    */
-    void touch_gesture(int num_touches, float scale, float2 from_app_pos, float2 to_app_pos);
     /// Zoom in to the next power of two
     void zoom_in();
     /// Zoom out to the previous power of two
@@ -866,14 +853,6 @@ private:
 #endif
 
     int m_remaining_download = 0;
-
-    /// Number of fingers on the screen, tracked only under Emscripten.
-    /**
-        The GLFW port synthesizes mouse events from the first touch and ignores the others ("we don't handle
-        multitouch", Context.cpp), so during a pinch it still reports a left-drag. We disable panning while
-        this exceeds one.
-    */
-    int m_active_touches = 0;
 
     ImGuiTextFilter m_file_filter, m_channel_filter;
     vector<size_t>  m_visible_images;

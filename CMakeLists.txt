@@ -490,7 +490,7 @@ endif()
 CPMAddPackage(
   NAME hello_imgui
   GITHUB_REPOSITORY pthom/hello_imgui
-  GIT_TAG v1.92.900
+  GIT_TAG v1.93.100
   GIT_SHALLOW TRUE
   OPTIONS ${HELLOIMGUI_CPM_OPTIONS}
   EXCLUDE_FROM_ALL YES
@@ -513,7 +513,7 @@ endif()
 
 # Must track the Dear ImGui that hello_imgui vendors: implot draws through ImDrawList directly, and
 # IMGUI_DISABLE_OBSOLETE_FUNCTIONS (set above) deletes superseded overloads instead of keeping shims.
-CPMAddPackage("gh:epezent/implot#7eeb9168d2e5e6b14e266d8782ecf7e649dfc3a4")
+CPMAddPackage("gh:epezent/implot#819f200639455a58b6b3d4156b70e4271aeb2d00")
 if(NOT implot_ADDED)
   message(FATAL_ERROR "Could not download implot library.")
 endif()

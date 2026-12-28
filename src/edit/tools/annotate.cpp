@@ -818,7 +818,7 @@ static bool size_drag(const char *id, float &value, bool &relative, float speed,
     auto *draw_list = ImGui::GetWindowDrawList();
     draw_list->AddRectFilled(at, field_hi,
                              ImGui::GetColorU32(ImGui::IsItemHovered() ? ImGuiCol_ButtonHovered : ImGuiCol_Button),
-                             style.FrameRounding, ImDrawFlags_RoundCornersRight);
+                             style.FrameRounding, ImDrawFlags_RoundRight);
     ImGui::RenderArrow(draw_list, ImVec2(at.x + style.FramePadding.y, at.y + style.FramePadding.y),
                        ImGui::GetColorU32(ImGuiCol_Text), ImGuiDir_Down, 1.f);
 

@@ -344,8 +344,8 @@ public:
         {
             const float2 at = ctx.app_pos_at_pixel(float2(end ? to_pixel() : from_pixel()) + 0.5f);
             draw_list->AddCircleFilled(at, r, ctx.shown_color(end_color(ctx, end)));
-            draw_list->AddCircle(at, r, IM_COL32_BLACK, 0, 2.f);
-            draw_list->AddCircle(at, r, IM_COL32_WHITE, 0, 1.f);
+            draw_list->AddCircle(at, r, IM_COL32_BLACK, 0, 2.f, ImDrawFlags_StrokeCenter);
+            draw_list->AddCircle(at, r, IM_COL32_WHITE, 0, 1.f, ImDrawFlags_StrokeCenter);
         }
     }
 

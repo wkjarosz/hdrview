@@ -122,8 +122,8 @@ public:
         const float  r         = 1.3f * HelloImGui::EmSize();
         const float2 center    = float2{ImGui::GetIO().MousePos} + float2{r, -r} * 1.2f;
         draw_list->AddCircleFilled(center, r, ctx.shown_color(color));
-        draw_list->AddCircle(center, r, IM_COL32_BLACK, 0, 3.f);
-        draw_list->AddCircle(center, r, IM_COL32(192, 192, 192, 255), 0, 2.f);
+        draw_list->AddCircle(center, r, IM_COL32_BLACK, 0, 3.f, ImDrawFlags_StrokeCenter);
+        draw_list->AddCircle(center, r, IM_COL32(192, 192, 192, 255), 0, 2.f, ImDrawFlags_StrokeCenter);
     }
 
     void save(json &j) const override { j["size"] = m_size; }

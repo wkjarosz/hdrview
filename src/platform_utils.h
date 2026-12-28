@@ -51,9 +51,6 @@ std::string folder_path(const char *title, void *glfw_window);
 #ifdef __EMSCRIPTEN__
 #include <emscripten/emscripten.h>
 
-/// Register the browser touch listeners that supply pinch-to-zoom, which no backend provides.
-void install_touch_handlers();
-
 /// Persist the settings file at \p path in the browser's storage, saving it with \p save_app_settings on page hide.
 /**
     A web page's files exist only in memory until it closes, and the page never exits, which is when a native build

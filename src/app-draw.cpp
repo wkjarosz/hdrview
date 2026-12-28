@@ -237,7 +237,8 @@ void HDRViewApp::draw_image_border() const
 
     if (m_roi_live.has_volume() && !reshaped_window(edit_preview()))
     {
-        Box2f crop_window{app_pos_at_pixel(float2{m_roi_live.min}), app_pos_at_pixel(float2{m_roi_live.max})};
+        Box2f crop_window =
+            Box2f{app_pos_at_pixel(float2{m_roi_live.min}), app_pos_at_pixel(float2{m_roi_live.max})}.make_valid();
         ImGui::DrawLabeledRect(draw_list, crop_window, ImGui::ColorConvertFloat4ToU32(float4{float3{0.5f}, 1.f}),
                                "Selection", {0.5f, 1.f}, true);
     }

@@ -778,11 +778,11 @@ void ChannelValuesRow(const char *id, const float *raw, const float *displayed, 
             float  mid_x = IM_ROUND((bb_inner.Min.x + bb_inner.Max.x) * 0.5f);
             ImVec4 opaque{swatch_color.x, swatch_color.y, swatch_color.z, 1.f};
             ImGui::RenderColorRectWithAlphaCheckerboard(draw_list, ImVec2{bb_inner.Min.x + grid_step, bb_inner.Min.y},
-                                                        bb_inner.Max, ImGui::GetColorU32(swatch_color), grid_step,
-                                                        ImVec2{-grid_step + off, off}, rounding,
-                                                        ImDrawFlags_RoundCornersRight);
+                                                        bb_inner.Max, ImGui::GetColorU32(swatch_color), style.Alpha,
+                                                        grid_step, ImVec2{-grid_step + off, off}, rounding,
+                                                        ImDrawFlags_RoundRight);
             draw_list->AddRectFilled(bb_inner.Min, ImVec2{mid_x, bb_inner.Max.y}, ImGui::GetColorU32(opaque), rounding,
-                                     ImDrawFlags_RoundCornersLeft);
+                                     ImDrawFlags_RoundLeft);
         }
         else
             draw_list->AddRectFilled(p_min, p_max, ImGui::ColorConvertFloat4ToU32(swatch_color), style.FrameRounding);
@@ -998,7 +998,7 @@ void DrawLabeledRect(ImDrawList *draw_list, const Box2f &rect, ImU32 col, const 
     constexpr float2 fudge     = float2{thickness * 0.5f - 0.5f, -(thickness * 0.5f - 0.5f)};
     const float2     pad       = float2{0.25, 0.125} * ImGui::GetFontSize();
 
-    draw_list->AddRect(rect.min, rect.max, col, 0.f, thickness, ImDrawFlags_None);
+    draw_list->AddRect(rect.min, rect.max, col, 0.f, thickness, ImDrawFlags_StrokeCenterBiased);
 
     if (!draw_label)
         return;
@@ -1018,7 +1018,7 @@ void DrawLabeledRect(ImDrawList *draw_list, const Box2f &rect, ImU32 col, const 
         shifted_align * (fudge + float2{0, tab_size.y}));
     draw_list->AddRectFilled(tab_box.min, tab_box.max, ImGui::GetColorU32(col, fade),
                              std::clamp(ImGui::GetStyle().TabRounding, 0.0f, tab_size.x * 0.5f - 1.0f),
-                             shifted_align.y < 0.f ? ImDrawFlags_RoundCornersTop : ImDrawFlags_RoundCornersBottom);
+                             shifted_align.y < 0.f ? ImDrawFlags_RoundTop : ImDrawFlags_RoundBottom);
     ImGui::AddTextAligned(draw_list, tab_box.min + align * tab_box.size() - shifted_align * pad,
                           ImGui::GetColorU32(ImGuiCol_Text, fade), text, align);
 }

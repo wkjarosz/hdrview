@@ -161,6 +161,10 @@ void HDRViewApp::setup_hello_imgui_params()
 
     m_params.fpsIdling.rememberEnableIdling = true;
 
+    // A custom theme saves the font scale and the scroll bar size, so a touch must not change them.
+    m_params.touchConfig.PinchScalesFont = false;
+    m_params.touchConfig.ThinScrollbars  = false;
+
     // Load additional font
     m_params.callbacks.LoadAdditionalFonts = [this]() { load_fonts(); };
 
@@ -475,7 +479,6 @@ void HDRViewApp::setup_persistence_callbacks(optional<float> force_exposure, opt
     {
 #if defined(__EMSCRIPTEN__)
         // see platform_utils
-        install_touch_handlers();
         install_navigation_guard();
 #endif
 

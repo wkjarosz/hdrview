@@ -211,8 +211,8 @@ protected:
         const float2 center = ctx.app_pos_at_pixel(float2(pixel) + 0.5f), radii{r, r * m_brush.roundness()};
         const float  rot    = float(M_PI) * m_brush.angle() / 180.f;
         auto         dl     = ImGui::GetBackgroundDrawList();
-        dl->AddEllipse(center, radii, IM_COL32_BLACK, rot, 0, 2.f);
-        dl->AddEllipse(center, radii, IM_COL32_WHITE, rot, 0, 1.f);
+        dl->AddEllipse(center, radii, IM_COL32_BLACK, rot, 0, 2.f, ImDrawFlags_StrokeCenter);
+        dl->AddEllipse(center, radii, IM_COL32_WHITE, rot, 0, 1.f, ImDrawFlags_StrokeCenter);
     }
 
     Brush                        m_brush;
