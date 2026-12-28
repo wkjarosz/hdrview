@@ -86,6 +86,13 @@ public:
 
     void update(ToolContext &ctx) override
     {
+        if (!ImGui::IsMouseDown(ImGuiMouseButton_Left))
+            m_colors = nullptr;
+        else if (!m_colors)
+        {
+            m_colors = ctx.colors;
+            m_before = *ctx.colors;
+        }
         if (!ctx.hovered || !ImGui::IsMouseDown(ImGuiMouseButton_Left) || !ctx.edit.image)
             return;
 
@@ -126,11 +133,20 @@ public:
         draw_list->AddCircle(center, r, IM_COL32(192, 192, 192, 255), 0, 2.f, ImDrawFlags_StrokeCenter);
     }
 
+    /// Restore the colors from before the press.
+    void cancel() override
+    {
+        if (m_colors)
+            *m_colors = m_before;
+    }
+
     void save(json &j) const override { j["size"] = m_size; }
     void load(const json &j) override { m_size = std::clamp(j.value("size", 0), 0, 3); }
 
 private:
-    int m_size = 0; ///< The radius, in pixels, of the square averaged around the mouse
+    int          m_size   = 0;       ///< The radius, in pixels, of the square averaged around the mouse
+    PaintColors *m_colors = nullptr; ///< The colors the press in progress changes, or null
+    PaintColors  m_before;           ///< Those colors before the press
 };
 
 } // namespace

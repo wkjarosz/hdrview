@@ -307,15 +307,22 @@ void HDRViewApp::handle_mouse_interaction()
         reposition_pixel_to_vp_pos(to, pixel);
         cancel_autofit();
     }
+    if (pinch.Started)
+    {
+        // the first finger was a press until the second one landed, so the selected tool has already responded to it
+        m_toolbox.current().cancel();
+        m_roi_live = m_roi;
+    }
 
     // the selected tool processes this frame's input
-    auto update_tool = [this]
+    auto update_tool = [this, &pinch]
     {
         // A dialog may edit the image, so we first finish what the tool has in progress. We do not for a menu or
         // popup: the tool's own options open them, and an action chosen from one finishes the tool if it edits.
         if (ImGui::GetTopMostPopupModal())
             m_toolbox.finish();
         ToolContext ctx = tool_context();
+        ctx.hovered &= !pinch.Active && !pinch.Ended;
         m_toolbox.current().update(ctx);
     };
 

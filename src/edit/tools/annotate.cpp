@@ -399,17 +399,19 @@ void AnnotateTool::set_active(int index, const ImagePtr &img)
 
 void AnnotateTool::cancel_drag()
 {
+    const bool creating = m_drag == Drag::Creating || (m_drag == Drag::PathPoint && m_drag_start.points.empty());
+
     // We act on the image where the drag began, which may no longer be the current image.
     if (const int index = active(m_active_on); index >= 0)
     {
         auto &list = m_active_on->annotations;
-        if (m_drag == Drag::Creating)
+        if (creating)
             list.erase(list.begin() + index);
         else if (m_drag != Drag::None)
             list[size_t(index)] = m_drag_start;
     }
 
-    if (m_drag == Drag::Creating)
+    if (creating)
         set_active(-1);
 
     m_drag        = Drag::None;
@@ -636,7 +638,10 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
         m_drag_start = a;
         m_drag       = path ? Drag::PathPoint : Drag::Creating;
         if (path)
+        {
             m_pen = {true, 0, 1, true};
+            m_drag_start.points.clear();
+        }
         return;
     }
 

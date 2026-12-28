@@ -195,6 +195,9 @@ public:
     /// Finish whatever spans frames, such as a stroke, before something else changes the image or the tool.
     virtual void finish() {}
 
+    /// Undo what the press in progress has done, because a second finger landed and made it a pinch or a pan.
+    virtual void cancel() { finish(); }
+
     /// Write the tool's settings into \p j, and read them back.
     virtual void save(json &) const {}
     virtual void load(const json &) {}

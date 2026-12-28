@@ -101,7 +101,7 @@ private:
 
     Drag       m_drag        = Drag::None;
     int        m_drag_handle = -1;
-    Annotation m_drag_start; ///< The annotation at mouse-down, which Escape restores
+    Annotation m_drag_start; ///< The annotation at mouse-down, which Escape restores; without points for a new path
     float2     m_grab{0.f};  ///< Where in the image the drag began, for a move
 
     /// The context menu's state, set by a right click on an annotation.

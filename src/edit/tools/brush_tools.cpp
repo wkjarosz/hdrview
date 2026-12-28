@@ -139,6 +139,15 @@ public:
     /// The stroke's destructor paints its last part and records the stroke as an undo entry.
     void finish() override { m_stroke.reset(); }
 
+    /// Remove a stroke that has only just begun, and finish a longer one, which the user meant to paint.
+    void cancel() override
+    {
+        constexpr float k_just_begun = 0.3f; // seconds
+        if (m_stroke && ImGui::GetIO().MouseDownDuration[ImGuiMouseButton_Left] < k_just_begun)
+            m_stroke->cancel();
+        finish();
+    }
+
     void save(json &j) const override
     {
         j["size"]      = m_brush.radius();

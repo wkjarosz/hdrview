@@ -120,7 +120,7 @@ public:
         if (m_dragging)
         {
             m_dragging    = false;
-            m_end_pixel.x = k_invalid;
+            m_start_pixel = m_end_pixel = int2{k_invalid};
         }
     }
 
@@ -299,6 +299,7 @@ public:
         {
             m_moves_start = false;
             m_began       = true;
+            m_before      = was_waiting ? Measurement{from, to} : Measurement{int2{k_invalid}, int2{k_invalid}};
             for (bool start : {false, true})
                 if (was_waiting && ctx.mouse_near(start ? from : to))
                 {
@@ -330,6 +331,16 @@ public:
         m_dragging    = false;
         m_moves_start = false;
         m_start_pixel = m_end_pixel = int2{k_invalid};
+    }
+
+    /// Return to the shape that was pending before the drag, if there was one.
+    void cancel() override
+    {
+        if (!m_dragging)
+            return;
+        finish();
+        m_start_pixel = m_before.start;
+        m_end_pixel   = m_before.end;
     }
 
     /// Draw a handle at each end, in the color painted there.
@@ -414,6 +425,7 @@ private:
 
     bool m_auto_apply  = false;
     bool m_moves_start = false; ///< Whether the drag in progress moves the start, with the ruler's ends swapped
+    Measurement m_before;              ///< The ends of the shape that was pending when the drag began, or invalid ends
 };
 
 class LineTool final : public LaidTool
