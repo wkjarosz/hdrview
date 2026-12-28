@@ -315,6 +315,10 @@ std::vector<std::pair<float2, float2>> DashedPolyline(const float2 *points, int 
 bool AddDashedPolyline(ImDrawList *draw_list, const float2 *points, int count, ImU32 color, bool closed,
                        float thickness, float dash, float offset = 0.f);
 
+/// The current theme's accent color, opaque.
+/** Themes differ in which widgets have the accent, so this is the most colorful of those that commonly do. */
+ImVec4 AccentColor();
+
 /// Draws the round handle that resizes a shape or the selection, in the theme's accent color.
 void DrawResizeHandle(ImDrawList *draw_list, const float2 &at, float radius);
 

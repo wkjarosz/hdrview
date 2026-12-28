@@ -746,6 +746,10 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                                loaded.load(j);
                                if (!(loaded == theme))
                                    errors += std::string(saved.name()) + " loads as " + loaded.name() + "\n";
+                               // every theme has some color to use as its accent
+                               const ImVec4 c = ImGui::AccentColor();
+                               if (std::max({c.x, c.y, c.z}) - std::min({c.x, c.y, c.z}) < 0.05f)
+                                   errors += std::string(saved.name()) + " has a gray accent\n";
                                // the blue theme also loads by its shorter name
                                if (theme == Theme::DARK_THEME)
                                {

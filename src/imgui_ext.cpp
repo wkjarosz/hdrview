@@ -594,11 +594,22 @@ bool AddDashedPolyline(ImDrawList *draw_list, const float2 *points, int count, I
     return !dashes.empty();
 }
 
+ImVec4 AccentColor()
+{
+    const auto colorfulness = [](const ImVec4 &c) { return std::max({c.x, c.y, c.z}) - std::min({c.x, c.y, c.z}); };
+
+    ImVec4 accent = ImGui::GetStyleColorVec4(ImGuiCol_SliderGrabActive);
+    for (ImGuiCol i : {ImGuiCol_CheckMark, ImGuiCol_ButtonActive, ImGuiCol_TabSelected})
+        if (const ImVec4 &c = ImGui::GetStyleColorVec4(i); colorfulness(c) > colorfulness(accent))
+            accent = c;
+    accent.w = 1.f;
+    return accent;
+}
+
 void DrawResizeHandle(ImDrawList *draw_list, const float2 &at, float radius)
 {
     draw_list->AddCircleFilled(at, radius, IM_COL32_WHITE);
-    // every theme sets this color to its accent, which must be opaque over the image
-    draw_list->AddCircleFilled(at, radius - 1.5f, ImGui::GetColorU32(ImGuiCol_SliderGrabActive) | IM_COL32_A_MASK);
+    draw_list->AddCircleFilled(at, radius - 1.5f, ImGui::ColorConvertFloat4ToU32(AccentColor()));
 }
 
 bool DrawMarquee(ImDrawList *draw_list, const Box2f &rect, float offset, float handle_radius)
