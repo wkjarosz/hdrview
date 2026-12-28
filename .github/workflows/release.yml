@@ -37,6 +37,14 @@ jobs:
             }
 
     steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Pin Homebrew to its last packages for Intel
+        if: contains(matrix.config.os, 'intel')
+        run: .github/scripts/pin-homebrew-core.sh
+
       # Tools only, no libraries: a Homebrew bottle requires the macOS it was built on, the runner's, and one
       # bundled into the app makes the whole app require it. Everything HDRView links is built from source
       # instead, which check-macos-dmg.sh below holds the DMG to. NASM assembles aom's and dav1d's x86
@@ -57,10 +65,6 @@ jobs:
           # brotli is only unlinked: Homebrew's git loads it through Homebrew's curl, and unlinking leaves the copy
           # they load while taking its headers and libraries out of the prefix a build searches
           if grep -qx brotli <<<"$installed"; then brew unlink brotli; fi
-
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
 
       - name: Set version variables
         run: |
