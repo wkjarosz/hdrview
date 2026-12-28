@@ -242,69 +242,6 @@ static void apply_blender_dark_theme()
     colors[ImGuiCol_NavWindowingHighlight] = rgb(0x4772b3);
 }
 
-/// The colors of Dark+, a theme that comes with Visual Studio Code.
-/**
-    A panel has the colors of VS Code's bottom panel and editor tabs. VS Code barely highlights the row under the mouse,
-    which we make a lighter shade of the selected row, because ImGui draws a selected row the same way when hovered.
-*/
-static void apply_vscode_dark_theme()
-{
-    apply_hdrview_dark_theme(blue_accent);
-
-    ImGuiStyle &style     = ImGui::GetStyle();
-    style.FrameBorderSize = 0.f;
-
-    ImVec4 *colors                         = style.Colors;
-    colors[ImGuiCol_Text]                  = rgb(0xcccccc);
-    colors[ImGuiCol_TextDisabled]          = rgb(0xcccccc, 0.5f);
-    colors[ImGuiCol_WindowBg]              = rgb(0x1e1e1e);
-    colors[ImGuiCol_ChildBg]               = rgb(0x252526);
-    colors[ImGuiCol_PopupBg]               = rgb(0x252526);
-    colors[ImGuiCol_Border]                = rgb(0x454545);
-    colors[ImGuiCol_FrameBg]               = rgb(0x3c3c3c);
-    colors[ImGuiCol_FrameBgHovered]        = rgb(0x4a4a4a);
-    colors[ImGuiCol_FrameBgActive]         = rgb(0x505050);
-    colors[ImGuiCol_TitleBg]               = rgb(0x252526);
-    colors[ImGuiCol_TitleBgActive]         = rgb(0x252526);
-    colors[ImGuiCol_TitleBgCollapsed]      = rgb(0x252526);
-    colors[ImGuiCol_MenuBarBg]             = rgb(0x3c3c3c);
-    colors[ImGuiCol_ScrollbarBg]           = rgb(0x1e1e1e, 0.0f);
-    colors[ImGuiCol_ScrollbarGrab]         = rgb(0x797979, 0.4f);
-    colors[ImGuiCol_ScrollbarGrabHovered]  = rgb(0x646464, 0.7f);
-    colors[ImGuiCol_ScrollbarGrabActive]   = rgb(0xbfbfbf, 0.4f);
-    colors[ImGuiCol_CheckboxSelectedBg]    = rgb(0x0e639c);
-    colors[ImGuiCol_SliderGrab]            = rgb(0x797979);
-    colors[ImGuiCol_SliderGrabActive]      = rgb(0x007acc);
-    colors[ImGuiCol_Button]                = rgb(0x3c3c3c);
-    colors[ImGuiCol_ButtonHovered]         = rgb(0x505050);
-    colors[ImGuiCol_ButtonActive]          = rgb(0x0e639c);
-    colors[ImGuiCol_Header]                = rgb(0x04395e);
-    colors[ImGuiCol_HeaderHovered]         = rgb(0x094771);
-    colors[ImGuiCol_HeaderActive]          = rgb(0x007acc);
-    colors[ImGuiCol_Separator]             = rgb(0x454545);
-    colors[ImGuiCol_SeparatorHovered]      = rgb(0x007fd4);
-    colors[ImGuiCol_SeparatorActive]       = rgb(0x007fd4);
-    colors[ImGuiCol_ResizeGripHovered]     = rgb(0x007fd4);
-    colors[ImGuiCol_ResizeGripActive]      = rgb(0x007fd4);
-    colors[ImGuiCol_InputTextCursor]       = rgb(0xaeafad);
-    colors[ImGuiCol_Tab]                   = rgb(0x2d2d2d);
-    colors[ImGuiCol_TabHovered]            = rgb(0x37373d);
-    colors[ImGuiCol_TabSelected]           = rgb(0x1e1e1e);
-    colors[ImGuiCol_TabDimmed]             = rgb(0x2d2d2d);
-    colors[ImGuiCol_TabDimmedSelected]     = rgb(0x1e1e1e);
-    colors[ImGuiCol_DockingPreview]        = rgb(0x53595d, 0.5f);
-    colors[ImGuiCol_DockingEmptyBg]        = rgb(0x1e1e1e);
-    colors[ImGuiCol_TableHeaderBg]         = rgb(0x252526);
-    colors[ImGuiCol_TableBorderStrong]     = rgb(0x454545);
-    colors[ImGuiCol_TableBorderLight]      = rgb(0x303031);
-    colors[ImGuiCol_TableRowBgAlt]         = rgb(0xffffff, 0.02f);
-    colors[ImGuiCol_TextLink]              = rgb(0x3794ff);
-    colors[ImGuiCol_TextSelectedBg]        = rgb(0x264f78);
-    colors[ImGuiCol_DragDropTarget]        = rgb(0x007fd4);
-    colors[ImGuiCol_NavCursor]             = rgb(0x007fd4);
-    colors[ImGuiCol_NavWindowingHighlight] = rgb(0x007fd4);
-}
-
 static void apply_hdrview_light_theme()
 {
     // Apply default style
@@ -528,8 +465,6 @@ const char *Theme::name(int t)
         return "Blender dark";
     else if (t == BLENDER_LIGHT_THEME)
         return "Blender light";
-    else if (t == VSCODE_DARK_THEME)
-        return "VS Code Dark+";
     else
         return "Custom";
 }
@@ -562,8 +497,6 @@ static void apply(int theme)
         apply_blender_dark_theme();
     else if (theme == Theme::BLENDER_LIGHT_THEME)
         apply_blender_light_theme();
-    else if (theme == Theme::VSCODE_DARK_THEME)
-        apply_vscode_dark_theme();
     else if (theme == Theme::LIGHT_THEME)
         apply_hdrview_light_theme();
 
