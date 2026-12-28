@@ -61,7 +61,7 @@ static void apply_hdrview_dark_theme(const Accent &accent)
     style.WindowPadding            = ImVec2(8, 8);
     style.FrameRounding            = 3;
     style.PopupRounding            = 4;
-    style.MenuItemRounding         = 4;
+    style.MenuItemRounding         = style.FrameRounding;
     style.GrabRounding             = 2;
     style.ScrollbarRounding        = 4;
     style.TabRounding              = 4;
@@ -260,7 +260,7 @@ static void apply_hdrview_light_theme()
     style.WindowPadding            = ImVec2(8, 8);
     style.FrameRounding            = 3;
     style.PopupRounding            = 4;
-    style.MenuItemRounding         = 4;
+    style.MenuItemRounding         = style.FrameRounding;
     style.GrabRounding             = 2;
     style.ScrollbarRounding        = 4;
     style.TabRounding              = 4;
