@@ -101,7 +101,8 @@ private:
     PathPen m_pen; ///< The pen for the active path
 
     Drag       m_drag        = Drag::None;
-    int        m_drag_handle = -1;
+    int        m_drag_handle = -1; ///< The handle being dragged, by its index when the drag began
+    int        m_hot_handle  = -1; ///< Its index now, which changes if the drag turns the shape inside out
     Annotation m_drag_start; ///< The annotation at mouse-down, which Escape restores; without points for a new path
     float2     m_grab{0.f};  ///< Where in the image the drag began, for a move
 

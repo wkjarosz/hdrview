@@ -466,6 +466,9 @@ bool StrokeFillSwatches(const char *id, float4 &stroke, float4 &fill)
     const float  off  = sw * 0.5f;
     const ImVec2 base = ImGui::GetCursorScreenPos();
 
+    // the swatches have no text to align with the row's, whose offset would otherwise make the row taller
+    ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset = 0.f;
+
     ImGui::PushID(id);
 
     // the stroke is behind, so we submit it first and the fill receives the hover where the two overlap
@@ -558,12 +561,18 @@ bool AddDashedPolyline(ImDrawList *draw_list, const float2 *points, int count, I
     return !dashes.empty();
 }
 
+void DrawResizeHandle(ImDrawList *draw_list, const float2 &at, float radius)
+{
+    draw_list->AddCircleFilled(at, radius, IM_COL32_WHITE);
+    draw_list->AddCircleFilled(at, radius - 1.5f, IM_COL32(0, 122, 255, 255));
+}
+
 bool DrawMarquee(ImDrawList *draw_list, const Box2f &rect, float offset, float handle_radius)
 {
     constexpr float thickness = 1.f, dash = 6.f;
 
-    // the center of a one-pixel stroke is half a pixel off the grid, which makes the stroke sharp
-    const float2 lo = la::round(rect.min) + 0.5f * thickness, hi = la::round(rect.max) + 0.5f * thickness;
+    // half the stroke outside the rectangle on each side, and on whole pixels so that it is sharp
+    const float2 lo = la::round(rect.min) - 0.5f * thickness, hi = la::round(rect.max) + 0.5f * thickness;
     const float2 corners[] = {lo, {hi.x, lo.y}, hi, {lo.x, hi.y}};
 
     // we adjust the dash so that a whole number of periods fits around the box and the pattern has no seam
@@ -577,10 +586,7 @@ bool DrawMarquee(ImDrawList *draw_list, const Box2f &rect, float offset, float h
     if (handle_radius > 0.f)
         for (int i = 0; i < 4; ++i)
             for (const float2 &at : {corners[i], 0.5f * (corners[i] + corners[(i + 1) % 4])})
-            {
-                draw_list->AddCircleFilled(at, handle_radius, IM_COL32_WHITE);
-                draw_list->AddCircleFilled(at, handle_radius - 1.5f, IM_COL32(0, 122, 255, 255));
-            }
+                DrawResizeHandle(draw_list, at, handle_radius);
     return visible;
 }
 
@@ -1052,14 +1058,15 @@ void DrawLabeledRect(ImDrawList *draw_list, const Box2f &rect, ImU32 col, const 
                      bool draw_label)
 {
     constexpr float  thickness = 3.f;
-    constexpr float2 fudge     = float2{thickness * 0.5f - 0.5f, -(thickness * 0.5f - 0.5f)};
-    const float2     pad       = float2{0.25, 0.125} * ImGui::GetFontSize();
 
-    draw_list->AddRect(rect.min, rect.max, col, 0.f, thickness, ImDrawFlags_StrokeCenterBiased);
+    // on whole pixels, as DrawMarquee() is, so that the two line up
+    draw_list->AddRect(la::round(rect.min), la::round(rect.max), col, 0.f, thickness, ImDrawFlags_StrokeCenterBiased);
 
     if (!draw_label)
         return;
 
+    constexpr float2 fudge         = float2{thickness * 0.5f - 0.5f, -(thickness * 0.5f - 0.5f)};
+    const float2     pad           = float2{0.25, 0.125} * ImGui::GetFontSize();
     float2 shifted_align = (2.f * align - float2{1.f});
     float2 text_size     = ImGui::CalcTextSize(text.c_str());
     float2 tab_size      = text_size + pad * 2.f;

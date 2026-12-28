@@ -529,8 +529,7 @@ int handle_at(const Annotation &a, float2 screen_pos, const VgTransform &xform, 
     const int count = annotation_handles(a, handles, xform);
     for (int i = 0; i < count; ++i)
     {
-        // A handle is drawn as a square of half-size radius, so we test the square. A circular test would miss
-        // the square's corners, which is where users grab a corner handle.
+        // we test the square around the handle's circle, which is simpler and a little easier to hit
         const float2 d = abs(xform.to_screen(handles[i]) - screen_pos);
         if (std::max(d.x, d.y) <= radius)
             return i;
@@ -1170,7 +1169,15 @@ static int flipped_corner(int index, bool flip_x, bool flip_y)
     return index;
 }
 
-int move_annotation_handle(Annotation &a, int index, float2 to, const VgTransform &xform)
+int drag_annotation_handle(Annotation &a, int index, float2 by, const VgTransform &xform, bool keep_aspect)
+{
+    float2 handles[Annotation::MaxHandles];
+    if (index < 0 || index >= annotation_handles(a, handles, xform))
+        return index;
+    return move_annotation_handle(a, index, handles[index] + by, xform, keep_aspect);
+}
+
+int move_annotation_handle(Annotation &a, int index, float2 to, const VgTransform &xform, bool keep_aspect)
 {
     if (a.shape == Annotation::Shape::Text)
     {
@@ -1237,6 +1244,29 @@ int move_annotation_handle(Annotation &a, int index, float2 to, const VgTransfor
     default: return index;
     }
 
+    const float2 extent = before.max - before.min;
+    if (keep_aspect && extent.x > 0.f && extent.y > 0.f)
+    {
+        // the signed size relative to the original, negative along an axis that the drag turned inside out
+        const float2 scale = (hi - lo) / extent;
+        if (index < 4)
+        {
+            const float  s = std::max(std::abs(scale.x), std::abs(scale.y));
+            const float2 size{std::copysign(s, scale.x) * extent.x, std::copysign(s, scale.y) * extent.y};
+            const bool   left = index == 0 || index == 3, top = index == 0 || index == 1;
+            (left ? lo : hi).x = left ? hi.x - size.x : lo.x + size.x;
+            (top ? lo : hi).y  = top ? hi.y - size.y : lo.y + size.y;
+        }
+        else
+        {
+            const int   other = index % 2 ? 1 : 0; // the axis along the dragged edge
+            const float half  = 0.5f * std::abs(scale[1 - other]) * extent[other];
+            const float mid   = before.center()[other];
+            lo[other]         = mid - half;
+            hi[other]         = mid + half;
+        }
+    }
+
     // A drag past the far side leaves lo above hi, so we reorder them to keep p0 of a Rect or Ellipse the low
     // corner.
     const bool   flip_x = lo.x > hi.x, flip_y = lo.y > hi.y;
@@ -1246,7 +1276,6 @@ int move_annotation_handle(Annotation &a, int index, float2 to, const VgTransfor
     // Every point moves with the box. For a Rect or Ellipse, whose two points are its corners, this is the
     // corner drag itself; for a scribble it scales the whole path. Along an axis where the box has no extent we
     // cannot scale, so those points move to the new edge.
-    const float2 extent = before.max - before.min;
     for (auto &p : a.points)
     {
         const float2 t{extent.x > 0.f ? (p.x - before.min.x) / extent.x : 0.f,

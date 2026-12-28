@@ -10,6 +10,7 @@
 #include <doctest/doctest.h>
 
 #include "annotations.h"
+#include "edit/pen.h"
 
 #include "test_draw_list.h"
 
@@ -1199,6 +1200,26 @@ TEST_CASE("A rotated shape is drawn, hit, resized and converted where its rotati
             }
         }
 
+        // twice as far from the opposite handle, with the proportions kept, a handle doubles the box both ways, and a
+        // drag that is not along the diagonal keeps the proportions too
+        for (int i = 0; i < 8; ++i)
+        {
+            CAPTURE(i);
+            const int    opposite = i < 4 ? (i + 2) % 4 : 4 + (i - 2) % 4;
+            const float2 out      = h[i] - h[opposite];
+            for (float2 aside : {float2{0.f}, float2{7.f, -4.f}})
+            {
+                Annotation b = a;
+                CHECK(drag_annotation_handle(b, i, out + aside, x, true) == i);
+                REQUIRE(annotation_handles(b, after, x) == 8);
+                CHECK(length(after[opposite] - h[opposite]) < 0.05f);
+                const float2 grown = b.bounds().size() / (hi - lo);
+                CHECK(grown.x == doctest::Approx(grown.y).epsilon(1e-3));
+                if (aside == float2{0.f})
+                    CHECK(grown.x == doctest::Approx(2.f).epsilon(1e-3));
+            }
+        }
+
         // a path has the rotated points, and converting an unrotated one there and back changes nothing
         const Annotation path = to_path(a);
         CHECK(path.has_anchors());
@@ -1214,6 +1235,30 @@ TEST_CASE("A rotated shape is drawn, hit, resized and converted where its rotati
         else if (a.shape == Annotation::Shape::Rect)
             CHECK(length(path.points[1] - turn(lo, angle)) < 1e-3f);
     }
+}
+
+TEST_CASE("A handle's cursor points the way it resizes on screen")
+{
+    VgTransform view = scaled_transform(2.f), flipped = view;
+    flipped.to_screen = [](float2 p) { return float2{600.f - 2.f * p.x, 2.f * p.y}; };
+
+    Annotation wide;
+    wide.points = {float2{10.f, 20.f}, float2{210.f, 40.f}};
+    // the corners come first, clockwise on screen from the upper left, and then the edges, from the top one
+    CHECK(resize_cursor(wide, 0, view) == ImGuiMouseCursor_ResizeNWSE);
+    CHECK(resize_cursor(wide, 1, view) == ImGuiMouseCursor_ResizeNESW);
+    CHECK(resize_cursor(wide, 2, view) == ImGuiMouseCursor_ResizeNWSE);
+    CHECK(resize_cursor(wide, 4, view) == ImGuiMouseCursor_ResizeNS);
+    CHECK(resize_cursor(wide, 5, view) == ImGuiMouseCursor_ResizeEW);
+    CHECK(resize_cursor(wide, 0, flipped) == ImGuiMouseCursor_ResizeNESW);
+
+    // an eighth of a turn clockwise moves the upper left corner to the top, and the right edge to the lower right
+    wide.angle = 0.25f * 3.14159265f;
+    CHECK(resize_cursor(wide, 0, view) == ImGuiMouseCursor_ResizeNS);
+    CHECK(resize_cursor(wide, 5, view) == ImGuiMouseCursor_ResizeNWSE);
+
+    wide.shape = Annotation::Shape::Line;
+    CHECK(resize_cursor(wide, 0, view) == ImGuiMouseCursor_ResizeAll);
 }
 
 TEST_CASE("A scribble converted to a path draws the same curve, smoothed or not")

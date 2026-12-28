@@ -9,17 +9,26 @@
 #include "annotations.h"
 #include "fwd.h"
 
+#include <imgui.h>
+
 #include <vector>
 
 /** \name How near the mouse has to be, in screen pixels
-    annotation_handle_radius() is half the side of a handle's square. A click within annotation_slop() of an
+    resize_handle_radius() is the radius of the round handles that resize a shape or the selection, in whole
+    pixels.
+    annotation_handle_radius() is half the side of a path anchor's square. A click within annotation_slop() of an
     annotation picks it. path_curve_tolerance() adds half the stroke width, so it measures from the stroke's edge.
 */
 ///@{
+float resize_handle_radius();
 float annotation_handle_radius();
 float annotation_slop();
 float path_curve_tolerance(const Annotation &a, const VgTransform &xform);
 ///@}
+
+/// The mouse cursor for dragging \p a's handle \p index, for the direction in which it resizes on screen.
+/** The end of a line moves in any direction. */
+ImGuiMouseCursor resize_cursor(const Annotation &a, int index, const VgTransform &xform);
 
 /// The pen, with which the annotate tool draws and edits the selected path.
 /**

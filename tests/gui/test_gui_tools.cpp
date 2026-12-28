@@ -740,7 +740,10 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             {
                 app->toolbox().select(mode);
                 where = std::string(Theme::name(theme)) + ", " + mouse_mode_action_name(mode);
-                ctx->Yield();
+                ctx->Yield(2);
+                // the options fit the height of their bar, which would otherwise scroll
+                if (ImGui::FindWindowByName("##Top_2123243")->ScrollMax.y > 0.f)
+                    errors += where + ": the options bar scrolls\n";
             }
         }
         IM_CHECK_STR_EQ(errors.c_str(), "");
@@ -814,6 +817,11 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         for (int mode = 0; mode < MouseMode_COUNT; ++mode)
         {
             Tool &tool = app->toolbox()[mode];
+            const OnExit first_variant{[&tool]
+                                       {
+                                           if (!tool.variants().empty())
+                                               tool.set_variant(0);
+                                       }};
             for (int v = 0; v < std::max(1, int(tool.variants().size())); ++v)
             {
                 IM_CHECK(load_fixture(ctx));
@@ -1136,12 +1144,12 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         const int2  size = app->current_image()->size(), step = size / 8;
         const Box2i start{size / 4, size / 2};
         const auto  pos     = [app](int2 p) { return app->app_pos_at_pixel(float2{p}); };
-        const auto  resized = [&](int2 from, int2 by)
+        const auto  resized = [&](int2 from, int2 by, ImGuiKeyChord mods = 0)
         {
             app->set_selection(start);
             ctx->Yield(2);
             // from beside the handle's center, which must not add to the motion
-            drag(ctx, pos(from) + 2.f, pos(from + by) - pos(from));
+            drag(ctx, pos(from) + 2.f, pos(from + by) - pos(from), mods);
             return app->roi();
         };
         const auto near = [](Box2i a, Box2i b)
@@ -1155,9 +1163,34 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         // past the opposite corner, the selection turns inside out
         IM_CHECK(near(resized(start.max, 2 * (start.min - start.max)), Box2i{2 * start.min - start.max, start.min}));
 
+        // with Shift, a drag of one edge keeps the proportions, so the other two edges move apart by half as much each
+        const int2 grown = start.size() / 2;
+        IM_CHECK(near(resized(int2{start.max.x, mid.y}, int2{grown.x, 0}, ImGuiMod_Shift),
+                      Box2i{start.min - int2{0, grown.y / 2}, start.max + int2{grown.x, grown.y / 2}}));
+
         // a click on a handle leaves the selection as it was, and a click elsewhere clears it
         IM_CHECK(resized(start.max, int2{0}) == start);
         IM_CHECK(!resized(mid, int2{0}).has_volume());
+
+        // the other two variants select the row or the column under the mouse, which a drag moves
+        Tool        &tool = app->toolbox()[MouseMode_RectangularSelection];
+        const OnExit rectangle{[&tool] { tool.set_variant(0); }};
+        const Box2i  window = app->current_image()->data_window;
+        for (int axis : {1, 0})
+        {
+            tool.set_variant(axis ? 1 : 2);
+            ctx->MouseMoveToPos(ImVec2(app->app_pos_at_pixel(float2(mid) + 0.5f)));
+            ctx->MouseClick(ImGuiMouseButton_Left);
+            ctx->Yield(2);
+            Box2i expected     = window;
+            expected.min[axis] = mid[axis];
+            expected.max[axis] = mid[axis] + 1;
+            IM_CHECK(app->roi() == expected);
+            drag(ctx, app->app_pos_at_pixel(float2(mid) + 0.5f), pos(step) - pos(int2{0}));
+            expected.min[axis] += step[axis];
+            expected.max[axis] += step[axis];
+            IM_CHECK(near(app->roi(), expected));
+        }
     };
 
     // With Ctrl, dragging a handle of a shape rotates it. A shape converts to a path, whose points the pen edits, and
@@ -1224,8 +1257,9 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK(!app->action("Close path").enabled());
         const Box2f  was = shape().bounds();
         const float2 right{was.max.x, was.center().y}, stretch{0.1f * size.x, 0.f};
-        drag(ctx, pos(right), pos(right + stretch) - pos(right));
-        IM_CHECK_LT(length(shape().bounds().max - (was.max + stretch)), 2.f);
+        // from beside the handle's center, which must not add to the motion
+        drag(ctx, pos(right) + 3.f, pos(right + stretch) - pos(right));
+        IM_CHECK_LT(length(pos(shape().bounds().max) - pos(was.max + stretch)), 1.5f);
         IM_CHECK_LT(length(shape().bounds().min - was.min), 1e-2f);
         ctx->ItemClick("//Annotations/**/" ICON_MY_SHAPE_PATH);
         ctx->Yield(2);

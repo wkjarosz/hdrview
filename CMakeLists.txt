@@ -1883,6 +1883,7 @@ set(HDRVIEW_SOURCES
     src/edit/tools/eyedropper.cpp
     src/edit/tools/annotate.cpp
     src/edit/tools/ruler_tools.cpp
+    src/edit/tools/select.cpp
     src/edit/tools/zoom.cpp
     src/edit/pen.cpp
     src/edit/rasterize.cpp

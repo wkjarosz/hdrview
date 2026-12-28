@@ -311,10 +311,14 @@ std::vector<std::pair<float2, float2>> DashedPolyline(const float2 *points, int 
 bool AddDashedPolyline(ImDrawList *draw_list, const float2 *points, int count, ImU32 color, bool closed,
                        float thickness, float dash, float offset = 0.f);
 
+/// Draws the round handle that resizes a shape or the selection.
+void DrawResizeHandle(ImDrawList *draw_list, const float2 &at, float radius);
+
 /// Draws a selection's outline, white dashes over a black line; returns whether any dashes are visible.
 /**
-    \p offset moves the dashes clockwise. If \p handle_radius is positive, we also draw a round handle at each corner
-    and at the middle of each edge.
+    The outline surrounds \p rect without covering any of it, so that a selection one pixel wide stays visible.
+    \p offset moves the dashes clockwise. If \p handle_radius is positive, we also draw a handle at each corner and at
+    the middle of each edge.
 */
 bool DrawMarquee(ImDrawList *draw_list, const Box2f &rect, float offset, float handle_radius = 0.f);
 

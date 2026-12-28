@@ -12,11 +12,31 @@
 #include <hello_imgui/hello_imgui.h>
 #include <imgui.h>
 
+float resize_handle_radius() { return std::round(0.375f * HelloImGui::EmSize()); }
 float annotation_handle_radius() { return 0.3f * HelloImGui::EmSize(); }
 float annotation_slop() { return 0.25f * HelloImGui::EmSize(); }
 float path_curve_tolerance(const Annotation &a, const VgTransform &xform)
 {
     return annotation_slop() + 0.5f * a.stroke_width * stroke_width_scale(a, xform.scale);
+}
+
+ImGuiMouseCursor resize_cursor(const Annotation &a, int index, const VgTransform &xform)
+{
+    if (index < 0 || index >= Annotation::MaxHandles || a.shape == Annotation::Shape::Line ||
+        a.shape == Annotation::Shape::Arrow)
+        return ImGuiMouseCursor_ResizeAll;
+
+    // the way out of the box at each handle, in the order of annotation_handles(), then rotated and on screen
+    static constexpr float out[Annotation::MaxHandles][2] = {{-1.f, -1.f}, {1.f, -1.f}, {1.f, 1.f}, {-1.f, 1.f},
+                                                             {0.f, -1.f},  {1.f, 0.f},  {0.f, 1.f}, {-1.f, 0.f}};
+    const float            c = std::cos(a.angle), s = std::sin(a.angle), x = out[index][0], y = out[index][1];
+    const float2 way = xform.to_screen(a.p0() + float2{c * x - s * y, s * x + c * y}) - xform.to_screen(a.p0());
+
+    // the nearest multiple of 45 degrees; opposite directions share a cursor
+    static constexpr ImGuiMouseCursor cursors[4] = {ImGuiMouseCursor_ResizeEW, ImGuiMouseCursor_ResizeNWSE,
+                                                    ImGuiMouseCursor_ResizeNS, ImGuiMouseCursor_ResizeNESW};
+    const int                         eighth     = int(std::lround(std::atan2(way.y, way.x) / (0.25f * float(M_PI))));
+    return cursors[(eighth + 8) % 4];
 }
 
 PathPen::Target PathPen::target(const std::vector<Annotation> &list, int selected, bool draws_paths,

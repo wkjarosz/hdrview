@@ -280,16 +280,15 @@ void AnnotateTool::draw(const ToolContext &ctx) const
 
     // We highlight the handle or path point that a click would grab, or the one being dragged, and show the move
     // cursor over it.
-    const bool drags_point =
-        m_drag == Drag::Resizing || m_drag == Drag::Rotating || (m_drag == Drag::PathPoint && !m_pen.drawing);
+    const bool drags_point = m_drag == Drag::PathPoint && !m_pen.drawing;
     int        hot_handle = -1, hot_point = -1;
     if (editable >= 0)
     {
         const auto &a = img->annotations[size_t(editable)];
-        hot_handle    = m_drag == Drag::Resizing || m_drag == Drag::Rotating ? m_drag_handle
-                        : idle                                               ? handle_at(a, mouse, xform, radius)
-                                                                             : -1;
-        hot_point     = m_drag == Drag::PathPoint && !m_pen.drawing ? m_pen.point : target.point;
+        hot_handle    = m_drag == Drag::Resizing || m_drag == Drag::Rotating ? m_hot_handle
+                        : idle ? handle_at(a, mouse, xform, resize_handle_radius())
+                               : -1;
+        hot_point     = drags_point ? m_pen.point : target.point;
     }
 
     // We draw the active annotation's handles over everything, so the user can grab them even where another
@@ -309,7 +308,8 @@ void AnnotateTool::draw(const ToolContext &ctx) const
 
         float2    handles[Annotation::MaxHandles];
         const int count = annotation_handles(a, handles, xform);
-        for (int i = 0; i < count; ++i) square(xform.to_screen(handles[i]), i == hot_handle, false);
+        for (int i = 0; i < count; ++i)
+            ImGui::DrawResizeHandle(draw_list, xform.to_screen(handles[i]), resize_handle_radius());
 
         // For a path, we draw its anchors, highlight the selected one, and draw its handles with their lines.
         // While the path is being drawn, we also preview the span the next click would add.
@@ -358,13 +358,18 @@ void AnnotateTool::draw(const ToolContext &ctx) const
     const char *mark = turns ? ICON_MY_ROTATE_CW : idle ? PathPen::mark(target.click) : nullptr;
     if (mark)
     {
-        const float2 beside = mouse + float2{31.f, 7.f};
         ImGui::PushFont((ImFont *)xform.font_for("sans-bold"), ImGui::GetStyle().FontSizeBase * 18.f / 14.f);
+        // The tool's icon is centered 18 pixels right of and below the mouse. The pen's marks are small enough for its
+        // upper right corner, and the rotation icon goes to its right.
+        const float  widths = ImGui::CalcTextSize(m_info.icon.c_str()).x + ImGui::CalcTextSize(mark).x;
+        const float2 beside = mouse + (turns ? float2{18.f + 0.5f * widths + 4.f, 18.f} : float2{31.f, 7.f});
         ImGui::AddTextAligned(draw_list, beside + float2{1.f}, IM_COL32_BLACK, mark, {0.5f, 0.5f});
         ImGui::AddTextAligned(draw_list, beside, IM_COL32_WHITE, mark, {0.5f, 0.5f});
         ImGui::PopFont();
     }
-    else if (drags_point || (idle && (hot_handle >= 0 || PathPen::moves(target.click))))
+    else if (hot_handle >= 0)
+        ImGui::SetMouseCursor(resize_cursor(img->annotations[size_t(editable)], hot_handle, xform));
+    else if (drags_point || (idle && PathPen::moves(target.click)))
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
 }
 
@@ -639,10 +644,10 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
         // We test the active annotation's handles first, because they are drawn over everything and often
         // overlap a neighboring annotation.
         if (active >= 0)
-            if (const int h = handle_at(list[size_t(active)], io.MousePos, xform, radius); h >= 0)
+            if (const int h = handle_at(list[size_t(active)], io.MousePos, xform, resize_handle_radius()); h >= 0)
             {
                 m_drag        = rotates(list[size_t(active)]) ? Drag::Rotating : Drag::Resizing;
-                m_drag_handle = h;
+                m_drag_handle = m_hot_handle = h;
                 m_grab        = pixel;
                 m_drag_start  = list[size_t(active)];
                 return;
@@ -709,9 +714,10 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
         break;
 
         case Drag::Resizing:
-            // Dragging a corner past the opposite one renumbers the handles. move_annotation_handle()
-            // returns the new index, so the drag stays on the corner under the cursor.
-            m_drag_handle = move_annotation_handle(a, m_drag_handle, pixel, xform);
+            // We resize the annotation as it was at mouse-down, by the mouse's motion since then, so the handle does
+            // not jump to the mouse, and Shift keeps the original proportions.
+            a            = m_drag_start;
+            m_hot_handle = drag_annotation_handle(a, m_drag_handle, pixel - m_grab, xform, io.KeyShift);
             break;
 
         case Drag::Rotating:

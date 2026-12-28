@@ -8,6 +8,7 @@
 
 #include "common.h"
 #include "imgui_ext.h"
+#include "test_draw_list.h"
 
 #include <imgui.h>
 
@@ -261,5 +262,36 @@ TEST_CASE("DashedPolyline ends on any geometry, and dashes half of what lies wit
                     }
                 }
         CHECK(checked == 11 * 11 * 3 * 2);
+    }
+}
+
+TEST_CASE("A selection's outline surrounds it, and lines up with the border of the same box")
+{
+    // one pixel wide or tall on screen, larger, and off the pixel grid
+    for (const Box2f &box :
+         {Box2f{float2{10.f, 20.f}, float2{110.f, 21.f}}, Box2f{float2{10.f, 20.f}, float2{11.f, 90.f}},
+          Box2f{float2{10.2f, 19.7f}, float2{110.3f, 89.8f}}})
+    {
+        test_draw::TestDrawList marquee, border;
+        ImGui::DrawMarquee(&marquee.list, box, 3.f);
+        ImGui::DrawLabeledRect(&border.list, box, IM_COL32_WHITE, "", float2{0.f}, false);
+        const auto   m = test_draw::vertex_bounds(marquee.list), b = test_draw::vertex_bounds(border.list);
+        const float2 lo = la::round(box.min), hi = la::round(box.max);
+
+        CHECK(m.min_x == doctest::Approx(lo.x - 1.f));
+        CHECK(m.min_y == doctest::Approx(lo.y - 1.f));
+        CHECK(m.max_x == doctest::Approx(hi.x + 1.f));
+        CHECK(m.max_y == doctest::Approx(hi.y + 1.f));
+        // and none of it is drawn inside the box
+        for (const auto &v : marquee.list.VtxBuffer)
+            CHECK_FALSE(
+                (v.pos.x > lo.x + 1e-3f && v.pos.x < hi.x - 1e-3f && v.pos.y > lo.y + 1e-3f && v.pos.y < hi.y - 1e-3f));
+
+        // the wider border extends equally far past every side, and covers the marquee
+        const float outside = lo.x - b.min_x;
+        CHECK(outside >= 1.f);
+        CHECK(lo.y - b.min_y == doctest::Approx(outside));
+        CHECK(b.max_x - hi.x == doctest::Approx(outside));
+        CHECK(b.max_y - hi.y == doctest::Approx(outside));
     }
 }

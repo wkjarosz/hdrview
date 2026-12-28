@@ -267,7 +267,8 @@ std::vector<float2> simplify_polyline(const std::vector<float2> &path, float tol
 
 /// Move \p a's handle \p index to \p to, both in image coordinates; returns that handle's index afterwards.
 /**
-    A rotated shape resizes along its box's axes, and the opposite side stays fixed.
+    A rotated shape resizes along its box's axes, and the opposite side stays fixed. With \p keep_aspect, a box keeps
+    its proportions: a corner scales it about the opposite corner, and an edge about the middle of the opposite edge.
 
     A drag past the opposite handle turns the shape inside out, which reorders its corners and renumbers its
     handles. We return the new index so that the caller can continue the drag with the same corner.
@@ -275,7 +276,10 @@ std::vector<float2> simplify_polyline(const std::vector<float2> &path, float tol
     Text cannot be stretched: dragging a corner of its box scales the font size by the change in the box's
     height, and moves the anchor so that the opposite corner stays fixed.
 */
-int move_annotation_handle(Annotation &a, int index, float2 to, const VgTransform &xform);
+int move_annotation_handle(Annotation &a, int index, float2 to, const VgTransform &xform, bool keep_aspect = false);
+
+/// Move \p a's handle \p index by \p by, in image coordinates; otherwise the same as move_annotation_handle().
+int drag_annotation_handle(Annotation &a, int index, float2 by, const VgTransform &xform, bool keep_aspect);
 
 /// Index of the topmost annotation under \p screen_pos, or -1.
 /** \p slop widens every shape by that many screen pixels. We skip invisible and locked annotations. */
