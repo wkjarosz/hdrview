@@ -555,8 +555,8 @@ void Theme::load(json j)
     if (name == "HDRView dark") // another name for the blue one
         name = Theme::name(DARK_THEME);
     int ours = LIGHT_THEME;
-    while (ours <= DARK_THEME && name != Theme::name(ours)) ++ours;
-    if (ours <= DARK_THEME)
+    while (ours < 0 && name != Theme::name(ours)) ++ours;
+    if (ours < 0)
         theme = ours;
     else if (name == "Custom")
     {
