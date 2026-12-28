@@ -126,14 +126,19 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
 
     t = IM_REGISTER_TEST(engine, "tools", "palette_is_compact_and_snaps_to_corners");
 
-    // the palette's window size and the height of its contents on every frame while recording
+    // the palette's window size and the height of its contents on every frame while recording, and the number of those
+    // frames on which the mouse was not over it
     static bool           recording = false;
     static vector<float3> frames;
+    static int            uncovered = 0;
     recording  = false;
     t->GuiFunc = [](ImGuiTestContext *)
     {
         if (ImGuiWindow *w = ImGui::FindWindowByName("##ToolPalette"); w && recording)
+        {
             frames.push_back({w->Size.x, w->Size.y, w->DC.CursorMaxPos.y - w->Pos.y});
+            uncovered += ImGui::GetCurrentContext()->HoveredWindow != w;
+        }
     };
     t->TestFunc = [](ImGuiTestContext *ctx)
     {
@@ -195,9 +200,14 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             IM_CHECK_EQ(w->Size.y, w->TitleBarHeight);
             for (const float3 &frame : frames) IM_CHECK(frame == frames.front() || frame.y == w->TitleBarHeight);
 
-            // one more returns to one column
-            ctx->ItemClick(PALETTE "/#SIZE");
+            // one more returns to one column, and the palette stays under the mouse throughout
+            ctx->MouseMove(PALETTE "/#SIZE");
+            uncovered = 0;
+            recording = true;
+            ctx->MouseClick();
             ctx->Yield(4);
+            recording = false;
+            IM_CHECK_EQ(uncovered, 0);
             IM_CHECK(palette_shown(ctx));
             IM_CHECK_EQ(w->Size.x, narrow.x);
             IM_CHECK_EQ(w->Size.y, narrow.y);

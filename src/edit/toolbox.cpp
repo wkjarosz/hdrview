@@ -297,7 +297,10 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
     ImGui::PopFont();
 
     draw_size_button(palette.columns, palette.vertical);
-    if (open && !collapsed)
+    if (collapsed)
+        // Dear ImGui sizes the first expanded frame's window to fit this item, which keeps the window under the mouse
+        ImGui::Dummy(ImVec2(ImGui::IconButtonSize().x + 2.f * pad, 0.f));
+    else if (open)
     {
         // The gap is a whole number of pixels, since ImGui truncates the layout cursor to integers. ItemSpacing sets
         // the gap down a column, and SameLine() across a row.
