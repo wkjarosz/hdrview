@@ -1178,9 +1178,8 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
                     m_pen = {};
                     set_active(i, ctx.edit.image);
                 }
-                ImGui::SetItemTooltip("%s", to_shape ? "Make this a shape, which a box around it resizes and rotates."
-                                                     : "Make this a path, whose anchors and handles the annotate tool "
-                                                       "edits.");
+                ImGui::SetItemTooltip("%s", to_shape ? "Make this a resizable and rotatable shape."
+                                                     : "Make this a path with editable anchors and handles.");
                 ImGui::SameLine();
             }
             ImGui::BeginDisabled(!can_edit(img));
