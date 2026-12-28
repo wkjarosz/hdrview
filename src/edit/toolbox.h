@@ -25,7 +25,8 @@ struct Toolbox
     {
         bool shown    = true;  ///< Whether the palette is drawn at all
         bool vertical = true;  ///< Whether it lists the tools top to bottom, rather than left to right
-        bool wide     = false; ///< Whether it is two buttons wide, with color wells twice the size
+        /// The number of buttons across: 1, 2 with color wells twice the size, or 0 when only the title bar is shown.
+        int  columns  = 1;
         int  corner   = 0;     ///< The viewport corner it is anchored to: 0=TL, 1=TR, 2=BL, 3=BR
         bool dragging = false; ///< Whether the user is dragging it, in which case we do not anchor it
     };
@@ -52,8 +53,8 @@ struct Toolbox
 
     /// Draw the tool palette in a corner of the viewport, if it is shown.
     /**
-        The palette has a widen button in its title bar, the tools, and the color wells. The user can drag it to
-        another corner.
+        The palette has a button in its title bar that changes its number of columns, the tools, and the color wells.
+        The user can drag it to another corner.
 
         \param viewport_min  The viewport's top left corner, in window coordinates
         \param viewport_size The viewport's size

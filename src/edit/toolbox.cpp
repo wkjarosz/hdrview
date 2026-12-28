@@ -32,7 +32,7 @@ void Toolbox::save(json &j) const
 {
     j["show tool palette"]     = palette.shown;
     j["tool palette vertical"] = palette.vertical;
-    j["tool palette wide"]     = palette.wide;
+    j["tool palette columns"]  = palette.columns;
     j["tool palette corner"]   = palette.corner;
     j["paint colors"]          = {{"foreground", colors.foreground},
                                   {"background", colors.background},
@@ -48,7 +48,7 @@ void Toolbox::load(const json &j)
 {
     palette.shown    = j.value<bool>("show tool palette", palette.shown);
     palette.vertical = j.value<bool>("tool palette vertical", palette.vertical);
-    palette.wide     = j.value<bool>("tool palette wide", palette.wide);
+    palette.columns  = std::clamp(j.value<int>("tool palette columns", palette.columns), 0, 2);
     palette.corner   = std::clamp(j.value<int>("tool palette corner", palette.corner), 0, 3);
     if (const auto c = j.find("paint colors"); c != j.end() && c->is_object())
     {
@@ -189,8 +189,11 @@ bool draw_flyout(Tool &tool, bool vertical)
     return chosen;
 }
 
-/// Draw the button at the start of the current window's title bar that widens or narrows the palette.
-void draw_widen_button(bool &wide, bool vertical)
+/// Draw the button at the start of the current window's title bar that steps through the palette's sizes.
+/**
+    Each click goes from one column to two, then to the title bar alone, then back to one column.
+*/
+void draw_size_button(int &columns, bool vertical)
 {
     // It shows two chevrons pointing the way the palette would grow or shrink. We build it from Dear ImGui's
     // internals, as Dear ImGui builds its collapse button, because an ordinary item cannot go in a title bar.
@@ -199,19 +202,22 @@ void draw_widen_button(bool &wide, bool vertical)
     const float  r   = 0.5f * bar.GetHeight();
     const ImVec2 c(bar.Min.x + ImGui::GetStyle().FramePadding.x + 0.6f * r, bar.Min.y + r);
     const ImRect bb(c.x - r, bar.Min.y, c.x + r, bar.Max.y);
-    const ImGuiID id = w->GetID("#WIDEN");
+    const ImGuiID id = w->GetID("#SIZE");
 
     ImGui::PushClipRect(bar.Min, bar.Max, false);
     bool hovered = false, held = false;
     if (ImGui::ItemAdd(bb, id) && ImGui::ButtonBehavior(bb, id, &hovered, &held))
-        wide = !wide;
+        columns = (columns + 1) % 3;
     if (hovered || held)
         w->DrawList->AddCircleFilled(c, 0.8f * r,
                                      ImGui::GetColorU32(held ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered));
 
-    // the chevrons point across the palette: outward to widen it, inward to narrow it
-    const float  sign = wide ? -1.f : 1.f, s = 0.3f * r;
-    const ImVec2 out = vertical ? ImVec2(sign, 0.f) : ImVec2(0.f, sign), side(out.y, out.x);
+    // the chevrons point across the palette to add a column, up to collapse it, and down to expand it
+    const float  s   = 0.3f * r;
+    const ImVec2 out = columns == 2               ? ImVec2(0.f, -1.f)
+                       : columns == 1 && vertical ? ImVec2(1.f, 0.f)
+                                                  : ImVec2(0.f, 1.f);
+    const ImVec2 side(out.y, out.x);
     for (float at : {-0.5f, 0.5f})
     {
         const ImVec2 tip(c.x + out.x * s * (at + 0.5f), c.y + out.y * s * (at + 0.5f));
@@ -221,8 +227,9 @@ void draw_widen_button(bool &wide, bool vertical)
     }
     ImGui::PopClipRect();
     if (hovered)
-        ImGui::SetTooltip(wide ? "Narrow the palette to one button across."
-                               : "Widen the palette to two buttons across.");
+        ImGui::SetTooltip("%s", columns == 0   ? "Expand the palette."
+                                : columns == 1 ? "Widen the palette to two buttons across."
+                                               : "Collapse the palette to its title bar.");
 }
 } // namespace
 
@@ -244,7 +251,11 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
     // We pad by whole pixels, because ImGui truncates the layout cursor to integers, so fractional padding would
     // make the bottom margin narrower than the top one.
     const float pad = ImTrunc(HelloImGui::EmSize(0.3f));
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
+    const bool  collapsed = palette.columns == 0;
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, collapsed ? ImVec2(0.f, 0.f) : ImVec2(pad, pad));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.f, 1.f));
+    // Dear ImGui makes a window taller than its title bar by the rounding of its corners, less one pixel
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, collapsed ? 1.f : ImGui::GetStyle().WindowRounding);
 
     // opaque, since the palette is over image content of any brightness
     ImGui::SetNextWindowBgAlpha(1.f);
@@ -256,7 +267,7 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
                         ImVec2(ImGui::GetStyle().FramePadding.x, 0.5f * (bar_height - ImGui::GetFontSize())));
 
     // The stock title bar is the drag handle, and the "##" name hides its text. NoCollapse removes its arrow to
-    // make room for the widen button. AlwaysAutoResize fits the window to its buttons. NoDocking is required
+    // make room for the size button. AlwaysAutoResize fits the window to its buttons. NoDocking is required
     // because the app runs in ProvideFullScreenDockSpace mode, whose dockspace would otherwise dock the window.
     // NoSavedSettings prevents a stale position in imgui.ini from overriding the anchoring above.
     const bool open = ImGui::Begin("##ToolPalette", nullptr,
@@ -265,11 +276,14 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
                                        ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
                                        ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_AlwaysAutoResize |
                                        ImGuiWindowFlags_NoCollapse);
-    ImGui::PopStyleVar(2);
+    ImGui::PopStyleVar(4);
     ImGui::PopFont();
 
-    draw_widen_button(palette.wide, palette.vertical);
-    if (open)
+    draw_size_button(palette.columns, palette.vertical);
+    if (collapsed)
+        // the title bar stays as wide as a vertical palette of one column
+        ImGui::Dummy(ImVec2(ImGui::IconButtonSize().x + 2.f * pad, 0.f));
+    else if (open)
     {
         // The gap is a whole number of pixels, since ImGui truncates the layout cursor to integers. ItemSpacing sets
         // the gap down a column, and SameLine() across a row.
@@ -277,7 +291,7 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, gap));
 
         // The tool buttons run along the palette, one or two across. The color wells follow, as wide as the palette.
-        const int across = palette.wide ? 2 : 1;
+        const int across = std::max(1, palette.columns);
         const int along  = (MouseMode_COUNT + across - 1) / across;
         ImGui::BeginGroup();
         for (int i = 0; i < MouseMode_COUNT; ++i)
@@ -292,7 +306,7 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
         if (!palette.vertical)
             ImGui::SameLine(0.f, gap);
         // in a wide palette, a swap button fills the corner the two wells leave free
-        draw_color_wells(colors, tonemap, across * ImGui::IconButtonSize().y + (across - 1) * gap, palette.wide);
+        draw_color_wells(colors, tonemap, across * ImGui::IconButtonSize().y + (across - 1) * gap, across == 2);
         ImGui::PopStyleVar();
 
         if (ImGui::BeginPopupContextWindow())

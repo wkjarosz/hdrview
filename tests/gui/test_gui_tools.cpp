@@ -3,7 +3,7 @@
 
     These tests select the tools one at a time from the Tools menu and the floating tool palette, and check what
     each does over a drag. They also check that the palette stays a compact box inside the image viewport, snaps
-    to the nearest corner when dropped, and can be widened to two buttons and hidden.
+    to the nearest corner when dropped, and can be widened to two buttons, collapsed and hidden.
 */
 
 #include "app.h"
@@ -56,13 +56,14 @@ static void show_palette(ImGuiTestContext *ctx)
     ctx->SetRef("##MainMenuBar");
     if (!*hdrview()->action("Show tool palette").p_selected)
         ctx->MenuClick("Windows/Show tool palette");
+    hdrview()->toolbox().palette.columns = 1;
 
     ctx->SetRef("");
     ctx->Yield(4);
     IM_CHECK(palette_shown(ctx));
 }
 
-/// A point on the palette's title bar clear of the widen button at its start.
+/// A point on the palette's title bar clear of the size button at its start.
 static float2 palette_grab_point(ImGuiTestContext *ctx)
 {
     ImGuiWindow *w = ctx->WindowInfo(palette_window_ref).Window;
@@ -141,12 +142,11 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             IM_CHECK_EQ(first.RectFull.Min.x - w->Pos.x, (w->Pos.x + w->Size.x) - first.RectFull.Max.x);
         }
 
-        // the title bar's button widens the palette to two buttons, with wells twice as large, and narrows it again
-        // without collapsing it
+        // the title bar's button widens the palette to two buttons, with wells twice as large
         {
             const ImVec2 narrow = w->Size;
             const float  well   = ctx->ItemInfo(PALETTE "/background/##swatch").RectFull.GetWidth();
-            ctx->ItemClick(PALETTE "/#WIDEN");
+            ctx->ItemClick(PALETTE "/#SIZE");
             ctx->Yield(4);
             IM_CHECK(palette_shown(ctx));
             ImGuiTestItemInfo first  = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(0)).c_str());
@@ -170,8 +170,15 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             IM_CHECK(colors.exposed(true) == fg);
             colors = before;
 
-            ctx->ItemClick(PALETTE "/#WIDEN");
+            // the next click leaves only the title bar, and one more returns to one column
+            ctx->ItemClick(PALETTE "/#SIZE");
             ctx->Yield(4);
+            IM_CHECK(!palette_shown(ctx));
+            IM_CHECK_EQ(w->Size.x, narrow.x);
+            IM_CHECK_EQ(w->Size.y, w->TitleBarHeight);
+            ctx->ItemClick(PALETTE "/#SIZE");
+            ctx->Yield(4);
+            IM_CHECK(palette_shown(ctx));
             IM_CHECK_EQ(w->Size.x, narrow.x);
             IM_CHECK_EQ(w->Size.y, narrow.y);
         }
