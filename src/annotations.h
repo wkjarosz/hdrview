@@ -90,10 +90,20 @@ struct Annotation
     /// Whether a Path's last anchor is joined to its first by one more curve.
     bool closed = false;
 
+    /// Whether a Path is edited by the box around it, as the other shapes are, instead of by its points.
+    bool whole = false;
+
+    /// The rotation of a boxed() shape about its box's center, in radians, from the image's x axis toward its y axis.
+    /**
+        The points store the shape before this rotation, and so does everything here that does not say otherwise.
+        The box therefore turns with the shape, and a resize works along the box's own axes.
+    */
+    float angle = 0.f;
+
     bool visible = true; ///< Drawn, and hit-tested; an invisible annotation is neither
     bool locked  = false; ///< Not hit-tested, and not editable until unlocked
 
-    /// Axis-aligned bounds of the geometry, in image pixel coordinates.
+    /// Axis-aligned bounds of the geometry before its rotation, in image pixel coordinates.
     /** The stroke straddles the outline and extends past these bounds; callers add that padding. */
     Box2f bounds() const;
 
@@ -106,11 +116,14 @@ struct Annotation
     /// Limits on a font size, in image pixels.
     static constexpr float MinFontSize = 1.f, MaxFontSize = 4096.f;
 
-    /// Whether \p shape is resized by a box around it.
-    static bool boxed(Shape shape)
+    /// Whether a box around this annotation resizes and rotates it.
+    bool boxed() const
     {
-        return shape == Shape::Rect || shape == Shape::Ellipse || shape == Shape::Freehand;
+        return shape == Shape::Rect || shape == Shape::Ellipse || shape == Shape::Freehand ||
+               (shape == Shape::Path && whole);
     }
+    /// Whether this is a path that the pen edits by its anchors and handles.
+    bool has_anchors() const { return shape == Shape::Path && !whole; }
 };
 
 /// Whether two annotations match in every field; record_annotation_edit() uses this to detect an edit.
@@ -158,8 +171,9 @@ std::vector<VgCommand> to_vg_commands(const std::vector<Annotation> &annotations
 /// Where \p a's handles sit, in image coordinates; returns how many were written to \p out.
 /**
     A boxed shape has four corners, in the order (lo, hi.x/lo.y, hi, lo.x/hi.y), then the midpoint of the edge
-    from each corner to the next. Line and Arrow have their two endpoints. Text has its four corners, or none if
-    it cannot be measured. A Path has none here; path_point_at() finds its anchors and handles. Drawing and hit
+    from each corner to the next, all rotated with it. Line and Arrow have their two endpoints. Text has its four
+    corners, or none if it cannot be measured. A Path that is not whole has none here; path_point_at() finds its
+    anchors and handles. Drawing and hit
     testing both use this list, so a handle is hit where it is drawn.
 */
 int annotation_handles(const Annotation &a, float2 out[Annotation::MaxHandles], const VgTransform &xform);
@@ -230,11 +244,12 @@ bool path_span_at(const Annotation &a, float2 screen_pos, const VgTransform &xfo
     its anchor cannot be picked, nor can an open path's two unused handles.
 */
 int path_point_at(const Annotation &a, float2 screen_pos, const VgTransform &xform, float radius, int selected);
-/// Whether an annotation of \p shape can be converted to a path.
-/** All shapes can except text, an arrow (a path has no arrowhead), and a path itself. */
-bool becomes_path(Annotation::Shape shape);
-/// \p a converted to a path that draws the same, or \p a itself if becomes_path() is false for its shape.
+/// Whether \p a can be converted to a path that the pen edits.
+/** All annotations can except text, an arrow (a path has no arrowhead), and such a path itself. */
+bool becomes_path(const Annotation &a);
+/// \p a converted to a path that draws the same, or \p a itself if becomes_path() is false for it.
 /**
+    The path's points include \p a's rotation. A whole path keeps its anchors.
     A scribble's points become anchors, with the handles of its smoothed curve. A line becomes its two ends, and a
     rectangle its four corners, closed. An ellipse becomes four anchors at the ends of its axes, closed, with
     handles that give the standard cubic approximation of a quarter circle, within 0.03% of the radius.
@@ -242,12 +257,18 @@ bool becomes_path(Annotation::Shape shape);
 Annotation to_path(const Annotation &a);
 ///@}
 
+/// \p a with its rotation moved into its points, so that angle is zero and it draws the same.
+/** A rectangle or ellipse becomes a whole path, since its two corners cannot store a rotation. */
+Annotation apply_rotation(const Annotation &a);
+
 /// Drop the points of \p path that lie within \p tolerance of the line through their neighbors.
 /** Ramer-Douglas-Peucker; we run it once on each captured scribble, which is heavily oversampled. */
 std::vector<float2> simplify_polyline(const std::vector<float2> &path, float tolerance);
 
 /// Move \p a's handle \p index to \p to, both in image coordinates; returns that handle's index afterwards.
 /**
+    A rotated shape resizes along its box's axes, and the opposite side stays fixed.
+
     A drag past the opposite handle turns the shape inside out, which reorders its corners and renumbers its
     handles. We return the new index so that the caller can continue the drag with the same corner.
 

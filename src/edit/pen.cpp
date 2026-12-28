@@ -28,7 +28,7 @@ PathPen::Target PathPen::target(const std::vector<Annotation> &list, int selecte
     Target       target;
 
     // with no path selected, a click on empty space begins a path if the tool draws paths
-    if (selected < 0 || selected >= int(list.size()) || list[size_t(selected)].shape != Annotation::Shape::Path)
+    if (selected < 0 || selected >= int(list.size()) || !list[size_t(selected)].has_anchors())
     {
         if (draws_paths && annotation_at(list, mouse, xform, annotation_slop()) < 0)
             target.click = Click::AddAnchor;
@@ -75,7 +75,7 @@ PathPen::Result PathPen::update(Image &img, int selected, float2 pixel, const Vg
                                 Annotation &before)
 {
     auto &list = img.annotations;
-    if (selected < 0 || selected >= int(list.size()) || list[size_t(selected)].shape != Annotation::Shape::Path)
+    if (selected < 0 || selected >= int(list.size()) || !list[size_t(selected)].has_anchors())
         return Result::Ignored;
 
     auto        &io    = ImGui::GetIO();

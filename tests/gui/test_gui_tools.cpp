@@ -1119,4 +1119,76 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                                  "Duplicate annotation", "Lock annotation", "Hide annotation", "Rasterize annotation"})
             IM_CHECK(!app->action(name).enabled());
     };
+
+    // With Ctrl, dragging a handle of a shape rotates it. A shape converts to a path, whose points the pen edits, and
+    // a path back to a shape, whose box resizes it.
+    t           = IM_REGISTER_TEST(engine, "tools", "a shape rotates by its handles, and converts to a path and back");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        auto *app = hdrview();
+        IM_CHECK(load_fixture(ctx));
+        auto         img = app->current_image();
+        const OnExit restore{[app, img]
+                             {
+                                 img->annotations.clear();
+                                 app->toolbox().select(MouseMode_PanZoom);
+                             }};
+
+        const float2 size{img->size()}, lo = 0.3f * size, hi{0.7f * size.x, 0.5f * size.y}, center = 0.5f * (lo + hi);
+        auto         pos = [app](float2 p) { return app->app_pos_at_pixel(p); };
+        Annotation   box;
+        box.points       = {lo, hi};
+        img->annotations = {box};
+        app->toolbox().select(MouseMode_Annotate);
+        ctx->Yield(2);
+        const auto shape = [&img]() -> const Annotation & { return img->annotations[0]; };
+
+        // a click on its edge selects it
+        ctx->MouseMoveToPos(ImVec2(pos(float2{center.x + 0.25f * (hi.x - lo.x), lo.y})));
+        ctx->MouseClick(ImGuiMouseButton_Left);
+        ctx->Yield(2);
+
+        // the corner moves through a quarter turn less 5 degrees, which Shift snaps to a quarter turn
+        const float  by = float(M_PI) * 17.f / 36.f;
+        const float2 d  = lo - center;
+        const float2 to =
+            center + float2{std::cos(by) * d.x - std::sin(by) * d.y, std::sin(by) * d.x + std::cos(by) * d.y};
+        drag(ctx, pos(lo), pos(to) - pos(lo), ImGuiMod_Ctrl);
+        IM_CHECK_LT(std::abs(shape().angle - by), 0.06f);
+        IM_CHECK(shape().points == box.points);
+        IM_CHECK_STR_EQ(img->history.undo_name().c_str(), "Edit rectangle");
+        on_main_thread(ctx, [app] { app->undo(); });
+        IM_CHECK_EQ(shape().angle, 0.f);
+        drag(ctx, pos(lo), pos(to) - pos(lo), ImGuiMod_Ctrl | ImGuiMod_Shift);
+        IM_CHECK_LT(std::abs(shape().angle - 0.5f * float(M_PI)), 1e-5f);
+
+        // the rotated rectangle's first corner, as a path's first anchor
+        on_main_thread(ctx, [app] { app->action("Convert annotation to path").callback(); });
+        IM_CHECK(shape().has_anchors());
+        IM_CHECK_LT(length(shape().points[1] - (center + float2{-d.y, d.x})), 1e-2f);
+        IM_CHECK(!app->action("Convert annotation to path").enabled());
+
+        // the buttons in the annotation's row convert it back and forth
+        bool        &panel = *app->action("Show Annotations window").p_selected;
+        const OnExit restore_panel{[&panel, was = panel] { panel = was; }};
+        panel = true;
+        ctx->Yield(4);
+        ctx->WindowFocus("//Annotations");
+        ctx->Yield(2);
+
+        // as a shape, a drag of the box's right edge stretches the path away from its left edge
+        ctx->ItemClick("//Annotations/**/" ICON_MY_SHAPE_WHOLE);
+        ctx->Yield(2);
+        IM_CHECK(shape().whole);
+        IM_CHECK_STR_EQ(img->history.undo_name().c_str(), "Convert path to shape");
+        IM_CHECK(!app->action("Close path").enabled());
+        const Box2f  was = shape().bounds();
+        const float2 right{was.max.x, was.center().y}, stretch{0.1f * size.x, 0.f};
+        drag(ctx, pos(right), pos(right + stretch) - pos(right));
+        IM_CHECK_LT(length(shape().bounds().max - (was.max + stretch)), 2.f);
+        IM_CHECK_LT(length(shape().bounds().min - was.min), 1e-2f);
+        ctx->ItemClick("//Annotations/**/" ICON_MY_SHAPE_PATH);
+        ctx->Yield(2);
+        IM_CHECK(shape().has_anchors());
+    };
 }

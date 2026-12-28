@@ -70,6 +70,23 @@ void path_span(const Annotation &a, int span, float2 b[4])
     b[3] = a.points[to + 1];
 }
 
+/// \p v rotated by \p angle, from the x axis toward the y axis.
+float2 rotated(float2 v, float angle)
+{
+    const float c = std::cos(angle), s = std::sin(angle);
+    return {c * v.x - s * v.y, s * v.x + c * v.y};
+}
+
+/// The screen position that \p screen_pos has relative to \p a before \p a's rotation.
+float2 unrotated(const Annotation &a, float2 screen_pos, const VgTransform &xform)
+{
+    if (a.angle == 0.f || !a.boxed())
+        return screen_pos;
+    // a view flipped along one axis reverses the sense of the rotation on screen
+    const float2 at = a.bounds().center(), center = xform.to_screen(at);
+    const float2 across = xform.to_screen(at + 1.f) - center;
+    return center + rotated(screen_pos - center, across.x * across.y < 0.f ? a.angle : -a.angle);
+}
 
 /// Samples per span when a smooth scribble is converted to a polyline.
 constexpr int k_curve_samples = 8;
@@ -139,10 +156,10 @@ bool operator==(const Annotation &a, const Annotation &b)
     const auto same = [](const auto &x, const auto &y) { return std::memcmp(&x, &y, sizeof(x)) == 0; };
     const auto same_points = [](const std::vector<float2> &x, const std::vector<float2> &y)
     { return x.size() == y.size() && std::memcmp(x.data(), y.data(), x.size() * sizeof(float2)) == 0; };
-    return a.shape == b.shape && a.smooth == b.smooth && a.closed == b.closed && a.visible == b.visible &&
-           a.locked == b.locked && a.stroke_width_relative == b.stroke_width_relative &&
-           a.font_size_relative == b.font_size_relative && a.text_align == b.text_align &&
-           same(a.stroke_width, b.stroke_width) && same(a.font_size, b.font_size) &&
+    return a.shape == b.shape && a.smooth == b.smooth && a.closed == b.closed && a.whole == b.whole &&
+           same(a.angle, b.angle) && a.visible == b.visible && a.locked == b.locked &&
+           a.stroke_width_relative == b.stroke_width_relative && a.font_size_relative == b.font_size_relative &&
+           a.text_align == b.text_align && same(a.stroke_width, b.stroke_width) && same(a.font_size, b.font_size) &&
            same(a.stroke_color, b.stroke_color) && same(a.fill_color, b.fill_color) &&
            same_points(a.points, b.points) && a.font_face == b.font_face && a.text == b.text && a.label == b.label;
 }
@@ -162,6 +179,8 @@ void to_json(json &j, const Annotation &a)
     j["align"]          = a.text_align;
     j["smooth"]         = a.smooth;
     j["closed"]         = a.closed;
+    j["whole"]          = a.whole;
+    j["angle"]          = a.angle;
     j["visible"]        = a.visible;
     j["locked"]         = a.locked;
 
@@ -199,6 +218,8 @@ void from_json(const json &j, Annotation &a)
     a.text_align            = j.value("align", a.text_align);
     a.smooth                = j.value("smooth", a.smooth);
     a.closed                = j.value("closed", a.closed);
+    a.whole                 = j.value("whole", a.whole);
+    a.angle                 = j.value("angle", a.angle);
     a.visible               = j.value("visible", a.visible);
     a.locked                = j.value("locked", a.locked);
     a.text                  = j.value<std::string>("text", a.text);
@@ -230,17 +251,11 @@ const char *annotation_shape_name(Annotation::Shape shape)
 Box2f Annotation::bounds() const
 {
     Box2f box;
-    // Each span lies within the hull of its control points; this skips an open path's two unused handles.
     if (shape == Shape::Path)
     {
-        for (int s = 0; s < path_span_count(*this); ++s)
-        {
-            float2 b[4];
-            path_span(*this, s, b);
-            for (const auto &p : b) box.enclose(p);
-        }
+        for (const auto &p : annotation_path(*this)) box.enclose(p);
         if (box.is_empty())
-            box.enclose(points[points.size() > 1 ? 1 : 0]);
+            box.enclose(p0());
         return box;
     }
 
@@ -257,7 +272,7 @@ std::string Annotation::display_label() const
         return label;
     if (shape == Shape::Text && !text.empty())
         return text;
-    return annotation_shape_name(shape);
+    return boxed() && shape == Shape::Path ? "Shape" : annotation_shape_name(shape);
 }
 
 namespace
@@ -369,7 +384,7 @@ std::vector<VgCommand> to_vg_commands(const std::vector<Annotation> &annotations
     std::vector<VgCommand> out;
     for (const auto &a : annotations)
         if (a.visible)
-            append_vg_commands(out, a, scale);
+            append_vg_commands(out, apply_rotation(a), scale);
     return out;
 }
 
@@ -485,7 +500,7 @@ int annotation_handles(const Annotation &a, float2 out[Annotation::MaxHandles], 
         return 4;
     }
 
-    if (Annotation::boxed(a.shape))
+    if (a.boxed())
     {
         const Box2f  box = a.bounds();
         const float2 lo = box.min, hi = box.max;
@@ -494,6 +509,8 @@ int annotation_handles(const Annotation &a, float2 out[Annotation::MaxHandles], 
         out[2] = hi;
         out[3] = float2{lo.x, hi.y};
         for (int i = 0; i < 4; ++i) out[4 + i] = (out[i] + out[(i + 1) % 4]) * 0.5f;
+        if (a.angle != 0.f)
+            for (int i = 0; i < 8; ++i) out[i] = box.center() + rotated(out[i] - box.center(), a.angle);
         return 8;
     }
 
@@ -521,13 +538,15 @@ int handle_at(const Annotation &a, float2 screen_pos, const VgTransform &xform, 
     return -1;
 }
 
-int annotation_at(const std::vector<Annotation> &annotations, float2 screen_pos, const VgTransform &xform, float slop)
+int annotation_at(const std::vector<Annotation> &annotations, float2 mouse, const VgTransform &xform, float slop)
 {
     for (int i = int(annotations.size()) - 1; i >= 0; --i)
     {
         const Annotation &a = annotations[size_t(i)];
         if (!a.visible || a.locked)
             continue;
+
+        const float2 screen_pos = unrotated(a, mouse, xform);
 
         // The stroke straddles the outline, so half its width widens the target, along with the slop. We
         // scale a relative width from image to screen pixels first.
@@ -996,18 +1015,37 @@ int path_point_at(const Annotation &a, float2 screen_pos, const VgTransform &xfo
     return -1;
 }
 
-bool becomes_path(Annotation::Shape shape)
+bool becomes_path(const Annotation &a) { return a.boxed() || a.shape == Annotation::Shape::Line; }
+
+Annotation apply_rotation(const Annotation &a)
 {
-    return shape == Annotation::Shape::Freehand || shape == Annotation::Shape::Line ||
-           shape == Annotation::Shape::Rect || shape == Annotation::Shape::Ellipse;
+    if (a.angle == 0.f || !a.boxed())
+        return a;
+
+    const float2 center = a.bounds().center();
+    Annotation   out    = a;
+    out.angle           = 0.f;
+    if (a.shape == Annotation::Shape::Rect || a.shape == Annotation::Shape::Ellipse)
+    {
+        out       = to_path(out);
+        out.whole = true;
+    }
+    for (auto &p : out.points) p = center + rotated(p - center, a.angle);
+    return out;
 }
 
 Annotation to_path(const Annotation &a)
 {
-    if (!becomes_path(a.shape))
+    if (!becomes_path(a))
         return a;
+    if (a.angle != 0.f)
+        return to_path(apply_rotation(a));
 
     Annotation path = a;
+    path.whole      = false;
+    if (a.shape == Annotation::Shape::Path)
+        return path;
+
     path.shape      = Annotation::Shape::Path;
     path.smooth     = false;
     path.closed     = a.shape == Annotation::Shape::Rect || a.shape == Annotation::Shape::Ellipse;
@@ -1176,10 +1214,12 @@ int move_annotation_handle(Annotation &a, int index, float2 to, const VgTransfor
         return index; // a line's endpoints keep their indices however the line is oriented
     }
 
-    if (!Annotation::boxed(a.shape))
+    if (!a.boxed())
         return index;
 
     const Box2f before = a.bounds();
+    if (a.angle != 0.f)
+        to = before.center() + rotated(to - before.center(), -a.angle);
     float2      lo = before.min, hi = before.max;
 
     // A corner moves both of its edges, and an edge midpoint only its own edge. The indices follow
@@ -1212,6 +1252,14 @@ int move_annotation_handle(Annotation &a, int index, float2 to, const VgTransfor
         const float2 t{extent.x > 0.f ? (p.x - before.min.x) / extent.x : 0.f,
                        extent.y > 0.f ? (p.y - before.min.y) / extent.y : 0.f};
         p = to_lo + t * (to_hi - to_lo);
+    }
+
+    // The rotation is about the box's center, which the resize moved, so we shift the points to keep the fixed side
+    // where it was.
+    if (a.angle != 0.f)
+    {
+        const float2 moved = 0.5f * (to_lo + to_hi) - before.center(), shift = rotated(moved, a.angle) - moved;
+        for (auto &p : a.points) p += shift;
     }
 
     // Reordering lo and hi renumbers the dragged corner, and an edge midpoint moves with its edge.

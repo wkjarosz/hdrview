@@ -56,6 +56,7 @@ private:
         Creating,
         Moving,
         Resizing,
+        Rotating,
         PathPoint ///< The pen is moving an anchor or handle of a path
     };
 

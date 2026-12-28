@@ -83,7 +83,7 @@ struct PathPen
         DragEnded, ///< Ended that drag
         Discarded  ///< Removed the selected path, which had too few anchors to draw
     };
-    /// Handle the mouse and keys for annotation \p selected of \p img, if it is a path.
+    /// Handle the mouse and keys for annotation \p selected of \p img, if it is a path edited by its anchors.
     /**
         An edit that completes in one click goes into the image's history under its name. \p pixel is the mouse
         position in the image. \p dragging is true while a drag that returned DragBegan is in progress. When a
