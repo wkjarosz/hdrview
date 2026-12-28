@@ -61,6 +61,7 @@ static void apply_hdrview_dark_theme(const Accent &accent)
     style.WindowPadding            = ImVec2(8, 8);
     style.FrameRounding            = 3;
     style.PopupRounding            = 4;
+    style.MenuItemRounding         = 4;
     style.GrabRounding             = 2;
     style.ScrollbarRounding        = 4;
     style.TabRounding              = 4;
@@ -142,7 +143,6 @@ static void apply_modo_dark_theme()
 
     ImGuiStyle &style        = ImGui::GetStyle();
     style.TabBarOverlineSize = 2.f;
-    style.MenuItemRounding   = 4.f;
 
     ImVec4 *colors                             = style.Colors;
     colors[ImGuiCol_Text]                      = rgb(0xdddddd);
@@ -192,7 +192,6 @@ static void apply_blender_dark_theme()
     // Blender outlines a button in the color of the panel behind it, so the outline does not show
     ImGuiStyle &style      = ImGui::GetStyle();
     style.FrameBorderSize  = 0.f;
-    style.MenuItemRounding = 4.f;
 
     ImVec4 *colors                         = style.Colors;
     colors[ImGuiCol_Text]                  = rgb(0xe6e6e6);
@@ -261,6 +260,7 @@ static void apply_hdrview_light_theme()
     style.WindowPadding            = ImVec2(8, 8);
     style.FrameRounding            = 3;
     style.PopupRounding            = 4;
+    style.MenuItemRounding         = 4;
     style.GrabRounding             = 2;
     style.ScrollbarRounding        = 4;
     style.TabRounding              = 4;
@@ -341,7 +341,6 @@ static void apply_modo_light_theme()
 
     ImGuiStyle &style        = ImGui::GetStyle();
     style.TabBarOverlineSize = 2.f;
-    style.MenuItemRounding   = 4.f;
 
     ImVec4 *colors                             = style.Colors;
     colors[ImGuiCol_Text]                      = rgb(0x212121);
@@ -400,10 +399,7 @@ static void apply_blender_light_theme()
 {
     apply_hdrview_light_theme();
 
-    ImGuiStyle &style      = ImGui::GetStyle();
-    style.MenuItemRounding = 4.f;
-
-    ImVec4 *colors                         = style.Colors;
+    ImVec4 *colors                         = ImGui::GetStyle().Colors;
     colors[ImGuiCol_Text]                  = rgb(0x1a1a1a);
     colors[ImGuiCol_TextDisabled]          = rgb(0x1a1a1a, 0.5f);
     colors[ImGuiCol_WindowBg]              = rgb(0xb3b3b3);
