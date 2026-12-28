@@ -89,15 +89,51 @@ void HDRViewApp::create_tools()
 
     m_toolbox.tools[MouseMode_RectangularSelection] = make_unique<LambdaTool>(
         Tool::Info{"Rectangular select", ICON_MY_SELECT, ImGuiKey_M, "Make a selection in the shape of a rectangle."},
-        [this](ToolContext &ctx)
+        // A drag from a handle resizes the selection, and any other drag makes a new one. The handles are those of a
+        // rectangle annotation with the selection's corners. handle is the one being dragged, or -1, and grab is
+        // from the mouse to it when the drag began, in image pixels.
+        [this, handle = -1, grab = float2{0.f}](ToolContext &ctx) mutable
         {
             if (!ctx.hovered)
                 return;
             auto &io = ImGui::GetIO();
-            // set m_roi based on dragged region
+
+            Annotation box;
+            box.points = {float2{m_roi.min}, float2{m_roi.max}};
+            float2 handles[Annotation::MaxHandles];
+            annotation_handles(box, handles, ctx.view);
+            const float2 pixel    = ctx.pixel_at_app_pos(io.MousePos);
+            const bool   dragging = ImGui::IsMouseDragging(ImGuiMouseButton_Left);
+            if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            {
+                handle = m_roi.has_volume() ? handle_at(box, io.MousePos, ctx.view, annotation_handle_radius()) : -1;
+                if (handle >= 0)
+                    grab = handles[handle] - pixel;
+            }
+
+            if (handle >= 0)
+            {
+                // the resize cursor for the direction from the selection's center to the handle, on screen
+                const float2 out = ctx.view.to_screen(handles[handle]) - ctx.view.to_screen(box.bounds().center());
+                ImGui::SetMouseCursor(handle >= 4 ? (handle % 2 ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS)
+                                      : out.x * out.y > 0 ? ImGuiMouseCursor_ResizeNWSE
+                                                          : ImGuiMouseCursor_ResizeNESW);
+            }
+
             if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-                m_roi_live = Box2i{int2{0}};
-            else if (ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+            {
+                if (handle < 0)
+                    m_roi_live = Box2i{int2{0}};
+            }
+            else if (dragging && handle >= 0)
+            {
+                // from the selection as it was when the drag began, keeping at least one pixel
+                move_annotation_handle(box, handle, pixel + grab, ctx.view);
+                const Box2f to = box.bounds();
+                m_roi_live.min = int2{la::round(to.min)};
+                m_roi_live.max = la::max(int2{la::round(to.max)}, m_roi_live.min + 1);
+            }
+            else if (dragging)
             {
                 m_roi_live.make_empty();
                 m_roi_live.enclose(pixel_index_at_app_pos(io.MouseClickedPos[0]));

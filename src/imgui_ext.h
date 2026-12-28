@@ -311,8 +311,12 @@ std::vector<std::pair<float2, float2>> DashedPolyline(const float2 *points, int 
 bool AddDashedPolyline(ImDrawList *draw_list, const float2 *points, int count, ImU32 color, bool closed,
                        float thickness, float dash, float offset = 0.f);
 
-/// Draws white dashes, moved clockwise by \p offset, over a black outline of \p rect; returns whether any are visible.
-bool DrawMarquee(ImDrawList *draw_list, const Box2f &rect, float offset);
+/// Draws a selection's outline, white dashes over a black line; returns whether any dashes are visible.
+/**
+    \p offset moves the dashes clockwise. If \p handle_radius is positive, we also draw a round handle at each corner
+    and at the middle of each edge.
+*/
+bool DrawMarquee(ImDrawList *draw_list, const Box2f &rect, float offset, float handle_radius = 0.f);
 
 void ScrollWhenDraggingOnVoid(const ImVec2 &delta, ImGuiMouseButton mouse_button);
 
@@ -513,8 +517,6 @@ inline float3 ColorConvertHSVtoRGB(const float3 &hsv)
     return rgb;
 }
 
-/// Draws only the label of DrawLabeledRect().
-void DrawRectLabel(ImDrawList *draw_list, const Box2f &rect, ImU32 col, const std::string &text, const float2 &align);
 // draws a rectangle into draw_list with a tab-like label positioned according to align if draw_label is true
 // rect is in ImGui absolute coordinates
 void DrawLabeledRect(ImDrawList *draw_list, const Box2f &rect, ImU32 col, const std::string &text, const float2 &align,

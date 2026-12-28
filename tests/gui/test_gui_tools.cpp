@@ -1120,6 +1120,46 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             IM_CHECK(!app->action(name).enabled());
     };
 
+    // While the selection tool is selected, a drag of the selection's handles resizes it
+    t           = IM_REGISTER_TEST(engine, "tools", "the selection resizes by its handles");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        auto *app = hdrview();
+        IM_CHECK(load_fixture(ctx));
+        const OnExit restore{[app]
+                             {
+                                 app->set_selection(Box2i{});
+                                 app->toolbox().select(MouseMode_PanZoom);
+                             }};
+        app->toolbox().select(MouseMode_RectangularSelection);
+
+        const int2  size = app->current_image()->size(), step = size / 8;
+        const Box2i start{size / 4, size / 2};
+        const auto  pos     = [app](int2 p) { return app->app_pos_at_pixel(float2{p}); };
+        const auto  resized = [&](int2 from, int2 by)
+        {
+            app->set_selection(start);
+            ctx->Yield(2);
+            // from beside the handle's center, which must not add to the motion
+            drag(ctx, pos(from) + 2.f, pos(from + by) - pos(from));
+            return app->roi();
+        };
+        const auto near = [](Box2i a, Box2i b)
+        { return la::maxelem(la::abs(a.min - b.min)) <= 1 && la::maxelem(la::abs(a.max - b.max)) <= 1; };
+
+        const int2 mid = (start.min + start.max) / 2;
+        IM_CHECK(near(resized(start.max, step), Box2i{start.min, start.max + step}));
+        IM_CHECK(near(resized(start.min, step), Box2i{start.min + step, start.max}));
+        IM_CHECK(near(resized(int2{start.max.x, mid.y}, step), Box2i{start.min, start.max + int2{step.x, 0}}));
+        IM_CHECK(near(resized(int2{mid.x, start.min.y}, -step), Box2i{start.min - int2{0, step.y}, start.max}));
+        // past the opposite corner, the selection turns inside out
+        IM_CHECK(near(resized(start.max, 2 * (start.min - start.max)), Box2i{2 * start.min - start.max, start.min}));
+
+        // a click on a handle leaves the selection as it was, and a click elsewhere clears it
+        IM_CHECK(resized(start.max, int2{0}) == start);
+        IM_CHECK(!resized(mid, int2{0}).has_volume());
+    };
+
     // With Ctrl, dragging a handle of a shape rotates it. A shape converts to a path, whose points the pen edits, and
     // a path back to a shape, whose box resizes it.
     t           = IM_REGISTER_TEST(engine, "tools", "a shape rotates by its handles, and converts to a path and back");

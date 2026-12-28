@@ -558,12 +558,12 @@ bool AddDashedPolyline(ImDrawList *draw_list, const float2 *points, int count, I
     return !dashes.empty();
 }
 
-bool DrawMarquee(ImDrawList *draw_list, const Box2f &rect, float offset)
+bool DrawMarquee(ImDrawList *draw_list, const Box2f &rect, float offset, float handle_radius)
 {
-    constexpr float thickness = 2.f, dash = 6.f;
+    constexpr float thickness = 1.f, dash = 6.f;
 
-    // whole pixels, so that the thin stroke is sharp
-    const float2 lo = la::round(rect.min), hi = la::round(rect.max);
+    // the center of a one-pixel stroke is half a pixel off the grid, which makes the stroke sharp
+    const float2 lo = la::round(rect.min) + 0.5f * thickness, hi = la::round(rect.max) + 0.5f * thickness;
     const float2 corners[] = {lo, {hi.x, lo.y}, hi, {lo.x, hi.y}};
 
     // we adjust the dash so that a whole number of periods fits around the box and the pattern has no seam
@@ -571,8 +571,17 @@ bool DrawMarquee(ImDrawList *draw_list, const Box2f &rect, float offset)
     const float periods   = std::max(1.f, std::round(perimeter / (2.f * dash)));
 
     for (int i = 0; i < 4; ++i) draw_list->AddLine(corners[i], corners[(i + 1) % 4], IM_COL32_BLACK, thickness);
-    return AddDashedPolyline(draw_list, corners, 4, IM_COL32_WHITE, true, thickness, perimeter / (2.f * periods),
-                             offset);
+    const bool visible =
+        AddDashedPolyline(draw_list, corners, 4, IM_COL32_WHITE, true, thickness, perimeter / (2.f * periods), offset);
+
+    if (handle_radius > 0.f)
+        for (int i = 0; i < 4; ++i)
+            for (const float2 &at : {corners[i], 0.5f * (corners[i] + corners[(i + 1) % 4])})
+            {
+                draw_list->AddCircleFilled(at, handle_radius, IM_COL32_WHITE);
+                draw_list->AddCircleFilled(at, handle_radius - 1.5f, IM_COL32(0, 122, 255, 255));
+            }
+    return visible;
 }
 
 void AddTextAligned(ImDrawList *draw_list, float2 pos, ImU32 color, const string &text, float2 align)
@@ -1039,20 +1048,17 @@ bool GlobalShortcut(const ImGuiKeyChord &chord, ImGuiInputFlags flags)
     return ImGui::Shortcut(chord, flags | ImGuiInputFlags_RouteGlobal);
 }
 
-static constexpr float labeled_rect_thickness = 3.f;
-
 void DrawLabeledRect(ImDrawList *draw_list, const Box2f &rect, ImU32 col, const string &text, const float2 &align,
                      bool draw_label)
 {
-    draw_list->AddRect(rect.min, rect.max, col, 0.f, labeled_rect_thickness, ImDrawFlags_StrokeCenterBiased);
-    if (draw_label)
-        DrawRectLabel(draw_list, rect, col, text, align);
-}
+    constexpr float  thickness = 3.f;
+    constexpr float2 fudge     = float2{thickness * 0.5f - 0.5f, -(thickness * 0.5f - 0.5f)};
+    const float2     pad       = float2{0.25, 0.125} * ImGui::GetFontSize();
 
-void DrawRectLabel(ImDrawList *draw_list, const Box2f &rect, ImU32 col, const string &text, const float2 &align)
-{
-    constexpr float2 fudge = float2{labeled_rect_thickness * 0.5f - 0.5f, -(labeled_rect_thickness * 0.5f - 0.5f)};
-    const float2     pad   = float2{0.25, 0.125} * ImGui::GetFontSize();
+    draw_list->AddRect(rect.min, rect.max, col, 0.f, thickness, ImDrawFlags_StrokeCenterBiased);
+
+    if (!draw_label)
+        return;
 
     float2 shifted_align = (2.f * align - float2{1.f});
     float2 text_size     = ImGui::CalcTextSize(text.c_str());

@@ -241,15 +241,13 @@ void HDRViewApp::draw_image_border() const
     {
         Box2f crop_window =
             Box2f{app_pos_at_pixel(float2{m_roi_live.min}), app_pos_at_pixel(float2{m_roi_live.max})}.make_valid();
-        ImGui::DrawRectLabel(draw_list, crop_window, ImGui::ColorConvertFloat4ToU32(float4{float3{0.5f}, 1.f}),
-                             "Selection", {0.5f, 1.f});
-
         // The dashes crawl unless the system asks for less motion. We request frames only while some of them show,
         // since HDRView would otherwise idle.
-        constexpr double speed  = 20.0; // pixels per second
+        constexpr double speed  = 10.0; // pixels per second
         const bool       crawls = !HelloImGui::PrefersReducedMotion();
         const float      offset = crawls ? float(std::fmod(speed * ImGui::GetTime(), 1e4)) : 0.f;
-        if (ImGui::DrawMarquee(draw_list, crop_window, offset) && crawls)
+        const float      radius = m_toolbox.mode == MouseMode_RectangularSelection ? annotation_handle_radius() : 0.f;
+        if (ImGui::DrawMarquee(draw_list, crop_window, offset, radius) && crawls)
             HelloImGui::RequestRefresh();
     }
 }
