@@ -89,7 +89,9 @@ jobs:
           cmake --install .
           mv deploy/HDRView.html deploy/index.html
 
+      # a pull request from a fork gets a read-only token, which cannot push to gh-pages
       - name: Publish
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         uses: peaceiris/actions-gh-pages@v4
         with:
           personal_token: ${{ secrets.GITHUB_TOKEN }}
