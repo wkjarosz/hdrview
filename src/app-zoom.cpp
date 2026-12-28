@@ -245,19 +245,25 @@ void HDRViewApp::calculate_viewport()
 /// One notch of a discrete mouse wheel, in the units a precise scrolling device reports.
 static constexpr float k_units_per_notch = 10.f;
 
-/// The number of frames without wheel input after which we treat the next event as a new gesture.
-static constexpr int k_scroll_gesture_gap = 10;
-
 /// Converts a wheel delta to one scale, for any kind of device.
 /**
-    Every backend HDRView supports reports a discrete wheel as one whole unit per notch, and a precise device
+    Every desktop backend reports a discrete wheel as one whole unit per notch, and a precise device
     (a trackpad) as a stream of small fractions adding up to many units over a gesture. Only the magnitude
     distinguishes the two, so we treat a whole-numbered delta as notches and scale it to the rate of the
     fractions. We keep the classification for the length of a gesture, so a precise device that reports a
     whole unit partway through does not cause a jump.
+
+    A browser reports every device in pixels, which the web backend divides by 100, about one notch. The precise
+    devices of the desktop backends report pixels divided by 10, so on the web we multiply every delta by 10.
 */
 static float2 scroll_units(float2 wheel)
 {
+#if defined(__EMSCRIPTEN__)
+    return wheel * k_units_per_notch;
+#else
+    // the number of frames without wheel input after which we treat the next event as a new gesture
+    constexpr int k_scroll_gesture_gap = 10;
+
     static bool discrete         = true;
     static int  last_input_frame = 0;
 
@@ -273,6 +279,7 @@ static float2 scroll_units(float2 wheel)
         discrete = false;
 
     return discrete ? wheel * k_units_per_notch : wheel;
+#endif
 }
 
 std::optional<float2> HDRViewApp::preview_uv(float2 vp_pos) const
