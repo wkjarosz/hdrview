@@ -301,14 +301,18 @@ void AddTextAligned(ImDrawList *draw_list, float2 pos, ImU32 color, const std::s
 /**
     Dashes and the gaps between them are \p dash long, and the pattern continues around the corners. The loop
     over each edge counts whole dashes across its clipped part, so the work is bounded by the box's size over
-    \p dash for any coordinates. We skip the edges that end at a point that is not finite.
+    \p dash for any coordinates. We skip the edges that end at a point that is not finite. \p offset moves the
+    pattern along the line.
 */
 std::vector<std::pair<float2, float2>> DashedPolyline(const float2 *points, int count, bool closed, float dash,
-                                                      float2 clip_min, float2 clip_max);
+                                                      float2 clip_min, float2 clip_max, float offset = 0.f);
 
-/// Strokes DashedPolyline()'s dashes, clipped to the draw list's current clip rectangle.
-void AddDashedPolyline(ImDrawList *draw_list, const float2 *points, int count, ImU32 color, bool closed,
-                       float thickness, float dash);
+/// Strokes the dashes of DashedPolyline() that lie in the draw list's clip rectangle; returns whether any do.
+bool AddDashedPolyline(ImDrawList *draw_list, const float2 *points, int count, ImU32 color, bool closed,
+                       float thickness, float dash, float offset = 0.f);
+
+/// Draws white dashes, moved clockwise by \p offset, over a black outline of \p rect; returns whether any are visible.
+bool DrawMarquee(ImDrawList *draw_list, const Box2f &rect, float offset);
 
 void ScrollWhenDraggingOnVoid(const ImVec2 &delta, ImGuiMouseButton mouse_button);
 
@@ -509,6 +513,8 @@ inline float3 ColorConvertHSVtoRGB(const float3 &hsv)
     return rgb;
 }
 
+/// Draws only the label of DrawLabeledRect().
+void DrawRectLabel(ImDrawList *draw_list, const Box2f &rect, ImU32 col, const std::string &text, const float2 &align);
 // draws a rectangle into draw_list with a tab-like label positioned according to align if draw_label is true
 // rect is in ImGui absolute coordinates
 void DrawLabeledRect(ImDrawList *draw_list, const Box2f &rect, ImU32 col, const std::string &text, const float2 &align,

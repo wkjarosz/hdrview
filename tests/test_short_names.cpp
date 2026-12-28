@@ -220,8 +220,20 @@ TEST_CASE("DashedPolyline ends on any geometry, and dashes half of what lies wit
             const float2 tri[] = {{20.f, 20.f}, {20.f + side, 20.f}, {20.f + side / 2.f, 20.f + side * 0.8660254f}};
             if (tri[1].x > hi.x || tri[2].y > hi.y)
                 continue;
-            const auto dashes = ImGui::DashedPolyline(tri, 3, true, dash, lo, hi);
-            CHECK(total_length(dashes) == doctest::Approx(periods * dash).epsilon(1e-4));
+            for (float offset : {0.f, 0.3f * period, -2.6f * period})
+            {
+                const auto dashes = ImGui::DashedPolyline(tri, 3, true, dash, lo, hi, offset);
+                CHECK(total_length(dashes) == doctest::Approx(periods * dash).epsilon(1e-4));
+            }
+        }
+
+        // an offset moves the pattern toward the line's end: 1.25 periods put the first whole dash a quarter period in
+        {
+            const float2 line[] = {{20.f, 50.f}, {20.f + 4.f * period, 50.f}};
+            const auto   dashes = ImGui::DashedPolyline(line, 2, false, dash, lo, hi, 1.25f * period);
+            REQUIRE(dashes.size() == 4);
+            CHECK(dashes[0].first.x == doctest::Approx(20.f + 0.25f * period));
+            CHECK(dashes[3].second.x == doctest::Approx(20.f + 3.75f * period));
         }
 
         // anywhere, inside the box or out, and with points no screen holds: every dash is at most a dash long and

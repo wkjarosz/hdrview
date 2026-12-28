@@ -493,14 +493,15 @@ bool StrokeFillSwatches(const char *id, float4 &stroke, float4 &fill)
 }
 
 std::vector<std::pair<float2, float2>> DashedPolyline(const float2 *points, int count, bool closed, float dash,
-                                                      float2 clip_min, float2 clip_max)
+                                                      float2 clip_min, float2 clip_max, float offset)
 {
     std::vector<std::pair<float2, float2>> dashes;
     if (!(dash > 0.f) || count < 2)
         return dashes;
 
     const double period = 2.0 * dash;
-    double       offset = 0.0; // how far into the pattern the current edge starts
+    // how far into the pattern the current edge starts, which an offset moves back
+    double       phase_at_edge = std::fmod(period - std::fmod(double(offset), period), period);
     const int    edges  = closed ? count : count - 1;
     for (int i = 0; i < edges; ++i)
     {
@@ -531,7 +532,7 @@ std::vector<std::pair<float2, float2>> DashedPolyline(const float2 *points, int 
         {
             // dashes start a whole number of periods after the pattern's start, which is phase before s0
             const double s0 = t0 * length, s1 = t1 * length;
-            const double phase = std::fmod(s0 + offset, period);
+            const double phase = std::fmod(s0 + phase_at_edge, period);
             const int    n     = (int)std::ceil((s1 - s0 + phase) / period);
             for (int j = 0; j < n; ++j)
             {
@@ -541,19 +542,37 @@ std::vector<std::pair<float2, float2>> DashedPolyline(const float2 *points, int 
                     dashes.push_back({float2(a + d * (from / length)), float2(a + d * (to / length))});
             }
         }
-        offset = std::fmod(offset + length, period);
+        phase_at_edge = std::fmod(phase_at_edge + length, period);
     }
     return dashes;
 }
 
-void AddDashedPolyline(ImDrawList *draw_list, const float2 *points, int count, ImU32 color, bool closed,
-                       float thickness, float dash)
+bool AddDashedPolyline(ImDrawList *draw_list, const float2 *points, int count, ImU32 color, bool closed,
+                       float thickness, float dash, float offset)
 {
     // widened by the stroke, so that a dash ending at the clip rectangle's edge is drawn in full
     const float2 pad{thickness};
-    for (auto &[from, to] : DashedPolyline(points, count, closed, dash, float2{draw_list->GetClipRectMin()} - pad,
-                                           float2{draw_list->GetClipRectMax()} + pad))
-        draw_list->AddLine(from, to, color, thickness);
+    const auto   dashes = DashedPolyline(points, count, closed, dash, float2{draw_list->GetClipRectMin()} - pad,
+                                         float2{draw_list->GetClipRectMax()} + pad, offset);
+    for (auto &[from, to] : dashes) draw_list->AddLine(from, to, color, thickness);
+    return !dashes.empty();
+}
+
+bool DrawMarquee(ImDrawList *draw_list, const Box2f &rect, float offset)
+{
+    constexpr float thickness = 2.f, dash = 6.f;
+
+    // whole pixels, so that the thin stroke is sharp
+    const float2 lo = la::round(rect.min), hi = la::round(rect.max);
+    const float2 corners[] = {lo, {hi.x, lo.y}, hi, {lo.x, hi.y}};
+
+    // we adjust the dash so that a whole number of periods fits around the box and the pattern has no seam
+    const float perimeter = 2.f * (hi.x - lo.x + hi.y - lo.y);
+    const float periods   = std::max(1.f, std::round(perimeter / (2.f * dash)));
+
+    for (int i = 0; i < 4; ++i) draw_list->AddLine(corners[i], corners[(i + 1) % 4], IM_COL32_BLACK, thickness);
+    return AddDashedPolyline(draw_list, corners, 4, IM_COL32_WHITE, true, thickness, perimeter / (2.f * periods),
+                             offset);
 }
 
 void AddTextAligned(ImDrawList *draw_list, float2 pos, ImU32 color, const string &text, float2 align)
@@ -1020,17 +1039,20 @@ bool GlobalShortcut(const ImGuiKeyChord &chord, ImGuiInputFlags flags)
     return ImGui::Shortcut(chord, flags | ImGuiInputFlags_RouteGlobal);
 }
 
+static constexpr float labeled_rect_thickness = 3.f;
+
 void DrawLabeledRect(ImDrawList *draw_list, const Box2f &rect, ImU32 col, const string &text, const float2 &align,
                      bool draw_label)
 {
-    constexpr float  thickness = 3.f;
-    constexpr float2 fudge     = float2{thickness * 0.5f - 0.5f, -(thickness * 0.5f - 0.5f)};
-    const float2     pad       = float2{0.25, 0.125} * ImGui::GetFontSize();
+    draw_list->AddRect(rect.min, rect.max, col, 0.f, labeled_rect_thickness, ImDrawFlags_StrokeCenterBiased);
+    if (draw_label)
+        DrawRectLabel(draw_list, rect, col, text, align);
+}
 
-    draw_list->AddRect(rect.min, rect.max, col, 0.f, thickness, ImDrawFlags_StrokeCenterBiased);
-
-    if (!draw_label)
-        return;
+void DrawRectLabel(ImDrawList *draw_list, const Box2f &rect, ImU32 col, const string &text, const float2 &align)
+{
+    constexpr float2 fudge = float2{labeled_rect_thickness * 0.5f - 0.5f, -(labeled_rect_thickness * 0.5f - 0.5f)};
+    const float2     pad   = float2{0.25, 0.125} * ImGui::GetFontSize();
 
     float2 shifted_align = (2.f * align - float2{1.f});
     float2 text_size     = ImGui::CalcTextSize(text.c_str());

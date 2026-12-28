@@ -825,7 +825,10 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                     tool.load(json{{"auto apply", mode == MouseMode_Line}});
                 app->toolbox().colors = colors;
                 app->toolbox().measurements.clear();
-                const Box2i selection{img->data_window.min, img->data_window.max - 1};
+                // the two modes whose drawing we compare have no selection, since its crawling dashes vary in number
+                const bool  counted = mode == MouseMode_PanZoom || mode == MouseMode_Brush;
+                const Box2i selection =
+                    counted ? Box2i{int2{0}} : Box2i{img->data_window.min, img->data_window.max - 1};
                 app->set_selection(selection);
                 ctx->Yield(2);
                 ctx->LogInfo("%s, variant %d", mouse_mode_action_name(mode), v);
