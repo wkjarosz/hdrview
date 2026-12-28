@@ -21,8 +21,8 @@ namespace
 
 /// One of the encodings set_clipboard_files() last wrote, to recognize it when it is read back.
 /**
-    Its bytes alone: two encodings of one image never share them, so which format a read reports does not matter,
-    and an application offering the same encoding under another name is recognized too.
+    We store only its bytes: two encodings of one image never share them, so the format a read reports does not
+    matter, and we also recognize an application offering the same encoding under another name.
 */
 struct OwnFile
 {
@@ -36,9 +36,9 @@ size_t hash_bytes(const string &bytes) { return std::hash<string_view>{}(string_
 bool                  s_use_private = false;
 vector<ClipboardFile> s_private;
 
-bool s_holds_image = false; ///< See clipboard_holds_image(), for a clipboard that can be asked
+bool s_holds_image = false; ///< See clipboard_holds_image(), for a clipboard we can query
 
-/// The file among \p files that a read takes, widest range first, then any other.
+/// The file among \p files that a read selects: the widest range first, then any other.
 optional<ClipboardFile> preferred_file(const vector<ClipboardFile> &files)
 {
     for (const char *type : {"image/tiff", "image/png", "image/x-exr", "image/exr"})
@@ -99,7 +99,7 @@ bool is_own_clipboard_file(const ClipboardFile &file)
 
 ClipboardEncodings clipboard_encodings()
 {
-    // the private clipboard stands in for one carrying every file that keeps the values, which a bitmap does not
+    // the private clipboard represents one that carries every file that keeps the values, which a bitmap does not
     if (!s_use_private)
         return platform::encodings();
     ClipboardEncodings every;
@@ -111,7 +111,7 @@ bool clipboard_holds_image()
 {
     if (s_use_private)
         return preferred_file(s_private).has_value();
-    // a clipboard that cannot be asked without reading might hold one
+    // a clipboard we cannot query without reading may hold one
     return !platform::can_ask() || s_holds_image;
 }
 
@@ -121,14 +121,14 @@ bool watch_clipboard()
     if (!std::exchange(s_started, true))
         platform::start();
 
-    // away from the start, so the first frame with the focus asks
+    // away from the start, so that we query on the first frame with the focus
     static bool s_away = true;
     if (ImGui::GetIO().AppFocusLost)
         s_away = true;
     if (!s_away || s_use_private || !platform::can_ask())
         return false;
 
-    // Dear ImGui's GLFW backend has no focus query on Wayland or the web, where the focus events alone decide
+    // Dear ImGui's GLFW backend has no focus query on Wayland or the web, so there we rely on the focus events
     const auto &io = ImGui::GetPlatformIO();
     if (io.Platform_GetWindowFocus && !io.Platform_GetWindowFocus(ImGui::GetMainViewport()))
         return false;

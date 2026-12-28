@@ -149,7 +149,7 @@ static bool codec_admits(HEIFCodec codec, heif_compression_format format)
     }
 }
 
-/// Indices into s_encoders whose codec `codec` admits, in the order libheif reports them.
+/// Indices into s_encoders that implement `codec`, in the order libheif reports them.
 static std::vector<size_t> encoders_for(HEIFCodec codec)
 {
     std::vector<size_t> result;
@@ -228,8 +228,8 @@ json get_heif_info()
         bool enc = (heif_have_encoder_for_format(comp) != 0);
         json entry{{"decoder", dec}, {"encoder", enc}};
 
-        // libheif returns the descriptors in descending plugin priority, so the first is the one it will
-        // pick; for AV1 that decides between dav1d and libaom, which differ by about 2x in speed
+        // libheif returns the descriptors in descending plugin priority and uses the first; for AV1 the order
+        // chooses between dav1d and libaom, which differ by about 2x in speed
         const heif_decoder_descriptor *descriptors[8];
         if (int n = heif_get_decoder_descriptors(comp, descriptors, 8); n > 0)
             entry["decoder_used"] = heif_decoder_descriptor_get_name(descriptors[0]);
@@ -366,7 +366,7 @@ static auto chroma_name(heif_chroma ch)
 
 /// The interleaved RGB layout to decode \p handle into: bytes for an 8-bit image, 16-bit words above.
 /**
-    Asked for words, libheif widens an 8-bit image to 10 bits, which moves samples off the 8-bit grid.
+    If we request words, libheif widens an 8-bit image to 10 bits, which moves samples off the 8-bit grid.
 */
 static heif_chroma heif_rgb_chroma(const heif_image_handle *handle, bool alpha)
 {
@@ -461,8 +461,8 @@ static ImagePtr process_decoded_heif_image(heif_image *himage, const heif_color_
         heif_image_get_mastering_display_colour_volume(himage, &raw);
         if (heif_mastering_display_colour_volume_decode(&raw, &mdcv).code == heif_error_Ok)
         {
-            // H.265 suggests storing the primaries green, blue, red but does not require it, so tell them apart
-            // by where they lie: red has the largest x, and green the largest y of the other two
+            // H.265 suggests storing the primaries green, blue, red but does not require it, so we identify them
+            // by position: red has the largest x, and green the largest y of the other two
             float2 p[3];
             for (int i = 0; i < 3; ++i) p[i] = float2{mdcv.display_primaries_x[i], mdcv.display_primaries_y[i]};
             const int r = int(std::max_element(p, p + 3, [](float2 a, float2 b) { return a.x < b.x; }) - p);
@@ -545,7 +545,7 @@ static ImagePtr process_decoded_heif_image(heif_image *himage, const heif_color_
             image->set_bits_per_sample(bpc);
         }
 
-        // alpha carries neither a transfer function nor primaries, so copy it through as decoded. Only the
+        // alpha carries neither a transfer function nor primaries, so we copy it as decoded. Only the
         // monochrome path arrives here with a separate alpha plane; elsewhere linearize_pixels() gets the
         // interleaved buffer and already leaves the last channel alone.
         if (out_planes[p] != heif_channel_Alpha)
@@ -611,7 +611,7 @@ static ImagePtr process_decoded_heif_image(heif_image *himage, const heif_color_
 
 /// Decode auxiliary image \p aux_handle to floats in [0,1], at whatever resolution and channel count it has.
 /**
-    No color management: a gain map's samples are coefficients, not colors.
+    We apply no color management, since a gain map's samples are coefficients, not colors.
 */
 static GainmapImage decode_aux_gainmap(heif_image_handle *aux_handle)
 {
@@ -666,7 +666,7 @@ static GainmapImage decode_aux_gainmap(heif_image_handle *aux_handle)
 */
 static void apply_heif_gainmap(const heif_image_handle *ihandle, Image &image, const ImageLoadOptions &opts)
 {
-    // alpha and depth are auxiliary images too, but neither is ever a gain map
+    // alpha and depth are auxiliary images too, but neither can be a gain map
     static constexpr int filter = LIBHEIF_AUX_IMAGE_FILTER_OMIT_ALPHA | LIBHEIF_AUX_IMAGE_FILTER_OMIT_DEPTH;
 
     const int num_aux = heif_image_handle_get_number_of_auxiliary_images(ihandle, filter);
@@ -880,13 +880,13 @@ vector<ImagePtr> load_heif_image(istream &is, string_view filename, const ImageL
                     }(),
                     heif_image_release);
                 // MIAF marks premultiplied alpha with a 'prem' reference from the master item to the alpha
-                // one; its absence means straight, so only its presence is something the file stated
+                // one; its absence means straight, so only its presence states the alpha type
                 const bool              premultiplied = heif_image_handle_is_premultiplied_alpha(ihandle.get());
                 const TransparencyType  from_file =
                     !has_alpha ? TransparencyType_None
                                : (premultiplied ? TransparencyType_PremultipliedLinear : TransparencyType_Straight);
 
-                // resolved before decoding, since the color management below brackets itself with it
+                // resolved before decoding, since the color management below unpremultiplies with it
                 const TransparencyType transparency = transparency_override_of(opts).value_or(from_file);
 
                 // create Image from decoded heif_image; process_decoded_heif_image will create and fill pixel data
@@ -1133,8 +1133,8 @@ void save_heif_image(const Image &img, std::ostream &os, std::string_view filena
 
     ensure_heif_initialized();
 
-    // the encoder the options name must implement the codec they ask for; a stale index, or one left over
-    // from the other dialog entry, would write the wrong thing
+    // the chosen encoder must implement the chosen codec; a stale index, or one from the other dialog entry,
+    // would write the wrong format
     size_t     encoder_index = params->encoder;
     const auto candidates    = encoders_for(params->codec);
     if (std::find(candidates.begin(), candidates.end(), encoder_index) == candidates.end())
@@ -1149,7 +1149,7 @@ void save_heif_image(const Image &img, std::ostream &os, std::string_view filena
     {
         Timer timer;
 
-        // a transfer function nclx cannot name is written as sRGB, both the pixels and their label
+        // we write a transfer function that nclx cannot name as sRGB, both the pixels and their label
         TransferFunction tf = params->tf;
         if (!is_heif_transfer_supported(tf))
         {
@@ -1158,7 +1158,7 @@ void save_heif_image(const Image &img, std::ostream &os, std::string_view filena
             tf = TransferFunction::sRGB;
         }
 
-        // the image's own primaries when nclx can name them, else the pixels are converted to BT.709's
+        // the image's own primaries when nclx can name them, else we convert the pixels to BT.709's
         const int  cicp_primaries  = img.chromaticities ? chromaticities_to_CICP(*img.chromaticities) : 1;
         const bool convert_to_sRGB = cicp_primaries < 0;
 
@@ -1175,7 +1175,7 @@ void save_heif_image(const Image &img, std::ostream &os, std::string_view filena
         else
             pixels8 = img.as_interleaved<uint8_t>(&w, &h, &n, tf, true, true, convert_to_sRGB);
 
-        // not every codec a HEIF can hold has an alpha channel (JPEG does not), so warn before dropping it
+        // not every codec a HEIF can hold has an alpha channel (JPEG does not), so we warn before dropping it
         const bool group_alpha = group_has_alpha(img.groups[img.selected_group].type);
         bool       keep_alpha  = params->use_alpha;
         if (keep_alpha && group_alpha && !codec_stores_alpha(encoder_format))
@@ -1186,7 +1186,7 @@ void save_heif_image(const Image &img, std::ostream &os, std::string_view filena
         }
 
         // HEIF stores one or three color channels, each optionally with alpha. A two-channel U,V pair has
-        // no one-channel reading, so it pads out to RGB with a zero third channel, as the viewport draws it.
+        // no one-channel reading, so we pad it to RGB with a zero third channel, as the viewport draws it.
         const int n_out = (group_alpha && !keep_alpha) ? n - 1 : (n == 2 && !group_alpha ? 3 : n);
         auto      repack = [&](auto &buffer)
         {
@@ -1275,14 +1275,14 @@ void save_heif_image(const Image &img, std::ostream &os, std::string_view filena
             fill_plane(heif_channel_interleaved, 0, n);
         }
 
-        // The nclx profile both steers libheif's conversion to YCbCr and, through the encoding options, is
-        // written to the file's colr box; with no options libheif writes none.
+        // libheif uses the nclx profile for its conversion to YCbCr and, through the encoding options, writes it
+        // to the file's colr box; without the options it writes none.
         auto nclx = HeifNCLXPtr(heif_nclx_color_profile_alloc(), heif_nclx_color_profile_free);
         if (!nclx)
             throw std::runtime_error("HEIF: Failed to allocate nclx profile");
         nclx->color_primaries          = (heif_color_primaries)(convert_to_sRGB ? 1 : cicp_primaries);
         nclx->transfer_characteristics = transfer_function_to_heif(tf);
-        // lossless only codes RGB as it stands, the identity matrix, since a conversion to YCbCr rounds
+        // lossless coding requires RGB as is, the identity matrix, since a conversion to YCbCr rounds
         nclx->matrix_coefficients      = params->lossless ? heif_matrix_coefficients_RGB_GBR
                                          : nclx->color_primaries == heif_color_primaries_ITU_R_BT_2020_2_and_2100_0
                                              ? heif_matrix_coefficients_ITU_R_BT_2020_2_non_constant_luminance
@@ -1292,8 +1292,8 @@ void save_heif_image(const Image &img, std::ostream &os, std::string_view filena
             spdlog::warn("HEIF: Failed to attach NCLX profile to image");
 
 #if LIBHEIF_NUMERIC_VERSION >= ((1 << 24) | (15 << 16) | (0 << 8) | 0) // 1.15.0
-        // An HDR encoding says how bright its content is, and on what display it was mastered when that is known;
-        // libheif writes them as the item's clli and mdcv properties
+        // for an HDR encoding we record the content light level, and the mastering display when known; libheif
+        // writes them as the item's clli and mdcv properties
         if (is_hdr_encoding(tf))
         {
             const auto               cll = measure_content_light_level(img, convert_to_sRGB);
@@ -1326,8 +1326,8 @@ void save_heif_image(const Image &img, std::ostream &os, std::string_view filena
             heif_encoding_options_alloc(), heif_encoding_options_free);
         encoding_options->output_nclx_profile = nclx.get();
 
-        // An SDR transfer function other than sRGB also gets an ICC profile, which a reader that does not know its nclx
-        // code falls back on; libheif writes a second colr box for it only when asked to
+        // An SDR transfer function other than sRGB also gets an ICC profile, for readers that do not know its nclx
+        // code; libheif writes a second colr box for it only when we request one
         if (!is_hdr_encoding(tf) && tf.type != TransferFunction::sRGB)
         {
             const auto chr = convert_to_sRGB || !img.chromaticities ? Chromaticities{} : *img.chromaticities;
@@ -1416,8 +1416,8 @@ HEIFSaveOptions *heif_parameters_gui(HEIFCodec codec, SaveContext &ctx)
 {
     init_heif_supported_formats();
 
-    // the dialog's format list already chose the codec, so the combo below picks among the encoders
-    // implementing it; each codec remembers its own choice across switches between the two dialog entries
+    // the codec comes from the dialog's format list, so the combo below chooses among the encoders that implement
+    // it; we remember each codec's choice across switches between the two dialog entries
     static std::map<HEIFCodec, size_t> s_encoder_choice;
 
     s_opts.codec          = codec;
@@ -1462,7 +1462,7 @@ HEIFSaveOptions *heif_parameters_gui(HEIFCodec codec, SaveContext &ctx)
             },
             "Encode the pixel values using this transfer function.");
 
-        // JPEG has 8-bit samples only, so it has no choice to offer
+        // JPEG has 8-bit samples only, so we offer no choice
         const auto format = candidates.empty()
                                 ? heif_compression_undefined
                                 : heif_encoder_descriptor_get_compression_format(s_encoder_descriptors[s_opts.encoder]);
@@ -1505,7 +1505,7 @@ HEIFSaveOptions *heif_parameters_gui(HEIFCodec codec, SaveContext &ctx)
         ImGui::SetNextItemWidth(-FLT_MIN);
         {
             // a build often has just one encoder for a codec (libheif has three AV1 implementations, but
-            // distributions package them separately), so name it instead of offering a one-entry dropdown
+            // distributions package them separately), so we show its name instead of a one-entry dropdown
             if (candidates.empty())
                 ImGui::TextUnformatted("No encoder available");
             else if (candidates.size() == 1)
@@ -1692,8 +1692,9 @@ HEIFSaveOptions *heif_parameters_gui(HEIFCodec codec, SaveContext &ctx)
 
 #endif
 
-// Firefox 158 measured by hand, on an AVIF; macOS 27's ImageIO by test_export_roundtrip.cpp. With the ICC profile an
-// SDR transfer function other than sRGB carries beside its nclx box, macOS and Chromium 155 read every one right.
+// measured by hand in Firefox 158 on an AVIF, and with macOS 27's ImageIO by test_export_roundtrip.cpp. With the ICC
+// profile that an SDR transfer function other than sRGB carries beside its nclx box, macOS and Chromium 155 read every
+// one correctly.
 Caveat heif_caveat(TransferFunction tf)
 {
     if (tf.type == TransferFunction::ITU)

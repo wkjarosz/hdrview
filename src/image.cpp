@@ -240,10 +240,10 @@ bool Image::loadable(const std::string &ext)
 
 float2 PixelStats::x_limits(float e, AxisScale scale, float headroom) const
 {
-    // Each scale reaches some multiple past display white, which sits at 2^-e. Asinh and sRGB compress
-    // their far end, so they can clear the display's ceiling (with a margin, so it lands inside the axis)
-    // and still leave the data legible; linear keeps a fixed reach, since stretching it that far would
-    // leave everything that matters in the first twentieth of the plot.
+    // Each scale extends to some multiple of display white, which is at 2^-e. Asinh and sRGB compress their far
+    // end, so they can extend past the display's peak (with a margin, so the peak is inside the axis) and keep
+    // the data legible. Linear uses a fixed extent, since extending it that far would squeeze the relevant data
+    // into the first twentieth of the plot.
     const float past_white = scale == AxisScale_Linear ? 1.2f
                              : scale == AxisScale_SRGB ? std::max(1.5f, headroom * 1.15f)
                                                        : std::max(4.f, headroom * 1.15f);
@@ -251,14 +251,14 @@ float2 PixelStats::x_limits(float e, AxisScale scale, float headroom) const
     float2 ret;
     ret[1] = pow(2.f, -e) * past_white;
     if (summary.minimum < -summary.maximum / 255.f)
-        // Negatives get the room they occupy, plus a sliver so the extreme value does not land on the axis
-        // itself, and are capped at the positive reach so signed data cannot crowd out the range the
-        // exposure is set for.
+        // Negatives get the range they occupy, plus a small margin so the extreme value is not on the axis
+        // itself, capped at the positive extent so that signed data cannot squeeze the range the exposure is
+        // set for.
         ret[0] = std::max(-ret[1], 1.05f * summary.minimum);
     else
-        // A fixed fraction of display white, not of the axis top, which grows with the display's headroom
-        // and would carry display 0 further off the axis the more of it there is. 1/2000 keeps the asinh
-        // axis off the decade where its ticks land a couple of pixels apart and their labels collide.
+        // A fixed fraction of display white, not of the axis top, which grows with the display's headroom and
+        // would move display 0 further from the axis with more headroom. At 1/2000 the asinh axis avoids the
+        // decade where its ticks are a few pixels apart and their labels overlap.
         ret[0] = pow(2.f, -e) / 2000.f;
 
     return ret;
@@ -277,7 +277,7 @@ float PixelStats::value_exceeded_by(float fraction) const
         const double count = hist_ys[s][i];
         if (above + count >= target)
         {
-            // within bin i, the samples are taken to spread evenly across its width in the axis's own space
+            // we assume the samples in bin i spread evenly across its width in the axis's own space
             const double from_top = count > 0.0 ? (target - above) / count : 0.0;
             return std::min(summary.maximum, (float)bin_to_value(i + 1 - from_top, s));
         }
@@ -321,8 +321,8 @@ void PixelStats::calculate(const Channel &img, const Channel *alpha, int2 img_da
             spdlog::error("Image and reference channel ROIs are not the same size!");
 
         // Number of pixels the two passes below visit. Box::intersect() clamps each bound against the other
-        // box without keeping min <= max, so a selection that misses the channel leaves an inverted box,
-        // whose volume() is negative in one axis and spuriously positive in two; hence has_volume() first.
+        // box without keeping min <= max, so a selection that misses the channel gives an inverted box, whose
+        // volume() is negative in one axis and wrongly positive in two; we therefore check has_volume() first.
         const size_t num_pixels = croi.has_volume() ? (size_t)croi.volume() : 0;
 
         // Report what the file holds: a straight-alpha channel was premultiplied on load, so divide that
@@ -339,9 +339,9 @@ void PixelStats::calculate(const Channel &img, const Channel *alpha, int2 img_da
                 return std::numeric_limits<float>::quiet_NaN(); // out of bounds
             }
             float val = sample(img, alpha, i2d + croi.min - img_data_origin);
-            // BlendMode_Normal discards the reference sample (blend() just returns `val`), and croi is only
-            // intersected with rroi above when the reference is going to be sampled, so sampling it here
-            // regardless of blend mode could index outside ref's bounds when the two channels differ in size.
+            // BlendMode_Normal ignores the reference sample (blend() returns `val`), and we intersect croi with
+            // rroi above only when we sample the reference, so sampling it here for every blend mode could index
+            // outside ref's bounds when the two channels differ in size.
             if (ref && settings.blend_mode != BlendMode_Normal)
                 val = blend(val, sample(*ref, ref_alpha, i2d + croi.min - rroi.min), settings.blend_mode);
             return val;
@@ -382,8 +382,8 @@ void PixelStats::calculate(const Channel &img, const Channel *alpha, int2 img_da
                             ++partial.nan_pixels;
                         else
                         {
-                            // Every non-NaN sample takes part in the clip warnings, whether or not it is a
-                            // measurement -- see Summary::extreme_minimum.
+                            // every non-NaN sample counts toward the clip warnings, whether or not it is a
+                            // measurement; see Summary::extreme_minimum
                             partial.extreme_maximum = std::max(partial.extreme_maximum, val);
                             partial.extreme_minimum = std::min(partial.extreme_minimum, val);
 
@@ -458,22 +458,21 @@ void PixelStats::calculate(const Channel &img, const Channel *alpha, int2 img_da
         //
         // compute histograms
         //
-        // Bins are laid out uniformly in the same transformed space the x axis is drawn in, so each bin is
-        // equally wide on screen and its height can be a plain count. Every scale is binned in this one
-        // pass, which costs an extra transform per sample but leaves switching the x axis free. The bin
-        // count comes from the source's bit depth, since an n-bit channel cannot fill more bins than it has
-        // levels.
+        // We lay out bins uniformly in the transformed space of the x axis, so each bin is equally wide on
+        // screen and its height can be a plain count. We bin every scale in this one pass, which costs an extra
+        // transform per sample but makes switching the x axis free. The bin count follows the source's bit
+        // depth, since an n-bit channel cannot fill more bins than it has levels.
         //
-        // The bins span the channel's own range, so the histogram never depends on exposure. On a linear x
-        // axis a single very bright sample therefore stretches the bins past the visible range and crowds
-        // everything into the first few; the nonlinear scales are unaffected.
+        // The bins span the channel's own range, so the histogram is independent of exposure. On a linear x
+        // axis, a single very bright sample therefore stretches the bins past the visible range and squeezes
+        // the rest into the first few bins; the nonlinear scales are unaffected.
 
-        // A blended value lies on neither channel's lattice, so this is only exactly right without a
-        // reference; it stays the best available bound on how many distinct values can show up.
+        // A blended value lies on neither channel's lattice, so this is exact only without a reference, but it
+        // is still the best available bound on the number of distinct values.
         num_bins = bins_for_bit_depth(img.bits_per_sample);
 
-        // A channel holding nothing but NaNs, infinities and markers has no range to bin over, and leaves
-        // every histogram empty.
+        // a channel containing only NaNs, infinities and markers has no range to bin, so every histogram stays
+        // empty
         if (std::isfinite(summary.minimum) && std::isfinite(summary.maximum))
         {
             for (int s = 0; s < AxisScale_COUNT; ++s)
@@ -482,16 +481,16 @@ void PixelStats::calculate(const Channel &img, const Channel *alpha, int2 img_da
                 hist_normalization[s]    = float2{(float)axis_scale_fwd(summary.minimum, x_scale), 0.f};
                 hist_normalization[s][1] = (float)axis_scale_fwd(summary.maximum, x_scale) - hist_normalization[s][0];
 
-                // A channel whose samples are all equal transforms to a zero-width range; widen it so that
-                // the bin index stays finite and that single value lands in bin 0.
+                // a channel whose samples are all equal has a zero-width range, so we widen it to keep the bin
+                // index finite and put that value in bin 0
                 if (!(hist_normalization[s][1] > 0.f))
                     hist_normalization[s][1] = std::max(std::abs(hist_normalization[s][0]), 1.f) * 1e-6f;
 
                 for (int i = 0; i <= num_bins; ++i) hist_xs[s][i] = (float)bin_to_value(i, x_scale);
             }
 
-            // Counts are accumulated as integers: a large flat region in a many-megapixel image can push a
-            // single bin past 2^24, beyond which incrementing a float stops having any effect.
+            // We accumulate integer counts, since a large flat region in a many-megapixel image can push a
+            // single bin past 2^24, beyond which incrementing a float has no effect.
             using Bins = std::array<std::array<uint32_t, MAX_BINS>, AxisScale_COUNT>;
 
             size_t            block_size  = 1024 * 1024;
@@ -512,7 +511,7 @@ void PixelStats::calculate(const Channel &img, const Channel *alpha, int2 img_da
                             throw std::runtime_error("Canceling histogram accumulation");
 
                         float val = pixel_value((int)i);
-                        if (!std::isfinite(val) || is_marker(val)) //< the summary counts these instead
+                        if (!std::isfinite(val) || is_marker(val)) // the summary counts these instead
                             continue;
 
                         for (int s = 0; s < AxisScale_COUNT; ++s) ++bins[s][clamp_idx(value_to_bin(val, (AxisScale)s))];
@@ -531,9 +530,8 @@ void PixelStats::calculate(const Channel &img, const Channel *alpha, int2 img_da
             // at the baseline.
             hist_y_limits[s][0] = 0.f;
 
-            // Take the (drop+1)-th tallest bin, not the tallest, so the one enormous spike a flat
-            // background or a clipped highlight produces doesn't squash everything else flat; those few
-            // bins then run off the top of the plot.
+            // We use the (drop+1)-th tallest bin, not the tallest, so that the spike from a flat background or a
+            // clipped highlight does not flatten the rest; those few bins extend past the top of the plot.
             const int                   drop = std::min(num_bins - 1, 1 + num_bins / 128);
             std::array<float, MAX_BINS> sorted;
             std::copy_n(hist_ys[s].begin(), num_bins, sorted.begin());
@@ -561,9 +559,9 @@ float4x4 ChannelGroup::colors() const
     case RGBA_Channels:
     case RGB_Channels:
     case UVorXY_Channels:
-        // The histogram fill is composited additively in software (see Image::draw_histogram), so these are
-        // emission colors: R+G+B sums to white where all three channels overlap. The alpha is unused by the
-        // fill, which applies one overall wash, and is here for the outline/hover-marker paths.
+        // We composite the histogram fill additively in software (see Image::draw_histogram), so these are
+        // emission colors: R+G+B sums to white where all three channels overlap. The fill ignores the alpha,
+        // since it applies one overall opacity; the outline and hover marker use it.
         return float4x4{{1.f, 0.f, 0.f, 0.5f}, {0.f, 1.f, 0.f, 0.5f}, {0.f, 0.f, 1.f, 0.5f}, {1.f, 1.f, 1.f, 0.5f}};
     case YCA_Channels:
     case YC_Channels:
@@ -592,8 +590,8 @@ Texture *Channel::get_texture()
 #else
         auto min_mode = Texture::InterpolationMode::Trilinear;
 #endif
-        // Manual mipmapping: upload_tile() writes a rectangle at a time, and rebuilding the whole mip chain
-        // per tile would cost far more than the tile itself.
+        // manual mipmapping, since upload_tile() writes one rectangle at a time, and rebuilding the whole mip
+        // chain per tile would cost far more than the tile itself
         texture = std::make_unique<Texture>(Texture::PixelFormat::R, Texture::ComponentFormat::Float32, size(),
                                             min_mode, Texture::InterpolationMode::Nearest,
                                             Texture::WrapMode::ClampToEdge, 1, Texture::TextureFlags::ShaderRead,
@@ -606,8 +604,8 @@ Texture *Channel::get_texture()
         mipmap_is_dirty  = true;
     }
 
-    // Once per draw, whatever landed since the last one. Trilinear minification samples the mip chain, so
-    // this has to happen before the texture is used, not lazily at the next upload.
+    // We rebuild once per draw for all tiles since the last one. Trilinear minification samples the mip chain,
+    // so the rebuild must happen before the texture is used, not at the next upload.
     if (mipmap_is_dirty)
     {
         if (texture->min_interpolation_mode() == Texture::InterpolationMode::Trilinear ||
@@ -621,8 +619,8 @@ Texture *Channel::get_texture()
 
 void Channel::upload_tile(const Box2i &bounds, const float *data, int64_t x_stride, int64_t y_stride)
 {
-    // Boxes here are half-open, so a clip that collapses a dimension leaves max == min rather than
-    // max < min, and is_empty() would not call that empty.
+    // boxes here are half-open, so a clip that collapses a dimension leaves max == min rather than max < min,
+    // which is_empty() does not consider empty
     Box2i clipped = bounds;
     clipped.intersect(Box2i{int2{0}, size()});
     const int2 extent = clipped.size();
@@ -632,7 +630,7 @@ void Channel::upload_tile(const Box2i &bounds, const float *data, int64_t x_stri
     if (y_stride == 0)
         y_stride = int64_t(bounds.size().x) * x_stride;
 
-    // A statistics task reads these pixels from a worker thread, so it has to be off them before the write.
+    // a statistics task reads these pixels on a worker thread, so we cancel it before the write
     cancel_stats();
 
     const int2 offset = clipped.min - bounds.min;
@@ -645,9 +643,9 @@ void Channel::upload_tile(const Box2i &bounds, const float *data, int64_t x_stri
     }
 
     if (!texture || texture_is_dirty)
-        return; // no texture yet, or one that is about to be rebuilt from the channel wholesale
+        return; // no texture yet, or one that will be rebuilt from the whole channel
 
-    // glTexSubImage2D wants the rectangle packed on its own, and the channel's rows are the full width.
+    // glTexSubImage2D requires a tightly packed rectangle, and the channel's rows are the full width
     std::vector<float> staging(size_t(extent.x) * size_t(extent.y));
     for (int y = 0; y < extent.y; ++y)
         std::copy_n(&operator()(clipped.min.x, clipped.min.y + y), extent.x, &staging[size_t(y) * extent.x]);
@@ -658,8 +656,8 @@ void Channel::upload_tile(const Box2i &bounds, const float *data, int64_t x_stri
 
 bool PixelStats::Settings::match(const Settings &other) const
 {
-    // Only what changes the computed values counts. exposure never reaches the computation, every x_scale
-    // is binned, and y_scale only picks which stored histogram the plot draws.
+    // Only settings that change the computed values count. The computation does not use exposure, we bin
+    // every x_scale, and y_scale only selects which stored histogram the plot draws.
     return (blend_mode == other.blend_mode && ref_id == other.ref_id && ref_group == other.ref_group) &&
            other.roi == roi && content_version == other.content_version &&
            ref_content_version == other.ref_content_version;
@@ -682,8 +680,8 @@ void Channel::update_stats(int c, ConstImagePtr img1, ConstImagePtr img2)
                                           img1->content_version,
                                           img2 ? img2->content_version : 0};
 
-    // The group's alpha channel, when this channel needs dividing by it to report the file's values; null
-    // for the alpha channel itself, which is stored as the file had it, and for a ratio never premultiplied.
+    // The group's alpha channel, when we divide this channel by it to report the file's values; null for the
+    // alpha channel itself, which is stored as in the file, and for a ratio that is never premultiplied.
     auto alpha_of = [c](const ConstImagePtr &img, int group_idx) -> const Channel *
     {
         if (!img || !img->is_valid_group(group_idx))
@@ -694,9 +692,9 @@ void Channel::update_stats(int c, ConstImagePtr img1, ConstImagePtr img2)
                    : nullptr;
     };
 
-    // img2 is captured so the reference image outlives the task: the raw Channel pointers below point into
-    // it, and closing it drops the app's last reference. img1 owns this Channel, whose cache cancels and
-    // waits for the task before either goes.
+    // We capture img2 so that the reference image outlives the task: the raw Channel pointers below point into
+    // it, and closing it releases the app's last reference. img1 owns this Channel, whose cache cancels and
+    // waits for the task before either is destroyed.
     m_stats.update(desired_settings,
                    [this, img2, img_data_origin = img1->data_window.min, alpha = alpha_of(img1, img1->selected_group),
                     ref             = (img2 && img2->is_valid_group(img2->reference_group))
@@ -894,7 +892,7 @@ void Image::set_default_transparency()
     for (const auto &c : channels)
         if (auto tail = Channel::tail(c.name); tail == "A" || tail == "a")
         {
-            // Assembled rather than read, so nothing declared this; see set_default_transparency()'s comment.
+            // assembled rather than read, so no file declared this; see set_default_transparency()
             set_transparency(TransparencyType_PremultipliedLinear, std::nullopt, true);
             return;
         }
@@ -958,17 +956,17 @@ void Image::build_layers_and_groups()
             string name = prefix + c;
             auto   it   = channels.find(name);
 
-            // A channel asked to stand alone is not available to match, so the pattern comes up short and
-            // every channel it would have taken falls through to a group of its own. Marking one channel of
-            // an RGBA set still leaves the other three as RGB, since that pattern is tried next.
+            // An ungrouped channel is unavailable for matching, so the pattern fails and each channel it would
+            // have included gets a group of its own. Marking one channel of an RGBA set still leaves the other
+            // three as RGB, since we try that pattern next.
             if (it != channels.end() && !this->channels[size_t(it->second)].ungrouped)
                 found.push_back(it);
         }
         return found;
     };
 
-    // Everything below appends, so anything left from a previous build would be duplicated: the layer tree
-    // would gain a second leaf at every node and the channel counts would stop agreeing with the channels.
+    // Everything below appends, so leftovers from a previous build would be duplicated: the layer tree would
+    // gain a second leaf at every node, and the channel counts would disagree with the channels.
     layers.clear();
     groups.clear();
     root = LayerTreeNode{};
@@ -1101,8 +1099,8 @@ void Image::compute_color_transform()
     }
 }
 
-// These move the samples, so the windows have to move with them. Only matters when the display window is
-// something other than the whole frame, as a raw CFA part's sensor active area is.
+// These move the samples, so the windows must move with them. This matters only when the display window differs
+// from the whole frame, as for a raw CFA part's sensor active area.
 void Image::reflect_windows(bool horizontal)
 {
     const int extent  = horizontal ? data_window.min.x + data_window.max.x : data_window.min.y + data_window.max.y;
@@ -1184,14 +1182,14 @@ void Image::transpose()
                               for (int y = y0; y < y1; ++y)
                                   for (int x = 0; x < tmp.width(); ++x) channel(x, y) = tmp(x, y);
                           });
-        // The channel changed shape, so its texture has to be rebuilt rather than sub-updated.
+        // the channel changed shape, so its texture must be rebuilt rather than updated in place
         channel.texture_is_dirty = true;
     }
     transpose_windows();
 }
 
-// Composed from a transpose and a flip, matching how the EXIF orientations below are built. Which flip
-// follows the transpose is what distinguishes the two directions.
+// We compose these from a transpose and a flip, as for the EXIF orientations below. The flip after the transpose
+// determines the direction.
 void Image::rotate_90_cw()
 {
     transpose();
@@ -1215,8 +1213,8 @@ void Image::resample(int2 size)
     {
         Array2Df out{size};
 
-        // stb's resampler chooses a filter from the scale -- averaging on the way down, interpolating on
-        // the way up -- and deals with the edges. One channel at a time, since these are stored planar.
+        // stb's resampler chooses a filter from the scale (averaging when reducing, interpolating when
+        // enlarging) and handles the edges. We resample one channel at a time, since they are stored planar.
         if (!stbir_resize_float_linear(channel.data(), old_size.x, old_size.y, 0, out.data(), size.x, size.y, 0,
                                        STBIR_1CHANNEL))
             throw std::runtime_error{"Failed to resample image."};
@@ -1234,7 +1232,7 @@ void Image::rebuild_layers()
 {
     build_layers_and_groups();
 
-    // The channel list may have shrunk, so an index that was valid before need not be now.
+    // the channel list may have shrunk, so an index that was valid may no longer be
     if (!is_valid_group(selected_group))
         selected_group = groups.empty() ? -1 : 0;
     if (!is_valid_group(reference_group))
@@ -1267,8 +1265,8 @@ ImagePtr Image::duplicate(const Box2i &region, bool visible_group_only) const
     for (const Channel *source : copied)
     {
         const Channel &channel = *source;
-        // Channel cannot be copied; the deleted copy is what stops a texture or a statistics task being
-        // duplicated by accident, so a fresh one is filled from this one's samples.
+        // Channel's copy constructor is deleted to prevent duplicating a texture or a statistics task by
+        // accident, so we fill a new channel from this one's samples.
         Channel out{channel.name, extent};
         out.bits_per_sample = channel.bits_per_sample;
 
@@ -1283,12 +1281,12 @@ ImagePtr Image::duplicate(const Box2i &region, bool visible_group_only) const
         copy->channels.push_back(std::move(out));
     }
 
-    // A duplicated region becomes a whole image of its own; a copy of the whole one keeps both windows.
+    // a duplicated region becomes a whole image; a copy of the whole image keeps both windows
     if (clipped != data_window)
         copy->data_window = copy->display_window = clipped;
 
-    // The layers and groups follow from the channel names, and finalize() would premultiply a
-    // straight-alpha image a second time; these samples are already whatever this image's are.
+    // the layers and groups follow from the channel names; finalize() would premultiply a straight-alpha image
+    // a second time, and these samples are already in this image's representation
     copy->rebuild_layers();
 
     return copy;
@@ -1318,11 +1316,11 @@ void Image::crop(const Box2i &box)
 
         channel.resize(extent);
         std::copy(cropped.data(), cropped.data() + cropped.num_elements(), channel.data());
-        // A different shape, so the texture is rebuilt rather than updated in place.
+        // a different shape, so we rebuild the texture rather than update it in place
         channel.texture_is_dirty = true;
     }
 
-    // What is left is the whole image now, not a crop sitting inside the old canvas.
+    // the remaining region is now the whole image, not a crop inside the old canvas
     data_window    = clipped;
     display_window = clipped;
 }
@@ -1334,8 +1332,8 @@ void Image::resize_canvas(int2 size, CanvasAnchor anchor)
 
     const int2 old_size = data_window.size();
 
-    // Where the old samples land in the new canvas: the anchor picks which edges absorb the difference,
-    // and a negative offset simply means that edge is being cut rather than padded.
+    // Where the old samples go in the new canvas: the anchor determines which edges absorb the difference, and
+    // a negative offset means we cut that edge rather than pad it.
     const int  col = int(anchor) % 3, row = int(anchor) / 3;
     const int2 offset{(size.x - old_size.x) * col / 2, (size.y - old_size.y) * row / 2};
 
@@ -1343,7 +1341,7 @@ void Image::resize_canvas(int2 size, CanvasAnchor anchor)
     {
         Array2Df resized{size}; // zero-filled: transparent wherever the image has alpha
 
-        // Only the overlap is copied; everything else keeps the fill.
+        // we copy only the overlap; the rest keeps the fill
         const int2 lo{std::max(0, offset.x), std::max(0, offset.y)};
         const int2 hi{std::min(size.x, offset.x + old_size.x), std::min(size.y, offset.y + old_size.y)};
         if (hi.x > lo.x && hi.y > lo.y)
@@ -1451,9 +1449,9 @@ void Image::finalize()
     if (display_window.is_empty())
         display_window = Box2i{int2{0}, channels.front().size()};
 
-    // Centralized XMP parsing: if loaders stored raw XMP into image->xmp_data or into exif metadata, parse
-    // it once here and populate metadata["xmp"] with structured JSON. XMP decorates an image, it does not
-    // describe its pixels, so anything thrown while deriving it costs the metadata and nothing else.
+    // If loaders stored raw XMP in image->xmp_data or in the EXIF metadata, we parse it once here into
+    // metadata["xmp"] as structured JSON. XMP does not describe the pixels, so an exception while parsing it
+    // loses only the metadata.
     try
     {
         if (!metadata.contains("xmp"))
@@ -1521,8 +1519,8 @@ void Image::finalize()
                 fmt::format("All channels must have the same size as the data window. ({}:{}x{} != {}x{})", c.name,
                             c.size().x, c.size().y, data_window.size().x, data_window.size().y)};
 
-    // reject images whose channels can't be uploaded as a texture on this graphics backend (e.g. Metal aborts
-    // outright rather than failing gracefully when asked to create an oversized texture)
+    // reject images whose channels cannot be uploaded as a texture on this graphics backend (e.g. Metal aborts
+    // instead of failing gracefully when asked to create an oversized texture)
     if (int lim = Texture::max_size(); data_window.size().x > lim || data_window.size().y > lim)
         throw runtime_error{fmt::format("Image dimensions {}x{} exceed the maximum texture size ({}) supported by "
                                         "your graphics hardware.",

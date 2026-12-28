@@ -121,8 +121,8 @@ namespace
 
 /// Call \p visit(marker, payload, size, file_offset) for each APP or COM marker in a JPEG's header.
 /**
-    libjpeg hands back saved markers without saying where in the file they were, and MPF offsets count from
-    the MPF marker's own payload, so walk the segments directly. Stops at the start-of-scan.
+    libjpeg returns saved markers without their file offsets, and MPF offsets count from the MPF marker's own
+    payload, so we walk the segments directly, stopping at the start of scan.
 
     \param data  The whole JPEG file
     \param size  Its length in bytes
@@ -158,7 +158,7 @@ void for_each_jpeg_marker(const uint8_t *data, size_t size, F &&visit)
     }
 }
 
-/// Payload of the first marker whose data starts with \p signature, and where in the file it began.
+/// The payload of the first marker whose data starts with \p signature, and its file offset.
 struct MarkerPayload
 {
     const uint8_t *data        = nullptr;
@@ -196,7 +196,7 @@ struct MPImage
 
 /// Read the multi-picture index out of a JPEG's MPF marker.
 /**
-    MPF (CIPA DC-007) hangs a TIFF-structured index off an APP2 marker, listing every image packed into the
+    MPF (CIPA DC-007) stores a TIFF-structured index in an APP2 marker, listing every image packed into the
     file. A gain map is one of those, either declared as such or left Undefined.
 
     \param file       The whole JPEG file
@@ -289,7 +289,7 @@ struct SecondaryGainmap
     explicit operator bool() const { return iso.has_value() || apple; }
 };
 
-/// Work out whether \p image is a gain map, and read whatever parameters say how to apply it.
+/// Whether \p image is a gain map, and the parameters for applying it.
 SecondaryGainmap read_secondary_gainmap(const uint8_t *image, size_t size)
 {
     static constexpr char k_iso_sig[] = "urn:iso:std:iso:ts:21496:-1";
@@ -297,7 +297,7 @@ SecondaryGainmap read_secondary_gainmap(const uint8_t *image, size_t size)
 
     SecondaryGainmap out;
 
-    // the binary ISO block wins when both are present
+    // we prefer the binary ISO block when both are present
     if (const auto iso = find_marker(image, size, 0xE2, k_iso_sig, sizeof(k_iso_sig)))
     {
         // a block this short is the version-only marker the primary image carries, not parameters
@@ -346,10 +346,10 @@ static std::vector<ImagePtr> load_jpg_image(std::istream &is, std::string_view f
 /**
     A JPEG carries a gain map as a second image inside the same file, indexed by an MPF marker. Android and
     Adobe describe theirs with ISO 21496-1 or the equivalent `hdrgm:` XMP on the map itself; Apple marks the
-    map by auxiliary image type and puts the strength in the primary image's maker note. Well-formed
-    UltraHDR files are claimed by the libultrahdr loader before they reach here.
+    map by auxiliary image type and puts the strength in the primary image's maker note. The libultrahdr
+    loader handles well-formed Ultra HDR files before they reach this function.
 
-    \param is     The file, which gets re-read to slice the second image out of it
+    \param is     The file, which we re-read to slice out the second image
     \param image  Base image, already linearized. Modified in place
     \param opts   Load options, for the target headroom
 */
@@ -435,8 +435,8 @@ static void apply_jpg_gainmap(std::istream &is, Image &image, const ImageLoadOpt
 
 /// Body of load_jpg_image(), with a switch for the one caller that must not recurse.
 /**
-    \param find_gainmap  Whether to look for a gain map packed alongside this image. False when this is
-                        the gain map, since a malformed file could otherwise nest them without end.
+    \param find_gainmap  Whether to look for a gain map packed alongside this image. False when this image is
+                        the gain map, since a malformed file could otherwise nest them indefinitely.
 */
 static std::vector<ImagePtr> load_jpg_image(std::istream &is, std::string_view filename, const ImageLoadOptions &opts,
                                             bool find_gainmap)
@@ -742,7 +742,7 @@ void save_jpg_image(const Image &img, std::ostream &os, std::string_view /*filen
     if (!pixels || w <= 0 || h <= 0)
         throw runtime_error("JPEG: empty image or invalid image dimensions");
 
-    // JPEG stores one or three components, so drop a group's alpha and pad a two-channel U,V pair out to
+    // JPEG stores one or three components, so we drop a group's alpha and pad a two-channel U,V pair out to
     // RGB with a zero third channel, as the viewport shows it
     const int n_out = group_has_alpha(img.groups[img.selected_group].type) ? n - 1 : (n == 2 ? 3 : n);
     if (n_out != n)
@@ -760,7 +760,7 @@ void save_jpg_image(const Image &img, std::ostream &os, std::string_view /*filen
     jpeg_compress_struct cinfo;
     jpeg_error_mgr       jerr;
     cinfo.err = jpeg_std_error(&jerr);
-    // libjpeg's default error_exit calls exit(); throw instead, as the loader above does
+    // libjpeg's default error_exit calls exit(); we throw instead, as the loader above does
     jerr.error_exit = [](j_common_ptr cinfo)
     {
         char buffer[JMSG_LENGTH_MAX];

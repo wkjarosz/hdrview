@@ -40,7 +40,7 @@ void unpremultiply_before_transfer(float *pixels, int3 size, TransparencyType tr
     if (!needs_undoing(size, transparency))
         return;
 
-    // a fully transparent pixel carries no color to recover; don't divide by zero
+    // a fully transparent pixel has no color to recover, so we skip the division
     scale_colors_by_alpha(pixels, size, [](float a) { return a == 0.f ? 1.f : 1.f / a; });
 }
 

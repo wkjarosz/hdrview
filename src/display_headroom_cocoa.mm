@@ -17,15 +17,15 @@ float cocoa_display_headroom(void *window)
 {
     @autoreleasepool
     {
-        // the window's own screen; nil while it is offscreen or unplaced, so fall back to the focused one
+        // the window's own screen, nil while the window is offscreen or unplaced, so we fall back to the focused one
         NSWindow *ns_window = window ? glfwGetCocoaWindow((GLFWwindow *)window) : nil;
         NSScreen *screen    = [ns_window screen] ?: [NSScreen mainScreen];
         if (!screen)
             return 0.f;
 
-        // Already a multiple of SDR white, the convention the CAMetalLayer's extended-sRGB colorspace uses;
-        // an SDR screen reports 1, never 0. The current, not the potential, value: an XDR panel can fall from
-        // 5x to 1x within seconds and stay there, while its maximumPotential... sibling holds at 16.
+        // This is already a multiple of SDR white, as in the CAMetalLayer's extended-sRGB colorspace, and an SDR
+        // screen reports 1. We use the current value, not the potential one: an XDR panel's headroom can drop
+        // from 5x to 1x within seconds and stay there, while the maximumPotential... value stays at 16.
         return (float)[screen maximumExtendedDynamicRangeColorComponentValue];
     }
 }
@@ -38,8 +38,8 @@ std::optional<Chromaticities> cocoa_display_primaries(void *window)
         NSScreen     *screen    = [ns_window screen] ?: [NSScreen mainScreen];
         NSColorSpace *space     = [screen colorSpace];
 
-        // the profile is parsed only when the screen's color space changes: on moving to another screen, or on
-        // picking another profile in System Settings
+        // we parse the profile only when the screen's color space changes: when the window moves to another
+        // screen, or when the user selects another profile in System Settings
         static NSColorSpace                 *last_space = nil;
         static std::optional<Chromaticities> last_primaries;
         if (space == last_space || [space isEqual:last_space])

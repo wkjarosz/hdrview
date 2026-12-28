@@ -35,7 +35,7 @@ public:
 
     /// Value of Apple maker-note tag \p wanted_tag, or nullopt if it is absent or not numeric.
     /**
-        libexif has no decoder for Apple's maker note, so these tags never reach the ordinary EXIF accessors.
+        libexif has no decoder for Apple's maker note, so the ordinary EXIF accessors do not see these tags.
     */
     std::optional<double> apple_makernote_value(uint16_t wanted_tag) const;
 

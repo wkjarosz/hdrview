@@ -10,8 +10,8 @@
 #include <cmath>
 #include <spdlog/spdlog.h>
 
-// glad (via hello_imgui_include_opengl.h) must be included before GLFW/glfw3.h, and GLFW_INCLUDE_NONE keeps
-// glfw3.h from also pulling in the system OpenGL headers itself, which glad refuses to build alongside.
+// glad (via hello_imgui_include_opengl.h) must come before GLFW/glfw3.h, and GLFW_INCLUDE_NONE stops glfw3.h from
+// including the system OpenGL headers, which conflict with glad's.
 #if defined(HELLOIMGUI_HAS_OPENGL)
 #include <hello_imgui/hello_imgui_include_opengl.h>
 #define GLFW_INCLUDE_NONE
@@ -22,15 +22,15 @@
 
 using namespace std;
 
-// everything in here translates what an HDR-enabling GLFW fork reports, so it compiles out against stock
-// GLFW and on Emscripten
+// this code translates what an HDR-enabling GLFW fork reports, so it is compiled out for stock GLFW and
+// Emscripten
 #if defined(GLFW_FLOATBUFFER)
 namespace
 {
 
-// The wp_color_manager_v1 code points GLFW reports. GLFW publishes no enum or macro for these; the Wayland
-// protocol's numbering is the de facto ABI of glfwGetWindowTransfer()/glfwGetWindowPrimaries() on Windows and
-// macOS too. Mirrored from wayland-protocols' staging/color-management/color-management-v1.xml.
+// The wp_color_manager_v1 code points GLFW reports. GLFW defines no enum or macro for them; the Wayland
+// protocol's numbering is the de facto ABI of glfwGetWindowTransfer() and glfwGetWindowPrimaries() on Windows and
+// macOS too. We copied the values from wayland-protocols' staging/color-management/color-management-v1.xml.
 enum WpTransfer : uint32_t
 {
     WpTransfer_BT1886 = 1,
@@ -74,7 +74,7 @@ TransferFunction transfer_from_wp(uint32_t wp)
     case WpTransfer_Log100: return TransferFunction::Log100;
     case WpTransfer_Log316: return TransferFunction::Log100_Sqrt10;
     case WpTransfer_xvYCC: return TransferFunction::IEC61966_2_4;
-    // plain and extended sRGB share the same curve, and HDRView's sRGB encoders are sign-extended already
+    // plain and extended sRGB share a transfer function, and HDRView's sRGB encoders already handle negatives
     case WpTransfer_sRGB: [[fallthrough]];
     case WpTransfer_ExtsRGB: return TransferFunction::sRGB;
     case WpTransfer_ST2084_PQ: return TransferFunction::BT2100_PQ;
@@ -113,7 +113,7 @@ float DisplayColorSpace::transfer_white_nits() const
 {
     switch (tf.type)
     {
-    // PQ maps absolute luminance straight to code values, with no reference white to normalize by
+    // PQ maps absolute luminance directly to code values, with no reference white to normalize by
     case TransferFunction::BT2100_PQ: return 0.f;
     case TransferFunction::BT2100_HLG: return 1000.f;
     case TransferFunction::ITU: [[fallthrough]];
@@ -151,7 +151,7 @@ string DisplayColorSpace::name() const
     return s;
 }
 
-/// True for primaries that span a triangle around their white, as any RGB space's do; EDIDs often hold zeros.
+/// True for primaries that span a triangle around their white, as any RGB space's do; EDIDs often contain zeros.
 static bool plausible_primaries(const Chromaticities &c)
 {
     const float2 v[] = {c.red, c.green, c.blue, c.white};
@@ -187,8 +187,8 @@ DisplayColorSpace query_display_colorspace([[maybe_unused]] void *window)
     DisplayColorSpace cs;
 
 #if defined(GLFW_FLOATBUFFER)
-    // These queries are window-scoped, so they need the real window/context to exist, and they exist only in
-    // HDR-enabling GLFW forks (see the Tom94/glfw pin in CMakeLists.txt).
+    // These queries are window-scoped, so the real window and context must exist, and only HDR-enabling GLFW
+    // forks provide them (see the Tom94/glfw pin in CMakeLists.txt).
     auto *w = (GLFWwindow *)window;
     if (!w)
         return cs;
@@ -200,10 +200,10 @@ DisplayColorSpace query_display_colorspace([[maybe_unused]] void *window)
     cs.max_nits = glfwGetWindowMaxLuminance(w);
 
 #if defined(_WIN32)
-    // Both queries below walk every display path (QueryDisplayConfig for the white level, DXGI's
-    // adapter/output enumeration for the ceiling), which is too expensive to do every frame. A few times a
-    // second still follows the "SDR content brightness" slider live. The cache is a function-local static
-    // because HDRView only ever has one window.
+    // Both queries below enumerate every display path (QueryDisplayConfig for the white level, DXGI's adapters
+    // and outputs for the peak), which is too expensive for every frame. Running them a few times a second
+    // still tracks the "SDR content brightness" slider live. The cache is a function-local static because
+    // HDRView has only one window.
     static auto         last_query       = std::chrono::steady_clock::now() - std::chrono::hours(1);
     static float        cached_sdr_white = 0.f;
     static Win32Display cached_display;
@@ -218,7 +218,7 @@ DisplayColorSpace query_display_colorspace([[maybe_unused]] void *window)
 
     float sdr_white = cached_sdr_white;
     // GLFW's Win32 backend reports max luminance as a flag, not a measurement: 80 nits when the display is not
-    // in HDR mode, 0 ("unknown") when it is. Only the unknown is worth replacing with DXGI's number.
+    // in HDR mode, 0 ("unknown") when it is. We replace only the unknown value with DXGI's.
     if (cs.max_nits == 0.f)
         cs.max_nits = cached_display.max_nits;
     cs.panel = cached_display.primaries;
@@ -231,7 +231,7 @@ DisplayColorSpace query_display_colorspace([[maybe_unused]] void *window)
 #endif
 
 #if defined(__APPLE__)
-    // outside the guard above: GLFW's Cocoa backend reports only sRGB, and the screen's profile has the rest
+    // outside the guard above: GLFW's Cocoa backend reports only sRGB, so we read the rest from the screen's profile
     cs.panel = cocoa_display_primaries(window);
 #endif
 

@@ -479,8 +479,8 @@ static const char *s_transfer_function_names[TransferFunction::Count + 1] = {
 static const char *s_transparency_type_names[] = {"None", "Premultiplied Linear", "Premultiplied Non-Linear",
                                                   "Straight", nullptr};
 
-// Spelled out, unlike s_transparency_type_names: the metadata panel reports what the file turned out to hold,
-// where one word is enough, while the combo asks the user to choose between the kinds.
+// Longer than s_transparency_type_names: the metadata panel reports what the file holds, where one word suffices,
+// while in the combo the user chooses among the kinds.
 static const char *s_transparency_override_names[] = {"None", "Premultiplied, in linear light",
                                                       "Premultiplied, after transfer", "Straight", nullptr};
 
@@ -613,7 +613,7 @@ TransferFunction transfer_function_from_CICP(int tc)
     case 2: return TransferFunction::Unspecified;
     case 1: [[fallthrough]];
     case 6: [[fallthrough]];
-    // 12 is BT.1361's extended-gamut curve, which agrees with BT.709's above -0.0045 and so decodes as it does
+    // 12 is BT.1361's extended-gamut curve, which matches BT.709's above -0.0045, so we decode it the same way
     case 12: [[fallthrough]];
     case 14: [[fallthrough]];
     case 15: return TransferFunction::ITU;

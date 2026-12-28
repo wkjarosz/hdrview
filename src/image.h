@@ -36,25 +36,25 @@
 namespace fs = std::filesystem;
 using namespace stp;
 
-// Knee of the histogram x axis's nonlinear scales: below roughly this magnitude they stay near-linear,
-// and above it they turn logarithmic.
+// Knee of the histogram x axis's nonlinear scales: below roughly this magnitude they are near-linear, and above
+// it they are logarithmic.
 inline constexpr double axis_scale_eps     = 0.0001;
 inline constexpr double axis_scale_log_eps = -4; // std::log10(axis_scale_eps)
 
-// The asinh scale's knee sits well above axis_scale_eps so the axis doesn't spend most of its width below
-// the darkest level an 8-bit source can represent: at 1.8e-4 the curve is logarithmic across all of [0,1],
-// which spreads consecutive dark levels tens of bins apart and combs the histogram.
+// The asinh scale's knee is well above axis_scale_eps so that most of the axis is not below the darkest level an
+// 8-bit source can represent. With a knee at 1.8e-4 the scale is logarithmic across all of [0,1], which spreads
+// consecutive dark levels tens of bins apart and leaves gaps in the histogram.
 inline constexpr double axis_scale_a_0 = 0.01;
 
 /// Warp \p value into the space the histogram's x axis is drawn in.
 /**
-    Histogram bins are laid out uniformly in this space, and ImPlot positions the axis linearly in it as
-    well, so the bins come out uniformly wide on screen too.
+    We lay out histogram bins uniformly in this space, and ImPlot positions the axis linearly in it as well, so
+    the bins are uniformly wide on screen.
 */
 inline double axis_scale_fwd(double value, AxisScale x_scale)
 {
     if (x_scale == AxisScale_SRGB)
-        return linear_to_sRGB(float(value)); //< the shared transfer functions are float only
+        return linear_to_sRGB(float(value)); // the shared transfer functions are float only
     else if (x_scale == AxisScale_SymLog)
         return value > 0 ? (std::log10(value + axis_scale_eps) - axis_scale_log_eps)
                          : -(std::log10(-value + axis_scale_eps) - axis_scale_log_eps);
@@ -98,13 +98,12 @@ struct PixelStats
 
     /// Number of histogram bins appropriate for a source with \p bits bits per sample.
     /**
-        An n-bit source holds at most 2^n distinct levels, so binning any finer than that leaves bins empty
-        by construction. \p bits is 0 when the samples are floating point or their depth is unknown, which
-        gets the full resolution.
+        An n-bit source has at most 2^n distinct levels, so finer bins would necessarily be empty. \p bits is 0
+        when the samples are floating point or their depth is unknown, which gives the full resolution.
     */
     static constexpr int bins_for_bit_depth(int bits)
     {
-        // The shift is guarded first, since 1 << bits is undefined for large bits. A source with more
+        // We check bits before shifting, since 1 << bits is undefined for large bits. A source with more
         // levels than MAX_BINS, or one whose depth is unknown, gets the full resolution.
         if (bits <= 0 || bits >= 16)
             return MAX_BINS;
@@ -123,9 +122,9 @@ struct PixelStats
 
         /// Image::content_version of the measured image, and of the reference when one is blended in.
         /**
-            Everything else here describes how the image is being looked at; these two describe the pixels
-            themselves. A statistic computed from pixels that have since been overwritten is stale no matter
-            how well the rest of the settings match, which is what these catch.
+            The other settings describe how the image is viewed; these two describe the pixels themselves. A
+            statistic computed from pixels that have since been overwritten is stale even when the other
+            settings match.
         */
         int content_version     = 0;
         int ref_content_version = 0;
@@ -144,11 +143,10 @@ struct PixelStats
 
     /// Whether \p v is a marker rather than a measurement.
     /**
-        OpenEXR's own sample images store FLT_MAX in a depth channel wherever the ray hit nothing, and
-        such a value says only "no sample here" -- at the top of the float range the gap to the next
-        representable value is itself larger than any radiance ever recorded. Left in the minimum and
-        maximum it sets a range no exposure can fit, so it is counted apart from the measurements, next
-        to the NaNs and infinities.
+        OpenEXR's own sample images store FLT_MAX in a depth channel wherever the ray hit nothing, and such
+        a value means only "no sample here": at the top of the float range, the gap to the next representable
+        value is larger than any recorded radiance. In the minimum and maximum, such a value would set a range
+        no exposure can fit, so we count it separately from the measurements, with the NaNs and infinities.
     */
     static bool is_marker(float v)
     {
@@ -168,9 +166,9 @@ struct PixelStats
 
         /// Extremes over every sample, markers and infinities included.
         /**
-            Unlike minimum/maximum, which cover the measurements alone. These are what the clip warnings
-            ask about, so the histogram's warning triangles see the same samples the viewport stripes. NaN
-            is left out of both, as in the shader.
+            Unlike minimum and maximum, which cover only the measurements, these include every sample. The clip
+            warnings use these, so the histogram's warning triangles count the same samples the viewport
+            stripes. Both exclude NaN, as the shader does.
         */
         float extreme_minimum = std::numeric_limits<float>::infinity();
         float extreme_maximum = -std::numeric_limits<float>::infinity();
@@ -180,8 +178,8 @@ struct PixelStats
 
     bool computed = false; ///< Did we finish computing the stats?
 
-    // Histogram, binned separately for every AxisScale, so switching the x axis is free. Fixed-size arrays,
-    // not vectors: the GUI reads these from stats objects that have not been computed yet.
+    // Histogram, binned separately for every AxisScale, so switching the x axis costs nothing. These are
+    // fixed-size arrays, not vectors, since the GUI reads them from stats objects that have not been computed.
 
     int num_bins = MAX_BINS; ///< Only [0, num_bins) of each histogram below is meaningful
 
@@ -195,7 +193,7 @@ struct PixelStats
 
     /// Leaves every histogram empty but with usable ranges.
     /**
-        The GUI draws stats objects that have not been computed yet.
+        The GUI also draws stats objects that have not been computed yet.
     */
     PixelStats()
     {
@@ -214,8 +212,8 @@ struct PixelStats
     /// Index of the bin containing \p value under \p x_scale.
     /**
         Returns a negative index for a value below the binned range or for one with no bin at all (NaN), and
-        num_bins for one above it. The clamp keeps the result representable: casting a non-finite double to
-        int is undefined, and the GUI does ask about values far outside the range.
+        num_bins for one above it. We clamp so that the result is representable, since casting a non-finite
+        double to int is undefined, and the GUI queries values far outside the range.
     */
     int value_to_bin(double value, AxisScale x_scale) const
     {
@@ -236,17 +234,17 @@ struct PixelStats
     /**
         \param exposure  The live exposure; display white sits at 2^-exposure
         \param x_scale   Which axis scale is active, since each shows a different amount past white
-        \param headroom  The display's headroom, as a multiple of SDR white, or 0 when unknown. Widens
-                         the asinh and sRGB axes enough to bring the display's ceiling into view; the
-                         linear scale ignores it, having no room to spare
+        \param headroom  The display's headroom, as a multiple of SDR white, or 0 when unknown. We widen
+                         the asinh and sRGB axes enough to show the display's peak; the linear scale
+                         ignores it, since it has no room to spare
     */
     float2 x_limits(float exposure, AxisScale x_scale, float headroom = 0.f) const;
 
     /// The value that a \p fraction of the measured samples exceed, or NaN before anything is measured.
     /**
-        Read off the asinh histogram, interpolating within the bin it falls in, so it is exact to within a bin:
-        that scale is near-logarithmic away from zero, which keeps a bin's width a near-constant fraction of the
-        values in it. A fraction of 0 gives the maximum.
+        We read it from the asinh histogram, interpolating within its bin, so it is exact to within a bin. That
+        scale is near-logarithmic away from zero, so a bin's width is a near-constant fraction of its values. A
+        fraction of 0 gives the maximum.
     */
     float value_exceeded_by(float fraction) const;
 };
@@ -255,22 +253,22 @@ struct Channel : public Array2Df
 {
     /// Bits per sample in the file, or 0 when it stores them as floating point or their depth is unknown.
     /**
-        Sets the histogram's bin count, via bins_for_bit_depth().
+        This sets the histogram's bin count, through bins_for_bit_depth().
     */
     int bits_per_sample = 0;
 
     /// Exclude from multi-channel groups on the next build_layers_and_groups(), leaving it on its own.
     /**
-        Per channel, so marking an RGBA image's alpha still leaves R, G and B grouped. Not saved and not
-        carried into a duplicate.
+        This is per channel, so marking an RGBA image's alpha leaves R, G and B grouped. It is neither saved
+        nor copied into a duplicate.
     */
     bool ungrouped = false;
 
     /// Whether this channel is part of the multi-selection the Images panel shows and edits act on.
     /**
-        Per channel, like `ungrouped`, so it survives build_layers_and_groups() rebuilding the group
-        vector. Read through Image::is_group_selected(), which counts a group selected when all its
-        channels are.
+        This is per channel, like `ungrouped`, so it is preserved when build_layers_and_groups() rebuilds the
+        group vector. Image::is_group_selected() reads it, and considers a group selected when all its channels
+        are.
     */
     bool selected = false;
 
@@ -290,8 +288,8 @@ public:
 
     /// Set when the texture's level 0 has changed but its mip chain has not been rebuilt from it yet.
     /**
-        Channel textures use manual mipmapping so streaming a tile costs one glTexSubImage2D; get_texture()
-        does the rebuild, folding every tile that landed since the last draw into one.
+        Channel textures use manual mipmapping so that streaming a tile costs one glTexSubImage2D. get_texture()
+        rebuilds the chain once for all tiles that arrived since the last draw.
     */
     bool mipmap_is_dirty = true;
 
@@ -306,7 +304,7 @@ public:
     Channel(Channel &&other) noexcept            = default;
     Channel &operator=(Channel &&other) noexcept = default;
 
-    /// Stop any in-flight statistics computation for this channel and wait for it to unwind.
+    /// Cancel any running statistics computation for this channel and wait for it to return.
     void cancel_stats() { m_stats.cancel(); }
 
     template <typename Func>
@@ -351,10 +349,10 @@ public:
         Overwrite a rectangle of this channel's pixels and push just that rectangle to the GPU, for pixels
         arriving a tile at a time as a renderer produces them.
 
-        Cancels any in-flight statistics computation, so batch a frame's worth of tiles rather than
-        interleaving them with get_stats(). Must be called from the main thread when the channel has a
-        texture, since it touches the graphics API; see HDRViewApp::post_to_main_thread(). The caller also
-        has to bump the owning image's content_version, which a channel cannot reach.
+        This cancels any running statistics computation, so batch a frame's worth of tiles instead of
+        interleaving them with get_stats(). Call it from the main thread when the channel has a texture, since
+        it uses the graphics API; see HDRViewApp::post_to_main_thread(). The caller must also increment the
+        owning image's content_version, which a channel cannot access.
 
         \param bounds   Rectangle to overwrite, in channel-local coordinates, clipped to the channel
         \param data     Source samples, row-major within \p bounds
@@ -416,9 +414,9 @@ inline bool group_is_gray(ChannelGroup::Type type)
 
 /// Whether slot \p c of a group of \p type, \p num_channels wide, holds a color its alpha premultiplies.
 /**
-    Not the alpha itself, and not a luminance-chroma group's RY and BY: OpenEXR defines them as (R - Y) / Y and
-    (B - Y) / Y, ratios that are the same whether the color is premultiplied or straight. Its Y is premultiplied like
-    any other color.
+    This excludes the alpha itself and a luminance-chroma group's RY and BY: OpenEXR defines them as (R - Y) / Y and
+    (B - Y) / Y, ratios that are the same whether the color is premultiplied or straight. The group's Y is
+    premultiplied like any other color.
 */
 inline bool group_slot_premultiplied(ChannelGroup::Type type, int num_channels, int c)
 {
@@ -427,10 +425,10 @@ inline bool group_slot_premultiplied(ChannelGroup::Type type, int num_channels, 
     return type != ChannelGroup::YCA_Channels || c == 1;
 }
 
-/// The color a group's samples stand for, in the image's own primaries.
+/// The color a group's samples represent, in the image's own primaries.
 /**
-    \p raw holds the group's channels in order. A single channel is gray, as is Y with its alpha, the YC types
-    convert through \p luminance_weights, and any other pair fills red and green.
+    \p raw holds the group's channels in order. A single channel is gray, as is Y with its alpha; the YC types
+    convert through \p luminance_weights; any other pair fills red and green.
 */
 inline float3 group_rgb(ChannelGroup::Type type, int num_channels, float4 raw, float3 luminance_weights)
 {
@@ -446,15 +444,15 @@ inline float3 group_rgb(ChannelGroup::Type type, int num_channels, float4 raw, f
 
 /// How many of an image's pixels fall in each texel of a chromaticity grid, by their CIE 1931 xy.
 /**
-    A pixel's chromaticity is that of the color group_rgb() gives it, so a premultiplied pixel and its straight
-    version count the same, as do any two differing only in exposure. A pixel whose X + Y + Z is not positive and
-    finite, black included, has none.
+    A pixel's chromaticity is that of its group_rgb() color, so a premultiplied pixel and its straight version
+    count the same, as do any two that differ only in exposure. A pixel whose X + Y + Z is not positive and
+    finite, black included, has no chromaticity.
 */
 struct ChromaticityBins
 {
     struct Settings
     {
-        Box2i              roi = Box2i{int2{0}}; ///< Restricts the count to this region, when it has volume
+        Box2i              roi = Box2i{int2{0}}; ///< Restricts the count to this region, when it is nonempty
         int4               channels{-1};         ///< The group's channels, as indices into Image::channels
         int                num_channels = 0;
         ChannelGroup::Type type         = ChannelGroup::Single_Channel;
@@ -477,7 +475,7 @@ struct ChromaticityBins
     int64_t               outside   = 0; ///< Pixels whose chromaticity lies off the grid
     int64_t               skipped   = 0; ///< Pixels with no chromaticity, as above
 
-    /// Count \p img's pixels for \p desired; leaves `computed` false if \p canceled is raised first.
+    /// Count \p img's pixels for \p desired; leaves `computed` false if \p canceled is set first.
     void calculate(const Image &img, const Settings &desired, std::atomic<bool> &canceled);
 };
 
@@ -501,7 +499,7 @@ struct LayerTreeNode
 };
 
 /// Everything describing an image except its pixel data.
-/** Split out from Image so that duplicate() can copy all of it in one assignment. */
+/** This is separate from Image so that duplicate() can copy all of it in one assignment. */
 struct ImageMetadata
 {
     std::string filename;
@@ -509,7 +507,7 @@ struct ImageMetadata
     std::string channel_selector;
     /// The alpha override this image was loaded under, so a reload or a saved session can repeat it.
     /**
-        Empty when the file's own interpretation was used, which is then re-derived on reload.
+        Empty when we used the file's own interpretation, which a reload determines again.
     */
     std::optional<TransparencyType>  transparency_override;
     Box2i                            data_window;
@@ -524,14 +522,15 @@ struct ImageMetadata
     WhitePoint_                      white_point       = WhitePoint_Unspecified;
     /// How an 'A' channel is to be read: whether it is coverage at all, and if so how it is applied.
     /**
-        Whether the color channels are multiplied by it, and in what space. TransparencyType_None keeps the
-        channel out of an alpha-bearing group, so nothing is multiplied by it. Read by finalize(), so set
-        it before calling. Equal to transparency_from_file unless transparency_override replaced it.
+        This also says whether the color channels are multiplied by it, and in what space.
+        TransparencyType_None excludes the channel from an alpha-bearing group, so nothing is multiplied by it.
+        finalize() reads it, so set it before the call. It equals transparency_from_file unless
+        transparency_override replaced it.
     */
     TransparencyType transparency = TransparencyType_None;
-    /// What the loader concluded before any override, so the override can say what it displaced.
+    /// What the loader concluded before any override, so that the GUI can show what the override replaced.
     TransparencyType transparency_from_file = TransparencyType_None;
-    /// True when nothing in the file stated the alpha kind and the loader picked a default.
+    /// True when the file did not state the alpha kind and the loader chose a default.
     bool                 transparency_assumed = false;
     json                 metadata             = json::object();
     Exif                 exif;     ///< The raw EXIF data from the file, if any
@@ -571,34 +570,34 @@ private:
 
     /// The chromaticity density of \p bins, the current chromaticity_bins(), as an overlay on the diagram, or null.
     /**
-        Laid out on the bins' grid. Within the spectral locus it is black, opaque where the image has no pixels and
-        clear where it has the most, so over chromaticity_texture() the background keeps its colors only at the
-        chromaticities the image holds. Outside, where there is no background, it is white where the image has
-        pixels, for drawing tinted in a color that shows against the plot.
+        The texture uses the bins' grid. Within the spectral locus it is black, opaque where the image has no
+        pixels and clear where it has the most, so over chromaticity_texture() the background shows its colors only
+        at the image's chromaticities. Outside the locus, where there is no background, it is white where the image
+        has pixels, so we can draw it tinted in a color that contrasts with the plot.
     */
     Texture *chromaticity_density_texture(const ChromaticityBins &bins);
 
 public:
     /// True for an image whose pixels arrive from a running process rather than from a file.
     /**
-        Nothing on disk backs it, so it cannot be reloaded and is left out of a saved session. Otherwise an
-        ordinary image.
+        It has no file on disk, so it cannot be reloaded and is omitted from a saved session. Otherwise it is
+        an ordinary image.
     */
     bool is_live = false;
 
-    /// Drawing commands laid over this image, in its pixel coordinates.
+    /// Drawing commands drawn over this image, in its pixel coordinates.
     /**
-        Set only by a renderer streaming over IPC, and drawn by the viewport after the image itself. See
+        Only a renderer streaming over IPC sets these, and the viewport draws them after the image itself. See
         vector_overlay.h.
     */
     std::vector<VgCommand> vector_overlay;
-    /// Whether that overlay is drawn, so one can be hidden without disconnecting the renderer sending it.
+    /// Whether we draw that overlay, so the user can hide it without disconnecting the renderer.
     bool vector_overlay_visible = true;
 
     /// The user's own markup over this image, in its pixel coordinates.
     /**
-        Not vector_overlay: that is a renderer's stream, replaced wholesale on each send, while these are
-        retained shapes the user draws and edits. See annotations.h.
+        Unlike vector_overlay, a renderer's stream that each send replaces entirely, these are retained shapes
+        the user draws and edits. See annotations.h.
     */
     std::vector<Annotation> annotations;
     /// The annotations as last recorded in the history, or std::nullopt before the first record.
@@ -609,18 +608,18 @@ public:
 
     /// This image's undo history; each image is its own document, so closing one takes its history with it.
     /**
-        Only HDRViewApp::modify_image() adds to it, which is what keeps every edit paired with its reverse.
+        Only HDRViewApp::modify_image() adds to it, which ensures every edit is paired with its reverse.
     */
     CommandHistory history;
 
-    /// Bumped whenever any of this image's pixels change after loading.
+    /// Incremented whenever any of this image's pixels change after loading.
     /**
-        Statistics and histograms are cached against it (see PixelStats::Settings), so anything that writes
-        pixels must bump it.
+        We cache statistics and histograms against it (see PixelStats::Settings), so any code that writes pixels
+        must increment it.
     */
     int content_version = 0;
 
-    /// While set, no statistics computation starts, and the cached statistics remain in use.
+    /// While set, we start no statistics computation and keep using the cached statistics.
     /**
         A paint stroke sets this from its first stamp to its end. The stroke rewrites pixels every frame, so a pass
         over the image would be canceled before it finished.
@@ -654,27 +653,27 @@ public:
     Image(int2 size, int num_channels);
     /// An image with exactly these channels, in this order, named as given.
     /**
-        The channel-count constructor names channels itself, which only suits an image whose channels are a
-        plain R,G,B,A or Y,A. A renderer names its own -- `albedo.R`, `variance` -- and the layer and group
-        machinery build themselves out of those names in finalize().
+        The channel-count constructor names the channels itself, which suits only a plain R,G,B,A or Y,A image.
+        A renderer chooses its own names, such as `albedo.R` and `variance`, and finalize() builds the layers and
+        groups from those names.
     */
     Image(int2 size, const std::vector<std::string> &channel_names);
 
     /// Record what a loader concluded about the file's alpha, and apply any override to it.
     /**
-        The one place transparency, transparency_from_file and transparency_assumed are written, so they cannot drift
-        apart. Loaders call this instead of assigning transparency, then read back transparency for the
-        premultiplication decisions they have to make while the samples are still encoded. Pass
-        `assumed` when nothing in the file stated the kind.
+        This is the only function that writes transparency, transparency_from_file and transparency_assumed, so
+        they stay consistent. Loaders call it instead of assigning transparency, then read transparency for the
+        premultiplication decisions they make while the samples are still encoded. Pass `assumed` when the file
+        does not state the kind.
     */
     void set_transparency(TransparencyType from_file, const std::optional<TransparencyType> &override_with,
                           bool assumed = false);
 
     /// Set transparency from the channel names alone, for an image not built from a file.
     /**
-        An image assembled in memory -- over IPC, by an edit, by a test -- already holds samples in
-        HDRView's working representation, which is premultiplied and linear, so that is what its alpha
-        says. A loader overwrites this the moment it knows what the file declared.
+        An image assembled in memory (over IPC, by an edit, or by a test) already holds samples in HDRView's
+        working representation, which is premultiplied and linear, so its alpha is set to that. A loader
+        overwrites this once it knows what the file declares.
     */
     void set_default_transparency();
     Image();
@@ -683,16 +682,16 @@ public:
 
     /// Stops every statistics computation before any channel is destroyed.
     /**
-        A task computing one channel's statistics also reads its group's alpha channel, and the channel
-        vector destroys its elements back to front -- so the alpha channel, being last, would be freed while
-        an earlier channel's task was still reading it. Each channel's own cache stops only its own task as it
-        goes, which is too late by then.
+        A task computing one channel's statistics also reads its group's alpha channel, and the channel vector
+        destroys its elements back to front, so the alpha channel, which is last, would be freed while an earlier
+        channel's task was still reading it. Each channel's cache stops only its own task when it is destroyed,
+        which is too late.
     */
     ~Image() { cancel_stats(); }
 
-    /// Stop every statistics computation reading this image's pixels and wait for them to unwind.
+    /// Cancel every statistics computation reading this image's pixels and wait for them to return.
     /**
-        Call before writing pixels or changing the channels, since the tasks read them from worker threads.
+        Call this before writing pixels or changing the channels, since the tasks read them on worker threads.
     */
     void cancel_stats()
     {
@@ -702,8 +701,8 @@ public:
 
     /// The selected group's chromaticity density within \p roi, starting a computation when it is stale.
     /**
-        Returns the newest finished one meanwhile, which may describe other settings or none at all, so check
-        `computed` and `settings`. Never null.
+        Until then this returns the newest finished one, which may describe other settings or none at all, so
+        check `computed` and `settings`. The result is never null.
     */
     const ChromaticityBins *chromaticity_bins(const Box2i &roi);
 
@@ -722,9 +721,9 @@ public:
     /**
         \name Multi-selection
 
-        Which of this image's channel groups the user has selected. Stored on the channels (see
-        Channel::selected) and only ever derived for a group, so a rebuild of the group vector cannot lose
-        it. HDRViewApp owns the rules relating the selection to the current and reference images.
+        The channel groups of this image that the user has selected. We store the selection on the channels
+        (see Channel::selected) and derive it for a group, so rebuilding the group vector preserves it.
+        HDRViewApp implements the rules relating the selection to the current and reference images.
     */
     ///@{
 
@@ -772,9 +771,8 @@ public:
 
     /// The group index `target` names: `selected_group` for Target_Primary, `reference_group` for Target_Secondary.
     /**
-        Target_Secondary falls back to `selected_group` when `reference_group` is invalid:
-        update_visibility() leaves it at -1 when a channel filter hides the group an image is the reference
-        for.
+        Target_Secondary uses `selected_group` when `reference_group` is invalid: update_visibility() sets it to
+        -1 when a channel filter hides the reference group.
     */
     int active_group_index(Target_ target) const
     {
@@ -791,29 +789,30 @@ public:
     static constexpr int k_slot_black = -2; ///< A shader slot bound to a texture of zeros
     /// Which of the shown group's channels each of the shader's four slots samples, as set_as_texture() binds them.
     /**
-        A position in the group's channel list, or k_slot_white or k_slot_black. One channel fills the three color
-        slots, a luminance-alpha pair puts its alpha in the fourth, and a slot nothing fills is opaque or black.
+        Each entry is a position in the group's channel list, or k_slot_white or k_slot_black. One channel fills the
+        three color slots, a luminance-alpha pair puts its alpha in the fourth, and an unfilled slot is opaque or
+        black.
     */
     int4 shader_slots(Target_ target = Target_Primary) const;
 
     /**
         \name Geometric operations
 
-        The edits that change an image's shape. These are methods here because each rewrites the channel
-        list or the two windows, which only this class can do; the commands under edit/ reach an image
-        through EditContext, which cannot restructure anything, so they are thin wrappers around these.
-        duplicate() is the odd one out: it is not an edit, but builds a second image.
+        The edits that change an image's shape. They are methods because each rewrites the channel list or
+        the two windows, which only this class can do. The commands under edit/ access an image through
+        EditContext, which cannot restructure it, so they are thin wrappers around these. duplicate() is not
+        an edit; it builds a second image.
     */
     /// @{
     /**
-        Move this image's samples, carrying the data and display windows along with them.
+        Move this image's samples, and the data and display windows with them.
 
-        Each is exact -- every sample survives, none is resampled -- so each is its own inverse, which lets
-        the undo history record one without storing any pixels.
+        Each is exact, with no sample lost or resampled, so each is its own inverse, and the undo history
+        records one without storing pixels.
 
-        None of them touches content_version or the statistics cache, which belong to the caller that owns
-        the undo entry. They do mark every channel's texture dirty, since transpose() changes each
-        channel's shape and the texture has to be rebuilt.
+        They leave content_version and the statistics cache to the caller that owns the undo entry. They mark
+        every channel's texture dirty, since transpose() changes each channel's shape and the texture must be
+        rebuilt.
     */
     void flip_horizontal();
     void flip_vertical();
@@ -823,14 +822,14 @@ public:
 
     /// Reduce the image to \p box, in image coordinates, discarding everything outside it.
     /**
-        Both windows become the box, so what is left is the whole image afterwards. Samples are moved,
-        never resampled.
+        Both windows become the box, so the remaining region is the whole image afterwards. We move the
+        samples without resampling them.
     */
     void crop(const Box2i &box);
 
     /// Change the canvas to \p size, keeping the samples and placing them per \p anchor.
     /**
-        Nothing is resampled: the image gains empty margins or loses what falls outside. New samples are
+        We do not resample: the image gains empty margins or loses the region outside. New samples are
         zero.
     */
     using CanvasAnchor = int;
@@ -852,14 +851,14 @@ public:
 
     /// Rescale the image to \p size: the same picture at a different number of samples.
     /**
-        resize_canvas() changes the frame instead. Reducing averages over the source samples each
-        destination one covers; enlarging interpolates bilinearly between them.
+        resize_canvas() changes the frame instead. Reducing averages the source samples each destination
+        sample covers; enlarging interpolates bilinearly between them.
     */
     void resample(int2 size);
 
     /// Rebuild the layers, groups, and tree from the channels, and nothing else.
     /**
-        What a structural edit needs after changing the channel list. Not finalize(), which would
+        A structural edit calls this after changing the channel list, instead of finalize(), which would
         premultiply a second time.
     */
     void rebuild_layers();
@@ -867,15 +866,15 @@ public:
     /**
         A separate image holding a copy of \p region of this one, or of all of it when \p region is empty.
 
-        Deep: the samples are copied, not shared, and everything describing how to read them comes along.
-        The copy has no history and no texture, and is never live, which is how one keeps a frame a
-        renderer is about to overwrite. With \p visible_group_only, it holds only the channels of the group on
-        screen, which becomes its one group.
+        The copy is deep: we copy the samples and everything describing how to read them. The copy has no
+        history and no texture, and is never live, so the user can keep a frame a renderer is about to
+        overwrite. With \p visible_group_only, it holds only the channels of the displayed group, which becomes
+        its only group.
     */
     ImagePtr duplicate(const Box2i &region = Box2i{}, bool visible_group_only = false) const;
 
 private:
-    /// Move the windows the way the samples just moved, so the two stay in the same frame.
+    /// Move the windows as the samples just moved, so the two stay aligned.
     void reflect_windows(bool horizontal);
     void transpose_windows();
 
@@ -895,7 +894,7 @@ public:
         for (auto &c : channels) c.bits_per_sample = bits;
     }
 
-    /// An 'A' channel is coverage rather than ordinary data.
+    /// Whether an 'A' channel is coverage rather than ordinary data.
     bool alpha_is_transparency() const { return transparency != TransparencyType_None; }
 
     /// True when finalize() premultiplied `group`, so it must be divided back out; straight-alpha only.
@@ -907,12 +906,12 @@ public:
     /// Flatten the selected group into an interleaved buffer, applying a transfer function.
     /**
         `unpremultiply` divides the color channels by alpha before the transfer function, yielding straight
-        samples. `premultiply_encoded` then multiplies them back once the transfer has been applied, which
-        is the associated-alpha convention every TIFF writer uses -- and is not the same as leaving
-        `unpremultiply` off, which would multiply in linear light instead. See imageio/alpha.h.
+        samples. `premultiply_encoded` then multiplies them by alpha after the transfer function, which is the
+        associated-alpha convention every TIFF writer uses. This differs from leaving `unpremultiply` off,
+        which would multiply in linear light. See imageio/alpha.h.
 
-        An integer `T` is filled to its full range, or, given `bits` fewer than it has, to that depth's
-        (2^bits - 1), so that the dither is a step of the depth the file stores.
+        We fill an integer `T` to its full range, or, when `bits` is smaller than its width, to (2^bits - 1),
+        so that the dither step matches the depth the file stores.
     */
     template <typename T>
     std::unique_ptr<T[]> as_interleaved(int *w, int *h, int *n, TransferFunction tf = {TransferFunction::Linear, 1.f},
@@ -947,8 +946,8 @@ public:
     void draw_colorspace();
     /// Draws the channel-statistics rows (Minimum/Average/Maximum/Std. Dev./# NaNs/# Infs) as PropertyEditor entries.
     /**
-        Must be called between ImGui::PE::Begin()/End(); the caller owns the table, which also hosts
-        entries that aren't Image state.
+        Call this between ImGui::PE::Begin() and End(); the caller owns the table, which also contains entries
+        that are not Image state.
     */
     void draw_channel_stats();
 
@@ -963,10 +962,10 @@ static_assert(std::is_copy_assignable_v<ImageMetadata>, "duplicate() copies the 
 static_assert(!std::is_copy_constructible_v<Image>, "an Image owns textures and statistics tasks; move it instead");
 
 /**
-    Widen an interleaved 8-bit buffer to three or four channels, for a format that stores nothing narrower.
+    Widen an interleaved 8-bit buffer to three or four channels, for a format that requires at least three.
 
-    A gray group's luma is replicated across red, green and blue; a U,V pair gets a zero third channel.
-    Alpha, when the group carries it, stays last.
+    We replicate a gray group's luma across red, green and blue, and give a U,V pair a zero third channel.
+    Alpha, when the group has it, stays last.
 
     \param src        Interleaved samples, `w * h * n` of them
     \param gray       True when the group is a lone luma channel or luma plus alpha, false for a U,V pair
@@ -988,8 +987,8 @@ std::unique_ptr<T[]> Image::as_interleaved(int *w, int *h, int *n, TransferFunct
     *h = size().y;
     *n = group.num_channels;
 
-    // Alpha is not a color: it takes no transfer function, and the group's remaining channels are divided
-    // back out by it when the caller wants straight alpha.
+    // Alpha is not a color: it gets no transfer function, and we divide the group's other channels by it when
+    // the caller requests straight alpha.
     const Channel *alpha = group_has_alpha(group.type) ? &channels[group.channels[*n - 1]] : nullptr;
 
     const bool luminance_chroma = group.type == ChannelGroup::YC_Channels || group.type == ChannelGroup::YCA_Channels;
@@ -1013,8 +1012,8 @@ std::unique_ptr<T[]> Image::as_interleaved(int *w, int *h, int *n, TransferFunct
                                             channels[groups[selected_group].channels[1]](x, y),
                                             channels[groups[selected_group].channels[2]](x, y)};
 
-                                 // A luminance-chroma group stores RY,Y,BY, not RGB. Convert as the
-                                 // viewport does, so an exported file matches what it displays.
+                                 // A luminance-chroma group stores RY,Y,BY, not RGB. We convert as the
+                                 // viewport does, so an exported file matches the display.
                                  if (luminance_chroma)
                                      rgb = YC_to_RGB(rgb, luminance_weights);
 
@@ -1028,8 +1027,8 @@ std::unique_ptr<T[]> Image::as_interleaved(int *w, int *h, int *n, TransferFunct
                                  // Apply transfer function to RGB triple
                                  float3 rgb_out = from_linear(rgb, tf);
 
-                                 // Associated alpha multiplies the encoded samples, so this follows the
-                                 // transfer function and precedes quantization.
+                                 // Associated alpha multiplies the encoded samples, so we apply it after
+                                 // the transfer function and before quantization.
                                  if (alpha && premultiply_encoded)
                                      rgb_out *= (*alpha)(x, y);
 

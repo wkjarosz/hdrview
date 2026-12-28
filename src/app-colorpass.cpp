@@ -12,8 +12,8 @@ void HDRViewApp::setup_rendering()
 {
     try
     {
-        // Query (and cache) the backend's max texture size while a graphics context is guaranteed to be current on
-        // this (the main) thread. Image::finalize() relies on the cached value from background loader threads.
+        // We query (and cache) the backend's max texture size while a graphics context is current on this main
+        // thread. Image::finalize() reads the cached value on background loader threads.
         spdlog::info("Maximum supported texture size: {}", Texture::max_size());
 
         m_render_pass = make_unique<RenderPass>(false, true);
@@ -24,8 +24,8 @@ void HDRViewApp::setup_rendering()
         Image::make_default_textures();
         Colormap::initialize();
 
-        // The viewer's shader, at once; the one with edit previews takes far longer to link, so it is left to the
-        // driver's own threads where it has them, and otherwise to the first preview.
+        // We build the viewer's shader immediately. The one with edit previews takes far longer to link, so we
+        // build it on the driver's own threads where it has them, and otherwise at the first preview.
         m_shader = make_image_shader(m_render_pass.get(), false);
         finish_image_shader(*m_shader);
         if (Shader::builds_in_background())
@@ -35,8 +35,8 @@ void HDRViewApp::setup_rendering()
     }
     catch (const exception &e)
     {
-        // m_shader would be left null; every draw call downstream dereferences it unconditionally
-        // with no null check, so continuing here just trades this error for a later segfault.
+        // m_shader would be null, and every later draw call dereferences it without a check, so continuing
+        // would only replace this error with a segfault.
         spdlog::critical("Shader initialization failed!:\n\t{}.", e.what());
         exit(EXIT_FAILURE);
     }
@@ -58,7 +58,7 @@ void finish_image_shader(Shader &shader)
 
 bool HDRViewApp::supports_hdr() const
 {
-    // --sdr means "behave as if this were an SDR display", so it wins over anything the hardware reports
+    // --sdr treats the display as SDR, so it overrides anything the hardware reports
     if (m_force_sdr)
         return false;
 
@@ -67,9 +67,9 @@ bool HDRViewApp::supports_hdr() const
     // never runs here
     return HelloImGui::hasEdrSupport();
 #else
-    // Mirrors tev's rule: we can exceed SDR either through a float framebuffer or through a transfer
-    // function that is itself HDR, and the display must not have said its ceiling is SDR. A max of 0 means
-    // "unknown", not "no headroom", and some systems never report it, so assume HDR there.
+    // As in tev, we can exceed SDR either through a float framebuffer or through an HDR transfer function,
+    // provided the display has not reported an SDR peak. A max of 0 means "unknown", not "no headroom", and
+    // some systems never report it, so we assume HDR there.
     const bool extended_range = m_float_buffer || m_display_cs.tf.type == TransferFunction::BT2100_PQ ||
                                 m_display_cs.tf.type == TransferFunction::BT2100_HLG;
     return extended_range && (m_display_cs.max_nits > 80.f || m_display_cs.max_nits == 0.f);
@@ -78,38 +78,38 @@ bool HDRViewApp::supports_hdr() const
 
 float HDRViewApp::display_headroom() const
 {
-    // an SDR display's ceiling is its white; reported, not left unknown, so the histogram still marks it
+    // an SDR display's peak is its white; we report it, not unknown, so that the histogram still marks it
     if (m_force_sdr)
         return 1.f;
 
 #if defined(__APPLE__)
-    // Without the float buffer we draw into a plain 8-bit sRGB layer, so white is the ceiling whatever the
-    // panel could reach. That framebuffer is decided once at startup from all the screens attached then
-    // (hasEdrSupport()), while the headroom below is the current screen's alone.
+    // Without the float buffer we draw into a plain 8-bit sRGB layer, so white is the peak regardless of the
+    // panel. We choose that framebuffer once at startup from the screens attached then (hasEdrSupport()),
+    // while the headroom below is the current screen's alone.
     if (!m_float_buffer)
         return 1.f;
 
     return cocoa_display_headroom(m_params.backendPointers.glfwWindow);
 #else
-    // Wayland (and Windows, once its ceiling is real) fills these in from the compositor.
+    // on Wayland (and on Windows, once its peak is reported) these come from the compositor
     if (m_display_cs.max_nits <= 0.f || m_display_cs.sdr_white_nits <= 0.f)
         return 0.f;
 
-    // a ceiling below SDR white is a display describing itself incoherently, so clamp it
+    // a peak below SDR white is an inconsistent report, so we clamp it
     return std::max(1.f, m_display_cs.max_nits / m_display_cs.sdr_white_nits);
 #endif
 }
 
 //
-// The colorpass. When m_color_managed is true, everything HDRView draws (the image content, and Dear ImGui's
-// UI, which has no notion of display color space) is redirected into an offscreen texture, and a full-screen
-// pass converts that to whatever the real framebuffer needs just before the frame is presented.
-// Modeled on nanogui-1's Screen::m_wants_color_management / ColorPass. Apart from update_colorpass() querying the
-// display, every function below no-ops when m_color_managed is false, including on macOS EDR, which consumes
-// extended sRGB directly.
+// The colorpass. When m_color_managed is true, we redirect everything HDRView draws (the image content, and Dear
+// ImGui's UI, which ignores the display color space) into an offscreen texture, and a full-screen pass converts
+// it for the real framebuffer just before the frame is presented. This follows nanogui-1's
+// Screen::m_wants_color_management and ColorPass. Apart from update_colorpass(), which queries the display, every
+// function below does nothing when m_color_managed is false, including on macOS EDR, which displays extended sRGB
+// directly.
 //
 // The two halves run at different points in the frame (begin_colorpass_frame() from CustomBackground,
-// end_colorpass_frame() from BeforeSwap), so update_colorpass() decides once per frame ahead of both.
+// end_colorpass_frame() from BeforeSwap), so update_colorpass() runs once per frame before both.
 //
 
 void HDRViewApp::update_colorpass()
@@ -150,14 +150,14 @@ void HDRViewApp::update_colorpass()
                                      Texture::WrapMode::ClampToEdge, 1,
                                      Texture::TextureFlags::ShaderRead | Texture::TextureFlags::RenderTarget);
 
-            // Everything the frame draws lands in m_colorpass_pass; m_resolve_pass then converts it to the
-            // window's framebuffer. The resolve pass overwrites every pixel, so it must not clear.
+            // The frame draws everything into m_colorpass_pass; m_resolve_pass then converts it to the window's
+            // framebuffer. The resolve pass overwrites every pixel, so it must not clear.
             m_colorpass_pass = make_unique<RenderPass>(false, true, m_color_texture.get());
             m_resolve_pass   = make_unique<RenderPass>(false, false);
             m_colorpass_pass->set_cull_mode(RenderPass::CullMode::Disabled);
             m_resolve_pass->set_cull_mode(RenderPass::CullMode::Disabled);
             // Opaque black, not RenderPass's transparent-black default: the offscreen target's alpha passes
-            // straight through, and a zero alpha can make the window translucent on some compositors.
+            // through unchanged, and a zero alpha can make the window translucent on some compositors.
             m_colorpass_pass->set_clear_color(float4{0.f, 0.f, 0.f, 1.f});
 
             m_colorpass_shader =
@@ -170,7 +170,7 @@ void HDRViewApp::update_colorpass()
             spdlog::info("Initialized the HDR colorpass (offscreen target + final display conversion).");
         }
 
-        // resizes the attached texture and revalidates the FBO; a no-op when the size hasn't changed
+        // resizes the attached texture and revalidates the FBO; does nothing when the size is unchanged
         m_colorpass_pass->resize(fb_size);
         m_resolve_pass->resize(fb_size);
     }
@@ -192,8 +192,8 @@ void HDRViewApp::begin_colorpass_frame()
     if (!m_color_managed)
         return;
 
-    // stays active across the rest of the frame, Dear ImGui's rendering included, until
-    // end_colorpass_frame() closes it just before the swap
+    // active for the rest of the frame, Dear ImGui's rendering included, until end_colorpass_frame() ends it
+    // just before the swap
     m_colorpass_pass->begin();
 #endif
 }
@@ -215,7 +215,7 @@ void HDRViewApp::end_colorpass_frame()
     m_colorpass_shader->set_uniform("cpp.min_nits", m_display_cs.min_nits);
     m_colorpass_shader->set_uniform("cpp.max_nits", m_display_cs.max_nits);
     m_colorpass_shader->set_uniform("cpp.gamut_matrix", m_gamut_matrix);
-    // a different offset into the dither texture each frame, as the image shader takes
+    // a different offset into the dither texture each frame, as for the image shader
     static mt19937 rng(97);
     m_colorpass_shader->set_uniform(
         "cpp.dither_step", m_dither ? display_dither(m_display_cs, m_color_managed, m_float_buffer).colorpass : 0.f);
@@ -231,8 +231,8 @@ void HDRViewApp::end_colorpass_frame()
 
 void HDRViewApp::cleanup_colorpass()
 {
-    // Order matters: the shader and the passes reference the texture, and the target pass holds an FBO
-    // attachment to it. All of these must be released while the GL context is still alive, hence BeforeExit.
+    // The order matters: the shader and the passes reference the texture, and the target pass has an FBO
+    // attachment to it. All of these must be released while the GL context exists, so we do this in BeforeExit.
     m_colorpass_shader.reset();
     m_resolve_pass.reset();
     m_colorpass_pass.reset();

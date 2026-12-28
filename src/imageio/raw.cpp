@@ -74,8 +74,8 @@ namespace
 
 /// Throws unless the LibRaw linked is the one whose headers this file was compiled against.
 /**
-    HDRView constructs LibRaw objects and reads their imgdata directly, so a library of another version than its
-    headers, which lay those structs out differently, crashes or quietly reads the wrong fields.
+    HDRView constructs LibRaw objects and reads their imgdata directly, so a library whose version differs from its
+    headers, with a different struct layout, crashes or silently reads the wrong fields.
 */
 void require_matching_libraw()
 {
@@ -698,10 +698,10 @@ Box2i get_display_window(const libraw_data_t &idata)
 } // namespace
 
 // LibRaw's "is this a raw file?" test is a full parse, and its parser will read arbitrary bytes as sensor
-// metadata: a 156-byte corrupted PNG opens as a 3072x2047 "Contax N Digital", costing a full AHD demosaic
-// of an image that isn't there. The dimensions look ordinary; the giveaway is how little data backs them.
+// metadata: a 156-byte corrupted PNG opens as a 3072x2047 "Contax N Digital", which costs a full AHD demosaic
+// of a nonexistent image. The dimensions look ordinary; the sign is how few bytes back them.
 // Measured over 316 real files in 14 formats, a raw carries 0.17 to 6.1 pixels per byte (the high end a
-// Kodak KDC storing JPEG-compressed sensor data), while that PNG wants 40,310.
+// Kodak KDC storing JPEG-compressed sensor data), while that PNG claims 40,310.
 static constexpr double k_max_raw_pixels_per_byte = 512.0;
 
 /// Whether \p width by \p height is plausible for a raw file of \p bytes.
@@ -743,7 +743,7 @@ bool is_raw_image(std::istream &is) noexcept
 
         auto ret = raw->open_datastream(&ds) == LIBRAW_SUCCESS;
 
-        // decline rather than throw, so the loaders after this one still get a look at the file
+        // return false instead of throwing, so that the later loaders can still try the file
         if (ret && !plausible_raw_size(raw->imgdata.sizes.width, raw->imgdata.sizes.height, stream_size(is)))
         {
             spdlog::debug("Declining {}x{} raw: too little data to back those dimensions.", raw->imgdata.sizes.width,
@@ -975,7 +975,7 @@ vector<ImagePtr> load_raw_image(std::istream &is, string_view filename, const Im
                 const int raw_w = idata.sizes.raw_width;
                 const int raw_h = idata.sizes.raw_height;
 
-                // Expose the raw CFA data as a grayscale Image if available.
+                // the raw CFA data as a grayscale Image, if available
                 if (idata.rawdata.raw_image && raw_w > 0 && raw_h > 0)
                 {
                     auto cfa_img                      = std::make_shared<Image>(int2{raw_w, raw_h}, 1);
@@ -987,7 +987,7 @@ vector<ImagePtr> load_raw_image(std::istream &is, string_view filename, const Im
                     if (!exif_ctx.metadata.empty())
                         cfa_img->metadata["exif"] = exif_ctx.metadata;
 
-                    // Copy raw ushort values into float buffer without scaling
+                    // copy the raw ushort values into the float buffer without scaling
                     std::vector<float> cfa_pixels((size_t)raw_w * raw_h);
                     const ushort      *rawp = idata.rawdata.raw_image;
 
@@ -1003,10 +1003,9 @@ vector<ImagePtr> load_raw_image(std::istream &is, string_view filename, const Im
                                                                       [](float v) { return v; });
 
                     // the whole raw frame is the data window, but LibRaw's unpackers fill only the active
-                    // area, leaving masked columns and rows holding whatever the allocation did (for
-                    // several Olympus bodies, values no 12-bit sensor could produce). Some cameras do
-                    // write optical black there, so keep them, and mark the decoded region as the display
-                    // window.
+                    // area, leaving masked columns and rows uninitialized (for several Olympus bodies,
+                    // values that no 12-bit sensor could produce). Some cameras do write optical black
+                    // there, so we keep them and mark the decoded region as the display window.
                     const int2 active_min{idata.sizes.left_margin, idata.sizes.top_margin};
                     const int2 active_max{active_min.x + idata.sizes.width, active_min.y + idata.sizes.height};
                     cfa_img->display_window = (idata.sizes.width > 0 && idata.sizes.height > 0 &&

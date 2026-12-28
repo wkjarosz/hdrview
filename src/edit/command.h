@@ -20,31 +20,32 @@
 #include <string>
 #include <vector>
 
-/// How far an edit reached, which says what has to be rebuilt afterwards.
+/// What an edit changed, which determines what we rebuild afterwards.
 using EditExtent = int;
 enum EditExtent_ : EditExtent
 {
-    EditExtent_Pixels = 0,     ///< Pixels within the channels the image already had
-    EditExtent_Structure,      ///< The channel list or the windows: the layer tree is rebuilt and the view refit
-    EditExtent_StructureInView ///< As EditExtent_Structure, but the view keeps a preview's framing
+    EditExtent_Pixels = 0,     ///< Only pixels of the existing channels
+    EditExtent_Structure,      ///< The channel list or the windows; we rebuild the layer tree and refit the view
+    EditExtent_StructureInView ///< As EditExtent_Structure, but we keep the preview's view instead of refitting
 };
 
 /// Produces a rectangle of one channel, in channel-local coordinates.
 /**
-    Given the whole channel to read from, its index among those covered, and a share of the progress bar.
+    The arguments are the whole source channel, the rectangle, the channel's index among those covered, and a
+    share of the progress.
 */
 using ChannelFilter = std::function<Array2Df(const Array2Df &, const Box2i &, int, AtomicProgress)>;
 /// Produces a whole channel at the image's new size, from the channel it replaces.
 using ChannelResampler = std::function<Array2Df(const Array2Df &, AtomicProgress)>;
 
-/// A point-wise edit, as src/shared/edits.h applies it: an op and the parameters it reads.
+/// A point-wise edit, as src/shared/edits.h applies it: an op and its parameters.
 /**
-    What an edit command that maps each pixel on its own describes itself as, so that applying it and previewing
-    it run the same code. See apply_point_edit() in edit/edit_ops.h.
+    An edit command that maps each pixel independently returns one from point_edit(), so that we apply and preview
+    it with the same code. See apply_point_edit() in edit/edit_ops.h.
 */
 struct PointEdit
 {
-    int      op = 0; ///< One of the EDIT_ constants in src/shared/edits.h; 0, EDIT_NONE, leaves the samples alone
+    int      op = 0; ///< One of the EDIT_ constants in src/shared/edits.h, or 0 (EDIT_NONE) for no change
     float4   p0{0.f}, p1{0.f};
     float3x3 m0{la::identity}, m1{la::identity};
 };
@@ -52,10 +53,10 @@ struct PointEdit
 /// An environment map remap, as the image shader previews it: the image read as one mapping and shown as another.
 struct EnvmapRemap
 {
-    int      src = 0, dst = 0;       ///< EnvMapping values: what the image is, and what it becomes
-    int2     size{0};                ///< The size it becomes
-    float3x3 rotation{la::identity}; ///< Turns a direction of the result into the source's
-    int      sampling = 0;           ///< An EnvMapSampling: how the source is read
+    int      src = 0, dst = 0;       ///< The EnvMapping of the source and of the result
+    int2     size{0};                ///< The result's size
+    float3x3 rotation{la::identity}; ///< Maps a direction of the result to one of the source
+    int      sampling = 0;           ///< An EnvMapSampling for reading the source
     int      quality  = 1;           ///< Samples per axis, or EWA's maximum anisotropy
     float    sigma    = 0.5f;        ///< The supersampling Gaussian's standard deviation, in output pixels
 };
@@ -71,7 +72,7 @@ struct ShiftEdit
 /// A bump map's conversion to normals, as the image shader previews it: see bump_normal() in src/shared/edits.h.
 struct BumpEdit
 {
-    float2 scale{1.f}; ///< What bump_normal() scales the slopes across and down by
+    float2 scale{1.f}; ///< The factors bump_normal() applies to the slopes across and down
     int2   borders{0}; ///< The BorderMode across and down
 };
 
@@ -79,7 +80,7 @@ struct BumpEdit
 struct GradientEdit
 {
     int    type    = 0;          ///< One of the GRADIENT_ constants in src/shared/edits.h
-    bool   clamped = true;       ///< Whether the colors stop changing past the start and the end
+    bool   clamped = true;       ///< Whether the colors stay constant before the start and past the end
     bool   smooth  = false;      ///< Whether to ease between the colors with smootherstep rather than linearly
     float2 start{0.f}, end{0.f}; ///< In image coordinates
     float4 from{0.f}, to{0.f};   ///< The colors at the start and at the end, straight
@@ -115,23 +116,23 @@ struct LineEdit
 struct IrradianceEdit
 {
     int  mapping = 0; ///< The EnvMapping of both the image and the result
-    int2 size{0};     ///< The size the result has
+    int2 size{0};     ///< The result's size
     /// The nine spherical harmonic coefficients, each across the four channels the viewport shows.
     std::array<float4, 9> coefficients{};
-    int                   shown = 0; ///< Which of those four slots show a channel at all, a bit each
+    int                   shown = 0; ///< A bit mask of the four slots that show a channel
 };
 
-/// The view's zoom and pan, which an edit dialog previewing a reshaped image takes over and gives back.
+/// The view's zoom and pan, which we save and restore around a preview of a reshaped image.
 struct ViewState
 {
     float  zoom = 1.f;
     float2 translate{0.f};
 };
 
-/// What an edit command sees of the application: the image, the subject, and the ways to change it.
+/// The parts of the application an edit command uses: the image, the subject, and callbacks.
 /**
-    Filled in by HDRViewApp::edit_context(), and by the tests directly. Most ways of changing an image are
-    free functions over this (see edit/edit_ops.h); the two here need the worker thread and progress dialog.
+    HDRViewApp::edit_context() fills it in, and the tests fill it in directly. Most edits are free functions of an
+    EditContext (see edit/edit_ops.h). The two async edits here use the app's worker thread and progress dialog.
 */
 struct EditContext
 {
@@ -142,68 +143,68 @@ struct EditContext
     float4           background{0.f, 0.f, 0.f, 1.f}; ///< The color the viewport draws behind the image.
     ImagePtr        *clipboard = nullptr;            ///< The image last cut or copied, shared by every image.
 
-    /// Put an image into the list beside the one being edited and select it; the string is its partname.
+    /// Insert an image after the one being edited and select it; the string is its partname.
     std::function<void(ImagePtr, std::string)> add_image;
 
     std::function<void(const Box2i &)> set_selection;         ///< Set the selection, which cropping clears.
     std::function<void()>              draw_subject_selector; ///< Draw the shared "Apply to" controls.
 
-    /// Called once an edit has landed, so the application can rebind its textures and refit the view.
+    /// Called after an edit so that the app can rebind its textures and refit the view.
     std::function<void(EditExtent)> edited;
 
-    /// Whether the dialog drawing the command previews it in the viewport.
+    /// Whether the command's dialog shows a preview in the viewport.
     bool                                   previewing = false;
     std::function<ViewState()>             view;     ///< The view's zoom and pan.
     std::function<void(const ViewState &)> set_view; ///< Set the view's zoom and pan.
     /// Fit and center the view on the given display window, as it would frame an image reshaped to it.
     std::function<void(const Box2i &)> fit_view;
 
-    /// Filter the subject's channels on a worker, behind a cancellable progress bar; one undoable step.
+    /// Filter the subject's channels on a worker thread, with a cancelable progress bar, as one undo entry.
     std::function<void(const std::string &name, const ChannelFilter &filter)> modify_channels_async;
-    /// The same, resampling every channel into a new size that replaces the image, refitting the view as extent says.
+    /// As modify_channels_async, but resample every channel to a new size and refit the view according to extent.
     std::function<void(const std::string &name, int2 size, const ChannelResampler &op, EditExtent extent)>
         resample_image_async;
 };
 
 /// One undoable edit: what it is called, what it draws, and what it does.
 /**
-    Add one by writing a subclass and adding it in its file's add_*_commands() (edit/commands/). Parameters live as
-    members, so they persist between openings; HDRViewApp::draw_edit_command_dialog() draws the dialog shell around
-    draw(): the "Apply to" controls, then a footer of Selection only, Preview and Cancel/Confirm.
+    To add one, we write a subclass and add it in its file's add_*_commands() (edit/commands/). Parameters are
+    members, so they persist between openings of the dialog. HDRViewApp::draw_edit_command_dialog() draws the
+    "Apply to" controls above draw(), and a footer with Selection only, Preview, Cancel and the confirm button.
 */
 class EditCommand
 {
 public:
-    /// Everything the action registry, the menu and the command palette need to address this command.
+    /// The data the action registry, the menu and the command palette use for this command.
     struct Info
     {
-        /// Shown in the menu; the first is also the key the action registry and the tests address it by.
+        /// The names shown in the menu; the first is also the command's key in the action registry and the tests.
         std::vector<std::string> names;
         std::string              icon;
         ImGuiKeyChord            chord      = ImGuiKey_None;
-        bool                     has_dialog = false; ///< Whether invoking this opens a dialog rather than editing.
+        bool                     has_dialog = false; ///< Whether the command opens a dialog instead of editing at once.
 
-        std::string confirm = "Apply"; ///< What the confirming button says. Ignored without a dialog.
+        std::string confirm = "Apply"; ///< The label of the dialog's confirm button.
 
-        bool draws_subject_selector = true; ///< Whether "Apply to" means anything here, and so is shown.
-        bool fans_out               = true; ///< Whether a multi-selection runs this once per image.
-        bool needs_editable         = true; ///< Whether the image has to accept edits for this to be offered.
-        /// Whether this reads EditContext::clipboard, which the application first fills from the system clipboard.
+        bool draws_subject_selector = true; ///< Whether to show the "Apply to" controls.
+        bool fans_out               = true; ///< Whether we run the command once per selected image.
+        bool needs_editable         = true; ///< Whether we offer the command only if can_edit() is true.
+        /// Whether the command reads EditContext::clipboard, which the app first fills from the system clipboard.
         bool reads_clipboard = false;
-        /// Whether this, though it edits at once, has a dialog to ask through first when asks() says to.
+        /// Whether a command without has_dialog opens its dialog when asks() returns true.
         bool may_ask = false;
     };
 
     explicit EditCommand(Info info) : m_info(std::move(info)) {}
     virtual ~EditCommand() = default;
 
-    /// Built once, in the constructor: the menu, the palette and the action registry read it every frame.
+    /// The command's Info, which the constructor sets once.
     const Info &info() const { return m_info; }
 
-    /// Draw the command's own parameter controls; the chrome is drawn around this.
+    /// Draw the command's parameter controls inside its dialog.
     virtual void draw(EditContext &) {}
 
-    /// Perform the edit. Called on confirm, or immediately for a command with no dialog.
+    /// Perform the edit, when the user confirms the dialog or at once for a command without one.
     virtual void apply(const EditContext &) = 0;
 
     /// The point-wise edit this command makes with its current settings, or none for an edit of another kind.
@@ -216,27 +217,27 @@ public:
     virtual std::optional<BumpEdit> bump_preview(const EditContext &) const { return std::nullopt; }
     /// The irradiance map this command makes, for the viewport to preview, or none.
     virtual std::optional<IrradianceEdit> irradiance_preview(const EditContext &) const { return std::nullopt; }
-    /// Steer the preview by a drag over it from \p from to \p to, in the previewed image's uv; whether it did.
+    /// Adjust the preview for a drag from \p from to \p to, in the previewed image's uv; return whether we did.
     /**
-        \p size is the previewed image's size in pixels. Only while the command's dialog previews it. A drag it does
-        not take pans the viewport as usual.
+        \p size is the previewed image's size in pixels. We call this only while the dialog shows a preview. If it
+        returns false, the drag pans the viewport.
     */
     virtual bool drag_preview(float2 /*from*/, float2 /*to*/, float2 /*size*/) { return false; }
-    /// The matrix the image shows its samples through once this edit has retagged them, or none if it leaves the tag.
+    /// The image's M_to_sRGB after this edit retags it, or none if the edit keeps the tag.
     virtual std::optional<float3x3> M_to_sRGB_after(const EditContext &) const { return std::nullopt; }
 
     /// Whether the command can run at all, beyond the image accepting edits.
     virtual bool enabled(const EditContext &) const { return true; }
-    /// Whether invoking a command that may_ask opens its dialog this time, rather than editing at once.
+    /// For a command with may_ask, whether to open its dialog this time instead of editing at once.
     virtual bool asks(const EditContext &) const { return false; }
 
-    /// Called as the dialog opens, for anything that has to be read from the image each time.
+    /// Called when the dialog opens, to read what the command takes from the image.
     virtual void on_open(EditContext &) {}
-    /// Called as it closes, either way, for anything that must not be carried to the next image.
+    /// Called when the dialog closes by confirm or cancel, to clear state tied to the image.
     virtual void on_close(EditContext &) {}
 
 protected:
-    /// A subclass constructor may adjust the fields it would rather set by name than pass positionally.
+    /// A subclass constructor may set fields here by name instead of in the Info it passes.
     Info m_info;
 };
 

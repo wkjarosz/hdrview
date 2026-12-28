@@ -7,7 +7,7 @@
 /** \file color.cpp
     \author Wojciech Jarosz
 
-    The edits that need to operate on a group's channels together, instead of independently.
+    These edits act on a group's channels together instead of independently.
 */
 
 #include "edit/commands.h"
@@ -40,7 +40,7 @@ public:
     {
     }
 
-    /// The file's own tag, so a conversion starts from what the pixels are.
+    /// Take the source color space from the image's tag.
     void on_open(EditContext &ctx) override
     {
         auto img = ctx.image;
@@ -112,7 +112,7 @@ public:
         return e;
     }
 
-    // as compute_color_transform() works it out for the tag apply() leaves, which adopts no neutral of its own
+    // as compute_color_transform() computes it for the tag apply() sets, which has no adopted neutral
     std::optional<float3x3> M_to_sRGB_after(const EditContext &) const override
     {
         float3x3 M;
@@ -133,13 +133,13 @@ public:
                              image.adaptation_method = m;
                              image.compute_color_transform();
 
-                             // compute_color_transform() names the space from the chromaticities; these only matter
-                             // when the destination is one it cannot recognize
+                             // compute_color_transform() identifies the space from the chromaticities; these
+                             // fields matter only if it cannot
                              image.color_space = ColorGamut_(g);
                              image.white_point = WhitePoint_(w);
 
-                             // the samples are linear light in the new primaries; the Colorspace panel reads this as
-                             // its "Profile name"
+                             // the samples are linear light in the new primaries; the Colorspace panel shows this
+                             // as the "Profile name"
                              image.metadata["color profile"] =
                                  color_profile_name(ColorGamut_(g), TransferFunction::Linear);
                          });
@@ -178,8 +178,8 @@ public:
         ImGui::Checkbox("Monochrome", &m_monochrome);
         ImGui::Tooltip("Mix one gray value from the three channels, and write it to all of them.");
 
-        // The whole mix at once, a row of source weights per output channel, each channel named in its own color and
-        // the gray row in gray. Fit to its columns, so the table gives the dialog its width rather than taking it.
+        // A table shows the whole mix: a row of source weights per output channel, each named in its own color, and
+        // the gray row in gray. The table fits its columns, so it sets the dialog's width instead of filling it.
         const char  *names[]  = {"Red", "Green", "Blue", "Gray"};
         const ImVec4 colors[] = {ImVec4(0.90f, 0.35f, 0.35f, 1.f), ImVec4(0.35f, 0.85f, 0.35f, 1.f),
                                  ImVec4(0.45f, 0.55f, 1.00f, 1.f), ImVec4(0.80f, 0.80f, 0.80f, 1.f)};
@@ -241,7 +241,7 @@ public:
         {
             const float3 v   = r / 100.f;
             const float  sum = v.x + v.y + v.z;
-            // a row summing to zero is a legitimate difference of channels; leave it alone
+            // a row summing to zero is a valid difference of channels; we leave it unnormalized
             return norm && std::abs(sum) > 1e-6f ? v / sum : v;
         };
 
@@ -270,8 +270,7 @@ private:
         Output_COUNT
     };
 
-    // a row of source weights per output channel, plus the one that makes a single gray from all three,
-    // as percentages the way Photoshop presents them. Thirds, so the monochrome default totals 100%.
+    // percentages, as Photoshop shows them; the gray row uses thirds so that its default totals 100%
     float3 m_rows[Output_COUNT] = {
         {100.f, 0.f, 0.f}, {0.f, 100.f, 0.f}, {0.f, 0.f, 100.f}, {100.f / 3.f, 100.f / 3.f, 100.f / 3.f}};
     bool m_monochrome = false;
@@ -298,15 +297,14 @@ public:
         ImGui::Tooltip("Darken toward black, or lighten toward white (toward the color's own peak, for colors brighter "
                        "than white).");
 
-        // The wheel as it is and as the settings would leave it.
-        /**
-            Drawn as shaded quads between the points where the sweep bends, which is not an approximation: the
-            hue hexcone is piecewise linear in hue, with its corners slid along by the turn, the saturation is a
-            matrix, and the lightness is affine but for the level it mixes toward, which bends where a component
-            crosses white.
+        /*
+            We draw the hue wheel before and after the edit as shaded quads between the points where the sweep
+            bends. This is exact: the hue hexcone is piecewise linear in hue, with its corners shifted by the hue
+            rotation; the saturation is a matrix; and the lightness is affine except for the level it mixes toward,
+            which bends where a component crosses white.
 
-            The other bends are where clamping to the display's range bends the ramp, which is what raising the
-            saturation of an already-saturated hue looks like: flat, a steeper ramp, then flat.
+            Clamping to the display's range adds bends. Raising the saturation of an already saturated hue then
+            shows as flat, a steeper ramp, then flat.
         */
         auto strip = [&](const char *id, const PointEdit &edit)
         {
@@ -314,7 +312,7 @@ public:
             const ImVec2 p  = ImGui::GetCursorScreenPos();
             auto        *dl = ImGui::GetWindowDrawList();
 
-            // before the display's range is imposed, where the bends are still straight lines
+            // before clamping to the display's range, where the segments are still linear
             auto wheel = [](float t) { return float4{HSL_to_RGB(float3{t, 1.f, 0.5f}), 1.f}; };
             auto raw   = [&](float t)
             { return shader::edit_color(edit.op, wheel(t), edit.p0, edit.p1, edit.m0, edit.m1).xyz(); };
@@ -325,8 +323,8 @@ public:
                     ImVec4(std::clamp(c.x, 0.f, 1.f), std::clamp(c.y, 0.f, 1.f), std::clamp(c.z, 0.f, 1.f), 1.f));
             };
 
-            // Where a component of f crosses 0 or 1 between each pair of knots, between which it is linear, so each
-            // crossing is one division.
+            // the points where a component of f crosses 0 or 1; f is linear between knots, so each crossing takes
+            // one division
             auto crossings = [](const std::vector<float> &knots, auto f)
             {
                 std::vector<float> out = knots;
@@ -343,8 +341,8 @@ public:
                 return out;
             };
 
-            // the hexcone's corners, moved by the turn and wrapped back into the strip, then where the saturated
-            // color crosses white, where the lightness bends, then where the result crosses the display's range
+            // the hexcone's corners, shifted by the hue rotation and wrapped into the strip; then where the
+            // saturated color crosses white and the lightness bends; then where the result crosses the display's range
             std::vector<float> knots{0.f, 1.f};
             for (int k = 0; k < 6; ++k)
             {
@@ -360,7 +358,7 @@ public:
             {
                 const float t0 = bends[i], t1 = bends[i + 1];
                 if (t1 <= t0)
-                    continue; // two bends landing together leave nothing between them
+                    continue; // coincident bends
 
                 const ImU32 left = shown(t0), right = shown(t1);
                 dl->AddRectFilledMultiColor(ImVec2(p.x + t0 * w, p.y), ImVec2(p.x + t1 * w, p.y + height), left, right,
@@ -371,7 +369,7 @@ public:
             ImGui::SetItemTooltip("%s", id);
             return w;
         };
-        // as wide as the controls above them, rather than what makes the dialog wide
+        // as wide as the controls above, so the strip does not widen the dialog
         float w = 0.f;
         {
             ImGui::FillsWidth fill;
@@ -379,7 +377,7 @@ public:
             w = strip("The hue wheel as these settings would leave it; drag it to turn the hue", *point_edit(ctx));
         }
 
-        // dragging the strip carries its colors along with the mouse, so the hue under it is the one grabbed
+        // dragging the strip shifts its colors with the mouse, so the hue under the cursor stays the one grabbed
         if (ImGui::IsItemActive() && ImGui::GetIO().MouseDelta.x != 0.f && w > 0.f)
         {
             const float h = m_hue - 360.f * ImGui::GetIO().MouseDelta.x / w;
@@ -389,8 +387,8 @@ public:
 
     std::optional<PointEdit> point_edit(const EditContext &ctx) const override
     {
-        // Toward the gray of the image's own primaries, on straight color wherever alpha means transparency, since
-        // finalize() then stores the samples premultiplied. A group without alpha reads as opaque either way.
+        // We desaturate toward the gray of the image's own primaries, and edit straight color wherever alpha means
+        // transparency, since finalize() then stores the samples premultiplied. A group without alpha is opaque.
         const auto  &img           = ctx.image;
         const bool   premultiplied = img && img->alpha_is_transparency();
         const float3 Yw            = img ? img->luminance_weights : sRGB_Yw();
@@ -422,7 +420,7 @@ public:
 
     void draw(EditContext &) override
     {
-        // the curve first, since it is what the two sliders are for
+        // the curve first, since the two sliders below adjust it
         draw_curve();
 
         ImGui::SliderFloat("Brightness", &m_brightness, -1.f, 1.f, "%+.3f");
@@ -440,7 +438,7 @@ public:
         ImGui::Checkbox("Clip to SDR", &m_clip);
         ImGui::Tooltip("Clip what the curve gives to [0, 1], as an SDR image holds it.");
 
-        // radio-height text, so the label sits on the same line as the buttons beside it
+        // align the label with the radio buttons beside it
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Adjust");
         const char *names[CurveMode_COUNT] = {"RGB", "Lightness", "Chromaticity"};
@@ -460,8 +458,8 @@ public:
         const int shape = (m_linear ? shader::SHAPE_LINE : shader::SHAPE_RATIONAL) + (m_clip ? shader::SHAPE_CLIP : 0);
         e.p0 = float4{slope_of(m_contrast), (1.f - m_brightness) / 2.f, (m_brightness + 1.f) / 2.f, float(shape)};
         e.p1            = float4{float(m_mode), 0.f, 0.f, 0.f};
-        // through the image's own primaries: L*a*b* is defined from XYZ, and what the samples mean in XYZ is what
-        // the image says they do
+        // through the image's own primaries, since L*a*b* is defined from XYZ and the image's tag determines the
+        // samples' XYZ values
         if (m_mode != CurveMode_RGB && ctx.image)
         {
             const auto  &img   = *ctx.image;
@@ -476,23 +474,22 @@ public:
     void apply(const EditContext &ctx) override { apply_point_edit(ctx, "Brightness/contrast", *point_edit(ctx)); }
 
 private:
-    /// The slope the contrast slider asks for, as the tangent of an angle.
+    /// The slope that the contrast slider sets, as the tangent of an angle.
     /**
-        The slider's ends are then the two extremes: -1 horizontal and flat, 0 the 45-degree diagonal, +1
-        vertical and black-or-white.
+        The slider's ends are the two extremes: -1 is horizontal and flat, 0 is the 45-degree diagonal, and +1 is
+        vertical, a step from black to white.
     */
     static float slope_of(float contrast) { return float(std::tan(lerp(0.0, M_PI_2, contrast / 2.0 + 0.5))); }
 
-    /// The inverse of slope_of(): what the slider must read for the curve to have this slope.
+    /// The inverse of slope_of(): the slider value that gives the curve this slope.
     static float contrast_of(float slope)
     {
         return std::clamp(float(4.0 * std::atan(std::max(0.f, slope)) / M_PI) - 1.f, -1.f, 1.f);
     }
 
-    /// The slope that puts the straight line through (\p x, \p y); negative when nothing can.
+    /// The slope that puts the straight line through (\p x, \p y), or a negative value if none does.
     /**
-        The line is fixed through its pivot, so one more point determines it, unless that point is the pivot
-        itself.
+        The line passes through its pivot, so one more point determines it, unless that point is the pivot.
     */
     static float line_slope_through(float x, float y, float midpoint)
     {
@@ -501,10 +498,10 @@ private:
         return (y - 0.5f) / (x - midpoint);
     }
 
-    /// The midpoint slope that puts the rational s-curve through (\p x, \p y); negative when nothing can.
+    /// The midpoint slope that puts the rational s-curve through (\p x, \p y), or a negative value if none does.
     /**
         The curve is Schlick's gain after his bias, and each half of the gain is a bias of a doubled input, so solving
-        for its parameter takes one division. The curve's midpoint slope is the gain's times the bias's,
+        for its parameter takes one division. The curve's midpoint slope is the gain's slope times the bias's,
         1 / (4 bias (1 - bias)).
     */
     static float rational_slope_through(float x, float y, float bias)
@@ -520,7 +517,7 @@ private:
         return a > 0.f && a < 1.f ? (1.f - a) / a / (4.f * bias * (1.f - bias)) : -1.f;
     }
 
-    /// Both curves over [0,1], the one in force drawn solid and the other left faint behind it.
+    /// Draw both curves over [0,1]: the active one solid and the other faint behind it.
     void draw_curve()
     {
         const float slope    = slope_of(m_contrast);
@@ -546,18 +543,17 @@ private:
         ImGui::ToneCurve("rational", rational, m_linear ? faint : active);
         ImGui::ToneCurve("line", linear, m_linear ? active : faint);
 
-        // the pivot: the one input both curves send to the middle, whatever the contrast. Drawn as a handle because
-        // it is also what the drag below grabs.
+        // the pivot, the input that both curves map to one half at any contrast; we draw it as a handle because the
+        // drag below can move it
         ImGui::ToneCurveMarkerX("pivot", midpoint, ImVec4(1.f, 1.f, 1.f, 0.35f));
         ImGui::ToneCurveHandle(float2{midpoint, 0.5f}, ImVec4(1.f, 1.f, 1.f, 0.55f));
 
         /*
-            Dragging does one of two things, decided by what was under the cursor when it went down. Near
-            the pivot it drags the pivot, which is brightness alone; anywhere else it bends the curve, the
-            grabbed input keeping its place on the horizontal axis, which is contrast alone.
+            A drag that starts near the pivot moves the pivot, which changes only brightness. A drag that starts
+            elsewhere bends the curve through the cursor at the grabbed input, which changes only contrast.
 
-            The two cannot be combined: the pivot's output is one half at every contrast, so both requests
-            agree only when the cursor is at one half.
+            We cannot combine the two: the pivot's output is one half at every contrast, so both would agree only
+            with the cursor at one half.
         */
         if (float2 p, from; ImGui::ToneCurveDrag(p, &from))
         {
@@ -570,8 +566,8 @@ private:
             {
                 m_dragging_pivot = false;
 
-                // left as it is where the cursor asks for something no setting produces, so the curve
-                // stops following instead of jumping to an end of the slider
+                // unchanged where no setting puts the curve through the cursor, so that the curve stops
+                // following instead of jumping to an end of the slider
                 const float wanted =
                     m_linear ? line_slope_through(from.x, p.y, midpoint) : rational_slope_through(from.x, p.y, bias);
                 if (wanted >= 0.f)
@@ -584,24 +580,24 @@ private:
         ImGui::EndToneCurvePlot();
     }
 
-    /// Which of the image's qualities the curve is applied to.
+    /// What the curve adjusts.
     using CurveMode = int;
     enum CurveMode_ : CurveMode
     {
-        CurveMode_RGB = 0,      ///< The three channels alike, saturation moving with everything else
-        CurveMode_Lightness,    ///< L* alone, so the colors stay where they are
-        CurveMode_Chromaticity, ///< a* and b*, so how light the image is does not change
+        CurveMode_RGB = 0,      ///< The three channels alike, which also changes saturation
+        CurveMode_Lightness,    ///< L* only, which keeps hue and chroma
+        CurveMode_Chromaticity, ///< a* and b* only, which keeps lightness
 
         CurveMode_COUNT
     };
-    // the shader's names for them, which point_edit() hands it
+    // point_edit() passes these to the shader as its constants
     static_assert(CurveMode_RGB == shader::CURVE_RGB && CurveMode_Lightness == shader::CURVE_LIGHTNESS &&
                   CurveMode_Chromaticity == shader::CURVE_CHROMATICITY);
 
     float m_brightness = 0.f, m_contrast = 0.f;
     bool  m_linear = false, m_clip = false;
     CurveMode m_mode = CurveMode_RGB;
-    /// Which of the two things the drag in progress is doing; unset between drags.
+    /// Whether the current drag moves the pivot; unset between drags.
     std::optional<bool> m_dragging_pivot;
 };
 
@@ -626,7 +622,7 @@ public:
         ImGui::ColorEdit4("Background", &m_bg.x,
                           ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_AlphaBar);
 
-        // the color the viewport is already showing behind the image
+        // the color the viewport shows behind the image
         if (ImGui::Button("Use viewport background"))
             m_bg = ctx.background;
         ImGui::Tooltip("Takes the custom background color from the View menu.");

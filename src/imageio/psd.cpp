@@ -124,8 +124,8 @@ void PSDMetadata::read(std::istream &stream)
         // Read resource data size
         uint32_t data_size = read_uint32_be(stream);
 
-        // a resource lives inside the Image Resources section, so it cannot be larger than what is left of
-        // it; otherwise the read runs on into the layer and pixel data that follows
+        // a resource lies inside the Image Resources section, so it cannot be larger than what is left of it;
+        // otherwise the read would continue into the layer and pixel data that follow
         const std::streamoff remaining = section_end - stream.tellg();
         if (remaining < 0 || data_size > uint64_t(remaining))
         {
@@ -191,7 +191,7 @@ void PSDMetadata::read(std::istream &stream)
 namespace
 {
 
-/// \p n bytes of PackBits, which PSD calls run-length coding, decoded from \p src; throws if it runs off either end.
+/// \p n bytes of PackBits, which PSD calls run-length coding, decoded from \p src; throws past either end.
 void decode_packbits(const uint8_t *src, size_t n, uint8_t *dst, size_t count)
 {
     size_t in = 0, out = 0;
@@ -233,7 +233,7 @@ bool is_float_psd_image(std::istream &is) noexcept
         const bool ok = is.gcount() == std::streamsize(sizeof(head));
         is.clear();
         is.seekg(start);
-        // signature, version 1, and the depth stb_image will not take
+        // signature, version 1, and the depth stb_image does not decode
         return ok && memcmp(head, "8BPS", 4) == 0 && read_as<uint16_t>(head + 4, Endian::Big) == 1 &&
                read_as<uint16_t>(head + 22, Endian::Big) == 32;
     }
@@ -288,8 +288,8 @@ std::vector<ImagePtr> load_float_psd_image(std::istream &is, std::string_view fi
     const int    used   = std::min<int>(channels, mode == PSDMetadata::Grayscale ? 2 : 4);
 
     // A composite cannot exceed the bytes behind it: a raw one is stored whole, and a run-length one expands by
-    // at most 64 times, two bytes being the least that can repeat into 128. Checked before the buffer exists, so
-    // a header claiming channels nothing backs costs no memory.
+    // at most 64 times, since two bytes are the least that can expand to 128. We check this before allocating the
+    // buffer, so a header that claims unbacked channels costs no memory.
     const size_t backing = n - o;
     if (size_t(channels) * plane > (compression == 0 ? backing : backing * 64))
         throw std::invalid_argument(
@@ -342,17 +342,16 @@ std::vector<ImagePtr> load_float_psd_image(std::istream &is, std::string_view fi
         for (size_t i = 0; i < pixels; ++i) interleaved[i * used + c] = read_as<float>(src + i * 4, Endian::Big);
     }
 
-    // A composite's color is matted against white, with the transparency beside it rather than applied to it, so
-    // the color a pixel would have on its own is what is left once the matte is taken back out. stb_image does
-    // this for the PSDs it decodes, so both of HDRView's PSD paths hand on the same unassociated color.
+    // A composite's color is matted against white, with the transparency stored beside it instead of applied to
+    // it, so we remove the matte to recover the pixel's own color. stb_image does this for the PSDs it decodes, so
+    // both of HDRView's PSD paths produce the same unassociated color.
     if (has_alpha)
     {
         const int alpha = used - 1;
         for (size_t i = 0; i < pixels; ++i)
         {
             const float a = interleaved[i * used + alpha];
-            // at zero the color the matte covered is unknowable, at one nothing was mixed in, and a sample
-            // that is neither -- a NaN among them -- has no matte to take out either
+            // at zero the matte hides the color, at one nothing was mixed in, and a NaN has no matte to remove
             if (!(a > 0.f && a < 1.f))
                 continue;
             for (int c = 0; c < alpha; ++c)

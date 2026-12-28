@@ -142,9 +142,9 @@ public:
         Maximum supported width or height for a 2D texture on the active graphics backend.
 
         \note
-            On the OpenGL backend this queries the driver and requires a current GL context on the calling thread; it
-            is cached after the first call, which must happen on the main/render thread (e.g. during \ref
-            HDRViewApp::setup_rendering()) before any other thread relies on the cached value.
+            On the OpenGL backend this queries the driver and requires a current GL context on the calling thread.
+            We cache the value after the first call, which must happen on the main thread (e.g. during \ref
+            HDRViewApp::setup_rendering()) before any other thread reads the cached value.
     */
     static int max_size();
 

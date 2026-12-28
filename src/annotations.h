@@ -47,9 +47,9 @@ struct Annotation
 
     /// Geometry in image pixel coordinates; never empty, so p0() and p1() are always valid.
     /**
-        Freehand uses every point, as drawn; the other shapes use only the first and last. Rect and Ellipse take
-        them as opposite corners, in either order. Line and Arrow take them as tail and head, with the arrowhead at
-        p1. Text takes p0 as its anchor. A Path is a chain of cubic Beziers with three points per anchor: the
+        Freehand uses every point, as drawn; the other shapes use only the first and last. Rect and Ellipse use
+        them as opposite corners, in either order. Line and Arrow use them as tail and head, with the arrowhead at
+        p1. Text uses p0 as its anchor. A Path is a chain of cubic Beziers with three points per anchor: the
         incoming handle, the anchor, and the outgoing handle; see the path functions below.
     */
     std::vector<float2> points{float2{0.f, 0.f}, float2{0.f, 0.f}};
@@ -120,7 +120,7 @@ inline bool operator!=(const Annotation &a, const Annotation &b) { return !(a ==
 /// Read and write an annotation as a session file stores it.
 /**
     A field added to Annotation must be added to both of these, to operator==, and to the round-trip test that
-    sweeps every field. Otherwise it silently reads back as its default.
+    sweeps every field. Otherwise it reads back as its default.
 */
 void to_json(json &j, const Annotation &a);
 void from_json(const json &j, Annotation &a);
@@ -138,10 +138,10 @@ float stroke_width_scale(const Annotation &a, float scale);
 bool text_extent(const Annotation &a, const VgTransform &xform, float2 &lo, float2 &extent);
 
 /// The same box in screen coordinates.
-/** \p lo is the upper-left corner whichever way the view is flipped. Drawing and hit testing both read this. */
+/** \p lo is the upper-left corner however the view is flipped. Drawing and hit testing both use this. */
 bool text_screen_box(const Annotation &a, const VgTransform &xform, float2 &lo, float2 &hi);
 
-/// The faces a text annotation can be drawn in; the viewport falls back to the first for any other.
+/// The faces a text annotation can be drawn in; we draw any other face as the first.
 struct AnnotationFace
 {
     const char *name;  ///< NanoVG face name, as stored and as passed to the overlay interpreter
@@ -159,7 +159,7 @@ std::vector<VgCommand> to_vg_commands(const std::vector<Annotation> &annotations
 /**
     A boxed shape has four corners, in the order (lo, hi.x/lo.y, hi, lo.x/hi.y), then the midpoint of the edge
     from each corner to the next. Line and Arrow have their two endpoints. Text has its four corners, or none if
-    it cannot be measured. A Path has none here; path_point_at() picks its anchors and handles. Drawing and hit
+    it cannot be measured. A Path has none here; path_point_at() finds its anchors and handles. Drawing and hit
     testing both use this list, so a handle is hit where it is drawn.
 */
 int annotation_handles(const Annotation &a, float2 out[Annotation::MaxHandles], const VgTransform &xform);
@@ -168,7 +168,7 @@ int annotation_handles(const Annotation &a, float2 out[Annotation::MaxHandles], 
 int handle_at(const Annotation &a, float2 screen_pos, const VgTransform &xform, float radius);
 
 /// The polyline \p a is drawn as: its points, or the curve sampled through them.
-/** Hit testing reads this too, so what is clicked is what is drawn. */
+/** Hit testing also uses this, so a click selects what is drawn. */
 std::vector<float2> annotation_path(const Annotation &a);
 
 /// The cubic Bezier \p b that runs from \p p1 to \p p2 on the smooth curve through all four points.
@@ -189,8 +189,8 @@ void flatten_cubic(std::vector<float2> &out, float2 b0, float2 b1, float2 b2, fl
 /** \name Paths
     A Shape::Path stores three points per anchor, so anchor \p k is point 3k + 1, with its incoming handle before
     it and its outgoing handle after it. A span is the curve from one anchor to the next; a closed path has one
-    more span, from the last anchor back to the first. An open path keeps its two outer handles, unused, so
-    closing and opening it lose nothing.
+    more span, from the last anchor back to the first. An open path keeps its two outer handles unused, so
+    closing and reopening it preserves them.
 */
 ///@{
 int path_anchor_count(const Annotation &a);
@@ -202,7 +202,7 @@ void append_path_anchor(Annotation &a, float2 at);
 /// Move point \p index to \p to; an anchor moves its handles with it, and a handle rotates the opposite one.
 /**
     With \p mirror, the opposite handle keeps its length and stays collinear, so the curve stays smooth through
-    the anchor. Without it, the opposite handle stays put and the anchor becomes a corner.
+    the anchor. Without it, the opposite handle does not move and the anchor becomes a corner.
 */
 void move_path_point(Annotation &a, int index, float2 to, bool mirror = true);
 /// Set anchor \p anchor's outgoing handle to \p to and its incoming handle to the reflection of \p to.
@@ -224,7 +224,7 @@ int simplify_path(Annotation &a, int spans);
 /// Find the span within \p tolerance screen pixels of \p screen_pos and the nearest parameter on it; false if none.
 bool path_span_at(const Annotation &a, float2 screen_pos, const VgTransform &xform, float tolerance, int &span,
                   float &t);
-/// The point of \p a that a click at \p screen_pos picks, or -1: an anchor, or a handle of anchor \p selected.
+/// The point of \p a that a click at \p screen_pos selects, or -1: an anchor, or a handle of anchor \p selected.
 /**
     We test handles first, since a handle pulled a short way lies over its anchor's square. A handle that lies on
     its anchor cannot be picked, nor can an open path's two unused handles.

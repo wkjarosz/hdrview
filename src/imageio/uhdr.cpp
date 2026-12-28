@@ -34,7 +34,7 @@ struct UHDRSaveOptions
 {
     int   quality           = 95;
     int   gainmap_quality   = 95;
-    bool  use_multi_channel = true; ///< a gain per color channel, which a rendition clipped per channel needs
+    bool  use_multi_channel = true; ///< a gain per color channel, which a rendition clipped per channel requires
     int   gainmap_scale     = 1;
     float gainmap_gamma     = 1.f;
     int   preset            = 1;
@@ -107,7 +107,7 @@ bool is_uhdr_image(istream &is) noexcept
     bool ret = false;
     try
     {
-        // an Ultra HDR image is a JPEG, so rule out everything else before reading the whole file
+        // an Ultra HDR image is a JPEG, so we rule out everything else before reading the whole file
         unsigned char soi[3] = {};
         if (is.read(reinterpret_cast<char *>(soi), sizeof(soi)) && soi[0] == 0xFF && soi[1] == 0xD8 && soi[2] == 0xFF)
         {
@@ -159,7 +159,7 @@ vector<ImagePtr> load_uhdr_image(istream &is, string_view filename, const ImageL
         throw_if_error(uhdr_dec_set_image(decoder.get(), &compressed_image));
         throw_if_error(uhdr_dec_set_out_color_transfer(decoder.get(), UHDR_CT_LINEAR));
 
-        // libultrahdr applies the gain map itself, so hand it the target headroom; left unset it
+        // libultrahdr applies the gain map itself, so we pass it the target headroom; if unset, it
         // reconstructs the map in full
         if (std::isfinite(opts.gainmap_headroom))
         {
@@ -290,12 +290,12 @@ vector<ImagePtr> load_uhdr_image(istream &is, string_view filename, const ImageL
     const uhdr_mem_block_t *icc_data = uhdr_dec_get_icc(decoder.get());
     if (icc_data && icc_data->data && icc_data->data_sz > 0)
     {
-        // libuhdr hands back the APP2 marker's whole payload: the "ICC_PROFILE\0" signature, this chunk's
+        // libuhdr returns the APP2 marker's whole payload: the "ICC_PROFILE\0" signature, this chunk's
         // sequence number and the chunk count, and only then the profile. libjpeg-based readers strip that
         // 14-byte header, so the sizes the two report for one file differ by it.
         //
-        // libuhdr keeps only the first such marker, so a profile split across several arrives truncated;
-        // ICCProfile then rejects it and the file falls back to its CICP-derived gamut, handled above.
+        // libuhdr keeps only the first such marker, so a profile split across several is truncated;
+        // ICCProfile then rejects it, and we use the file's CICP-derived gamut, handled above.
         static constexpr uint8_t icc_sig[]  = {'I', 'C', 'C', '_', 'P', 'R', 'O', 'F', 'I', 'L', 'E', '\0'};
         static constexpr size_t  icc_hdr_sz = sizeof(icc_sig) + 2;
 
@@ -364,9 +364,9 @@ vector<ImagePtr> load_uhdr_image(istream &is, string_view filename, const ImageL
     if (!opts.gainmap_renditions)
         return {image};
 
-    // otherwise, keep the gain map as its own channel group. Only the gain map: libuhdr applies the
-    // map inside its own decoder and returns just the result, so unlike HDRView's own gain-map paths
-    // this one never has the base rendition to keep.
+    // otherwise we keep the gain map as its own channel group. libuhdr applies the map inside its own
+    // decoder and returns only the result, so unlike HDRView's own gain-map paths, this one has no base
+    // rendition to keep.
 
     const int num_components =
         gainmap->fmt == UHDR_IMG_FMT_32bppRGBA8888 ? 4 : (gainmap->fmt == UHDR_IMG_FMT_24bppRGB888 ? 3 : 1);
@@ -387,8 +387,8 @@ vector<ImagePtr> load_uhdr_image(istream &is, string_view filename, const ImageL
                     gm.pixels[((size_t)y * gainmap_size.x + x) * num_components + c] =
                         dequantize_full(byte_data[(size_t)y * stride_y + x * num_components + c]);
 
-        // libuhdr has already applied the map to produce the pixels above, so these channels exist to
-        // be inspected. They keep the file's own encoding: an ISO 21496-1 map is not sRGB-encoded, and
+        // libuhdr has already applied the map to produce the pixels above, so these channels are for
+        // inspection. They keep the file's own encoding: an ISO 21496-1 map is not sRGB-encoded, and
         // linearizing it as if it were would misreport every value.
         append_gainmap_channels(*image, resample_gainmap(gm, size, false));
 
@@ -401,7 +401,7 @@ vector<ImagePtr> load_uhdr_image(istream &is, string_view filename, const ImageL
 namespace
 {
 
-/// The gamut libultrahdr names \p chr by, or BT.709's when it names no gamut those primaries match.
+/// libultrahdr's name for the gamut of \p chr, or BT.709's if no named gamut matches those primaries.
 uhdr_color_gamut_t uhdr_gamut(const std::optional<Chromaticities> &chr)
 {
     switch (chr ? named_color_gamut(*chr) : ColorGamut_sRGB_BT709)
@@ -438,7 +438,7 @@ void save_uhdr_image(const Image &img, std::ostream &os, std::string_view filena
 
     Timer timer;
 
-    // in the image's primaries where libultrahdr can name them, else converted to BT.709's
+    // in the image's primaries where libultrahdr can name them, else we convert to BT.709's
     const uhdr_color_gamut_t gamut   = uhdr_gamut(img.chromaticities);
     const bool               convert = gamut == UHDR_CG_BT_709 && img.chromaticities &&
                                        named_color_gamut(*img.chromaticities) != ColorGamut_sRGB_BT709;
@@ -491,9 +491,9 @@ void save_uhdr_image(const Image &img, std::ostream &os, std::string_view filena
     }
 
     // The gain map's boosts run from 1 to the peak the HDR rendition was made for, and no further, since the HDR
-    // rendition is never darker than the SDR one. Left to itself, libultrahdr spans whatever ratios it meets, offset
-    // by only 1e-7: a black pixel that dither lifts by one code value in the SDR base asks for 14 stops below 1,
-    // spreading the map's 8 bits over more than three times the range they need.
+    // rendition is never darker than the SDR one. By default, libultrahdr spans whatever ratios occur, offset by
+    // only 1e-7: a black pixel that dither lifts by one code value in the SDR base requires 14 stops below 1, which
+    // spreads the map's 8 bits over more than three times the necessary range.
     if (const auto md = mastering_display(img.metadata.value("header", json::object())); md && md->max_nits > 0.f)
     {
         const float peak = std::clamp(md->max_nits, HDR_REFERENCE_WHITE_NITS, 10000.f);
@@ -575,7 +575,7 @@ UHDRSaveOptions *uhdr_parameters_gui(SaveContext &ctx)
     }
 
     ctx.hdr               = true;
-    ctx.records_primaries = true; //< BT.709, Display P3 or BT.2100, else converted to BT.709's
+    ctx.records_primaries = true; //< BT.709, Display P3 or BT.2100, else we convert to BT.709's
     ctx.sdr_base          = s_opts.sdr_base == 0;
     return &s_opts;
 }

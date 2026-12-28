@@ -17,8 +17,8 @@ namespace
 
 /// Inner product of \p a and \p b.
 /**
-    In double: the step lengths are ratios of two of these, and a float sum over a large region loses enough
-    of the tail to stall the descent.
+    We sum in double, because the step lengths are ratios of these sums, and a float sum over a large region is
+    too inaccurate for the solve to converge.
 */
 double dot(const Array2Df &a, const Array2Df &b)
 {
@@ -60,7 +60,7 @@ Array2Df poisson_blended(const Array2Df &background, const Array2Df &source, con
 
     const int n = x.num_elements();
 
-    // which samples are being solved for; everything else keeps the background's value throughout
+    // the samples we solve for; x equals the background elsewhere
     std::vector<uint8_t> inside(static_cast<size_t>(n), 0);
     for (int i = 0; i < n; ++i) inside[size_t(i)] = mask(i) > 1e-5f ? 1 : 0;
 
@@ -71,10 +71,10 @@ Array2Df poisson_blended(const Array2Df &background, const Array2Df &source, con
                 a(i) = 0.f;
     };
 
-    // what the interior's Laplacian should come out as
+    // the Laplacian the solution must have inside the mask
     const Array2Df b = laplacian(source);
 
-    // r = (b - A x) inside the mask, starting from the background, which is already the answer outside
+    // r = b - Ax inside the mask; x starts as the background, which is the solution outside it
     Array2Df r = laplacian(x);
     for (int i = 0; i < n; ++i) r(i) = b(i) - r(i);
     restrict_to_mask(r);
@@ -84,12 +84,12 @@ Array2Df poisson_blended(const Array2Df &background, const Array2Df &source, con
     double rTr = dot(r, r);
     if (rTr <= 0.0)
     {
-        // already solved; still report this channel's share of the progress
+        // x is already the solution, but we still report this channel's share of the progress
         progress.finish_share();
         return x;
     }
 
-    // relative to where the residual started, so the bound is scale-independent
+    // relative to the initial residual, so the bound does not depend on the image's scale
     const double target = tolerance * tolerance * rTr;
 
     progress.set_num_steps(iterations);
@@ -99,7 +99,7 @@ Array2Df poisson_blended(const Array2Df &background, const Array2Df &source, con
         if (progress.canceled())
             return x;
 
-        // d is zero outside the mask, so this is the system's operator applied to it
+        // d is zero outside the mask, so this is A d
         Array2Df Ad = laplacian(d);
         restrict_to_mask(Ad);
 
@@ -119,7 +119,6 @@ Array2Df poisson_blended(const Array2Df &background, const Array2Df &source, con
         const double rTr_next = dot(r, r);
         ++progress;
 
-        // stop once the residual has fallen far enough
         if (rTr_next <= target)
             break;
 
@@ -130,7 +129,7 @@ Array2Df poisson_blended(const Array2Df &background, const Array2Df &source, con
         rTr = rTr_next;
     }
 
-    // only this channel's share of the bar, since the solve likely stopped inside the iteration bound
+    // the solve may stop before the iteration bound, so we complete this channel's share of the progress
     progress.finish_share();
     return x;
 }

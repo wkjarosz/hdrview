@@ -77,19 +77,19 @@ public:
             Filename of the fragment shader source code.
 
         \param background
-            Leave the build to the driver's own threads where it has them (see builds_in_background()), returning
-            before the shader is built. It may then not be used until ready() says it can.
+            Build on the driver's own threads where it has them (see builds_in_background()), and return before
+            the build finishes. The shader may then be used only once ready() returns true.
     */
     Shader(RenderPass *render_pass, const std::string &name, const std::string &vs_source, const std::string &fs_source,
            BlendMode blend_mode = BlendMode::None, bool background = false);
 
-    /// Whether the graphics backend can build a shader in the background, which this turns on the first time it asks.
+    /// Whether the graphics backend can build a shader in the background, enabling it on the first call.
     static bool builds_in_background();
 
-    /// Whether the shader is built and can be used, which a background build is once the driver has finished it.
+    /// Whether the shader is built and usable, which for a background build means the driver has finished it.
     /**
-        Until then this only asks the driver, without waiting. The call that finds the build done checks it, and
-        throws if it failed, as the constructor of a shader built at once does.
+        Until then this only queries the driver, without waiting. The call that finds the build finished checks it
+        and throws if it failed, as the constructor does for a shader built immediately.
     */
     bool ready();
 
@@ -105,7 +105,7 @@ public:
     /// Return the blending mode of this shader
     BlendMode blend_mode() const { return m_blend_mode; }
 
-    /// Whether the compiled shader has an argument named \p name, which a compiler may drop when nothing reads it.
+    /// Whether the compiled shader has an argument named \p name, which a compiler may remove when it is unused.
     bool has_argument(const std::string &name) const
     {
 #if defined(HELLOIMGUI_HAS_METAL)
@@ -306,9 +306,9 @@ protected:
 #elif defined(HELLOIMGUI_HAS_METAL)
     void *m_pipeline_state = nullptr;
     // sokol-shdc compiles a named uniform block to a single Metal `constant fs_params& fsp [[buffer(N)]]`
-    // argument, not one per member. Maps a dotted "block.member" name to the block's name (an entry in
-    // m_buffers, pre-sized to the whole struct) and the member's byte offset, so set_buffer() can memcpy
-    // into that offset. GL needs no equivalent, since dotted names resolve via glGetUniformLocation().
+    // argument, not one per member. This maps a dotted "block.member" name to the block's name (an entry in
+    // m_buffers, pre-sized to the whole struct) and the member's byte offset, so that set_buffer() can memcpy
+    // into that offset. GL needs no equivalent, since glGetUniformLocation() resolves dotted names.
     std::unordered_map<std::string, std::pair<std::string, size_t>> m_metal_struct_members;
 #endif
 };

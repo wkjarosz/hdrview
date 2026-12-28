@@ -51,7 +51,7 @@ public:
     ICCProfile(const ICCProfile &)            = delete;
     ICCProfile &operator=(const ICCProfile &) = delete;
 
-    // move-assignable only: a profile is built in place, so nothing needs to move one into a new object
+    // move-assignable only: we build a profile in place, so no caller moves one into a new object
     ICCProfile &operator=(ICCProfile &&other) noexcept
     {
         // swapped, so the moved-from object releases the old profile in its destructor
@@ -67,11 +67,11 @@ public:
 
     /// An RGB profile with the primaries and white \p chr and the transfer function \p tf.
     /**
-        Linear, gamma, sRGB and BT.709 (as BT.1886's gamma 2.4) get exact parametric curves; the others a sampled
-        one, clipped to [0, 1] as every ICC curve is (DCI-P3's code values run past its white). PQ and HLG, whose
-        meaning an ICC curve cannot carry, are named instead by a cicp tag (ICC.1:2022, so an ICC v4.4 profile), over
-        a curve that clips them at SDR white for a reader that ignores the tag. Without LCMS2 the profile is invalid.
-        Its description names its primaries and transfer function.
+        Linear, gamma, sRGB and BT.709 (as BT.1886's gamma 2.4) get exact parametric curves, and the others a
+        sampled curve, clipped to [0, 1] as every ICC curve is (DCI-P3's code values extend past its white). An ICC
+        curve cannot represent PQ or HLG, so we name them with a cicp tag (ICC.1:2022, hence an ICC v4.4 profile),
+        over a curve that clips them at SDR white for readers that ignore the tag. Without LCMS2 the profile is
+        invalid. Its description gives its primaries and transfer function.
     */
     static ICCProfile RGB(const Chromaticities &chr, const TransferFunction &tf);
     /// A Gray profile with the white \p whitepoint and the transfer function \p tf, as RGB() builds them.
@@ -112,7 +112,7 @@ public:
 
     /** The code points from this profile's `cicp` tag (ICC.1:2022), or an invalid profile if it has none.
 
-        Read straight out of the profile bytes, since LCMS only learned the tag in 2.14.
+        We read it from the profile bytes, since LCMS supports the tag only from 2.14.
     */
     CICPProfile cicp() const;
 
@@ -151,8 +151,8 @@ public:
        interleaved row-major with `size.z` channels per pixel.
 
        Supported conversions (when built with LCMS2) include RGB↔RGB, CMYK→RGBA, and Gray↔Gray.
-       For CMYK inputs this function internally converts values to the [0,100] range LCMS expects of a float
-       format, inverting them on the way when `cmyk_is_inverted` says the file stores ink that way.
+       For CMYK inputs this function converts values to the [0,100] range that LCMS uses for a float format,
+       inverting them when `cmyk_is_inverted` is set.
 
        \param[in,out] pixels  Pointer to the pixel buffer. On success the buffer contains transformed
                               pixel values. For RGB/Gray values are typically in [0,1]. For CMYK
@@ -331,8 +331,8 @@ private:
 
 /** The code points from an ICC profile's `cicp` tag (ICC.1:2022), or an invalid profile if it has none.
 
-    Reads the profile bytes directly, needing neither LCMS (which only learned the tag in 2.14) nor a
-    constructed ICCProfile, so a caller can consult the range flag before deciding how to read the pixels.
+    We read the profile bytes directly, without LCMS (which supports the tag only from 2.14) or a constructed
+    ICCProfile, so a caller can check the range flag before reading the pixels.
 */
 CICPProfile icc_cicp_tag(const uint8_t *icc_profile, size_t icc_profile_size);
 

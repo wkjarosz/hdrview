@@ -11,29 +11,27 @@
 #include <cstdint>
 #include <memory>
 
+/// The progress of a job, which several threads may report at once, and a flag that cancels the job.
 /**
-    Helper object to manage the progress display.
-
         AtomicProgress p(true);
         p.set_num_steps(10);
         for (int i = 0; i < 10; ++i, ++p) { ... }
 
-    A share of a job is another instance holding the same state, each contributing its own fraction of the
-    total, so several can be alive at once:
+    A share of a job is another instance with the same state, which reports its own fraction of the total:
 
-        AtomicProgress first_pass{p, 0.5f};   // reports into the first half
-        AtomicProgress second_pass{p, 0.5f};  // and this into the second
+        AtomicProgress first_pass{p, 0.5f};  // the first half
+        AtomicProgress second_pass{p, 0.5f}; // the second half
 */
 class AtomicProgress
 {
 public:
-    /// No state: every operation is a no-op and canceled() is false.
+    /// An instance without state, whose operations do nothing and whose canceled() is false.
     /**
-        Must stay a separate non-explicit constructor so that a `= {}` default argument compiles on clang.
+        This constructor is separate and not explicit, so that a `= {}` default argument compiles with Clang.
     */
     AtomicProgress() { set_num_steps(1); }
 
-    /// \p create_state for the one instance that owns the accumulator everything reports into.
+    /// An instance that owns the state its shares report into, if \p create_state.
     explicit AtomicProgress(bool create_state, float share_of_total = 1.f) :
         m_share(share_of_total), m_state(create_state ? std::make_shared<State>() : nullptr)
     {
@@ -47,7 +45,7 @@ public:
         set_num_steps(1);
     }
 
-    /// Written out because m_taken is atomic, and these are passed and returned by value throughout.
+    /// A copy, written out because std::atomic, the type of m_taken, has no copy constructor.
     AtomicProgress(const AtomicProgress &o) :
         m_share(o.m_share), m_step_ticks(o.m_step_ticks), m_taken(o.m_taken.load(std::memory_order_relaxed)),
         m_state(o.m_state)
@@ -62,7 +60,7 @@ public:
         return *this;
     }
 
-    /// Fraction of the whole job done, in [0, 1]; 0 when there is no state to report into.
+    /// The fraction of the job done, in [0, 1], or 0 without state.
     float progress() const
     {
         return m_state ? float(double(m_state->ticks.load(std::memory_order_relaxed)) / double(k_ticks)) : 0.f;
@@ -75,20 +73,16 @@ public:
             m_state->canceled.store(true, std::memory_order_relaxed);
     }
 
-    /// Force the whole job to read as finished.
-    /**
-        Only for the instance that owns the total; a share must use finish_share() instead.
-    */
+    /// Mark the whole job as finished; only the instance that owns the state may call this.
     void set_done()
     {
         if (m_state)
             m_state->ticks.store(k_ticks, std::memory_order_relaxed);
     }
 
-    /// Hand in whatever is left of this instance's share, leaving the rest of the total alone.
+    /// Report the rest of this instance's share as done.
     /**
-        This is what a reporter that stopped early owes, so a bar driven by several such loops still
-        reaches the end.
+        A loop that stops early calls this, so that the total still reaches 1.
     */
     void finish_share()
     {
@@ -101,7 +95,7 @@ public:
             m_state->ticks.fetch_add(total - taken, std::memory_order_relaxed);
     }
 
-    /// How many increments make up this instance's share. Set before the loop that reports.
+    /// Set the number of increments in this instance's share, before the loop that reports them.
     void set_num_steps(int num_steps)
     {
         m_step_ticks = num_steps > 0 ? std::llround(double(m_share) * double(k_ticks) / double(num_steps)) : 0;
@@ -120,24 +114,23 @@ public:
     AtomicProgress &operator++() { return *this += 1; }
 
 private:
-    /// Fixed-point fraction: C++17's std::atomic<float> has no fetch_add, and several threads add at once.
+    /// The fixed-point scale of the progress, since C++17's std::atomic<float> has no fetch_add.
     /**
-        Fine enough that set_num_steps()'s rounding is invisible.
+        At this resolution, the rounding in set_num_steps() is negligible.
     */
     static constexpr int64_t k_ticks = int64_t(1) << 24;
 
     struct State
     {
-        std::atomic<int64_t> ticks{0}; ///< Atomic internal state of progress
-        /// Flag set if the calling code wants to cancel the associated task
-        std::atomic<bool> canceled{false};
+        std::atomic<int64_t> ticks{0};        ///< The progress, in units of 1 / k_ticks
+        std::atomic<bool>    canceled{false}; ///< Whether the caller has canceled the job
     };
 
     float   m_share      = 1.f;
     int64_t m_step_ticks = 0;
-    /// Ticks this instance has reported, so finish_share() knows what remains.
+    /// The ticks this instance has reported, from which finish_share() computes the rest.
     /**
-        Atomic because one instance is shared across the threads of a parallel loop.
+        It is atomic because the threads of a parallel loop share one instance.
     */
     std::atomic<int64_t>   m_taken{0};
     std::shared_ptr<State> m_state;
