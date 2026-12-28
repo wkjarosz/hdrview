@@ -699,21 +699,31 @@ void Image::draw_histogram()
         ImPlot::DragRect(0, &dim_from_x, &plt_range.Y.Min, &plt_range.X.Max, &plt_range.Y.Max,
                          ImVec4(0.0, 0.0, 0.0, 1.5), ImPlotDragToolFlags_NoInputs | ImPlotDragToolFlags_NoFit);
 
+        // DragLineX draws a line with thicker handles at its ends. Dear ImGui's default for vertical lines puts the
+        // whole thickness to the right of the position, so we select the legacy placement, which centers them.
+        auto drag_line_x = [draw_list = ImPlot::GetPlotDrawList()](auto &&...args)
+        {
+            draw_list->PushDrawFlag(ImDrawFlags_StrokeLegacy, true);
+            const bool dragged = ImPlot::DragLineX(args...);
+            draw_list->PopDrawFlag();
+            return dragged;
+        };
+
         // Displayed values (d) are related to stored values (p) via the exposure and offset:
         // d = p * (2 ^ e) + o;
         // White is d = 1, and black is d = 0.
         // When dragging the white and black point handles we solve the 2x2 linear system for e and o
         bool2 released{false, false};
-        if (ImPlot::DragLineX(0, &xrange.min.x, ImVec4(0, 0, 0, 1), 2,
-                              ImPlotDragToolFlags_NoFit | ImPlotDragToolFlags_Delayed, &released.x))
+        if (drag_line_x(0, &xrange.min.x, ImVec4(0, 0, 0, 1), 2,
+                        ImPlotDragToolFlags_NoFit | ImPlotDragToolFlags_Delayed, &released.x))
         {
             float range                = max((float)xrange.size().x, 1e-10f);
             hdrview()->exposure_live() = -log2((float)range);
             // if invalid, drag white handle with black handle
             hdrview()->offset_live() = -(float)xrange.min.x / range;
         }
-        if (ImPlot::DragLineX(1, &xrange.max.x, ImVec4(1, 1, 1, 1), 2,
-                              ImPlotDragToolFlags_NoFit | ImPlotDragToolFlags_Delayed, &released.y))
+        if (drag_line_x(1, &xrange.max.x, ImVec4(1, 1, 1, 1), 2,
+                        ImPlotDragToolFlags_NoFit | ImPlotDragToolFlags_Delayed, &released.y))
         {
             float range                = max((float)xrange.size().x, 1e-10f);
             hdrview()->exposure_live() = -log2((float)range);
@@ -748,13 +758,13 @@ void Image::draw_histogram()
         auto clip_range = double2((hdrview()->clip_range() - offset) / gain);
         if (warnings.x)
         {
-            if (ImPlot::DragLineX(2, &clip_range.x, ImVec4(0, 0, 0, 1), 1, ImPlotDragToolFlags_Delayed))
+            if (drag_line_x(2, &clip_range.x, ImVec4(0, 0, 0, 1), 1, ImPlotDragToolFlags_Delayed))
                 hdrview()->clip_range().x = (float)clip_range.x * gain + offset;
             ImPlot::TagX(clip_range.x, ImVec4(0, 0, 0, 1), "clip");
         }
         if (warnings.y)
         {
-            if (ImPlot::DragLineX(3, &clip_range.y, ImVec4(1, 1, 1, 1), 1, ImPlotDragToolFlags_Delayed))
+            if (drag_line_x(3, &clip_range.y, ImVec4(1, 1, 1, 1), 1, ImPlotDragToolFlags_Delayed))
                 hdrview()->clip_range().y = (float)clip_range.y * gain + offset;
             ImPlot::TagX(clip_range.y, ImVec4(1, 1, 1, 1), "clip");
         }
