@@ -370,6 +370,18 @@ static ImVec4 HoveredToggleColor()
     return ImLerp(on, ImVec4(1.f, 1.f, 1.f, on.w), 0.15f);
 }
 
+/// The color of the icon on a toggle that is on: the theme's text color, or near black where that is hard to read.
+static ImVec4 ToggleIconColor()
+{
+    const auto luminance = [](const ImVec4 &c)
+    { return 0.2126f * std::pow(c.x, 2.2f) + 0.7152f * std::pow(c.y, 2.2f) + 0.0722f * std::pow(c.z, 2.2f); };
+
+    const ImVec4 text = ImGui::GetStyleColorVec4(ImGuiCol_Text);
+    const float  a = luminance(text) + 0.05f, b = luminance(ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive)) + 0.05f;
+    // the text is lighter than the fill, but by a contrast ratio of less than 2
+    return a > b && a < 2.f * b ? ImVec4(0.13f, 0.13f, 0.13f, text.w) : text;
+}
+
 bool IconButton(const char *icon, bool *v, const ImVec2 &size)
 {
     auto   asz = IconButtonSize();
@@ -385,6 +397,7 @@ bool IconButton(const char *icon, bool *v, const ImVec2 &size)
         ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(*v ? ImGuiCol_ButtonActive : ImGuiCol_Button));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
                               *v ? HoveredToggleColor() : ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
+        ImGui::PushStyleColor(ImGuiCol_Text, *v ? ToggleIconColor() : ImGui::GetStyleColorVec4(ImGuiCol_Text));
     }
 
     bool ret = ImGui::Button(icon, sz);
@@ -393,7 +406,7 @@ bool IconButton(const char *icon, bool *v, const ImVec2 &size)
         *v = !*v;
 
     if (toggle)
-        ImGui::PopStyleColor(2);
+        ImGui::PopStyleColor(3);
 
     return ret;
 }
@@ -430,8 +443,9 @@ bool FlatButton(const char *label, bool active, const ImVec2 &size)
     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, active ? ImGui::GetColorU32(HoveredToggleColor())
                                                          : ImGui::GetColorU32(ImGuiCol_ButtonHovered, 0.5f));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::GetColorU32(ImGuiCol_ButtonActive, 0.75f));
+    ImGui::PushStyleColor(ImGuiCol_Text, active ? ToggleIconColor() : ImGui::GetStyleColorVec4(ImGuiCol_Text));
     bool ret = ImGui::Button(label, size);
-    ImGui::PopStyleColor(3);
+    ImGui::PopStyleColor(4);
     ImGui::PopStyleVar();
     return ret;
 }

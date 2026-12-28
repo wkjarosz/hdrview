@@ -735,7 +735,18 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
 
         for (int theme = Theme::LIGHT_THEME; theme < ImGuiTheme::ImGuiTheme_Count; ++theme)
         {
-            on_main_thread(ctx, [theme] { Theme{}.set(theme); });
+            on_main_thread(ctx,
+                           [theme]
+                           {
+                               // the saved settings name the theme, which loading them restores
+                               Theme saved, loaded;
+                               saved.set(theme);
+                               json j;
+                               saved.save(j);
+                               loaded.load(j);
+                               if (!(loaded == theme))
+                                   errors += std::string(saved.name()) + " loads as " + loaded.name() + "\n";
+                           });
             for (int mode = 0; mode < MouseMode_COUNT; ++mode)
             {
                 app->toolbox().select(mode);

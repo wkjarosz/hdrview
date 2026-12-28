@@ -6,12 +6,14 @@
 
 #include "json.h"
 
-/// A wrapper over HelloImGui's themes, with two additional custom themes (dark and light)
+/// A wrapper over HelloImGui's themes, with additional themes of our own
 struct Theme
 {
     static constexpr int DARK_THEME   = -1; // Dark theme
-    static constexpr int LIGHT_THEME  = -2; // Light theme
-    static constexpr int CUSTOM_THEME = -3; // Custom theme
+    static constexpr int ORANGE_THEME = -2; // Dark theme with Modo's orange as its accent
+    static constexpr int MOMO_THEME   = -3; // Orange theme with the grays of the Blender theme Momo Dark
+    static constexpr int LIGHT_THEME  = -4; // Light theme, the first that menus list
+    static constexpr int CUSTOM_THEME = -5; // Custom theme
 
     static const char *name(int t);
     const char        *name() const { return Theme::name(theme); }

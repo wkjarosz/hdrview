@@ -1093,10 +1093,8 @@ void HDRViewApp::draw_command_palette(bool &open)
                                []()
                                {
                                    vector<string> theme_names;
-                                   theme_names.push_back(Theme::name(Theme::LIGHT_THEME));
-                                   theme_names.push_back(Theme::name(Theme::DARK_THEME));
-                                   for (int i = 0; i < ImGuiTheme::ImGuiTheme_Count; ++i)
-                                       theme_names.push_back(ImGuiTheme::ImGuiTheme_Name((ImGuiTheme::ImGuiTheme_)(i)));
+                                   for (int t = Theme::LIGHT_THEME; t < ImGuiTheme::ImGuiTheme_Count; ++t)
+                                       theme_names.push_back(Theme::name(t));
 
                                    ImCmd::Prompt(theme_names);
                                    ImCmd::SetNextCommandPaletteSearchBoxFocused();
