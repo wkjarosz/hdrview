@@ -90,8 +90,9 @@ PathPen::Result PathPen::update(Image &img, int selected, float2 pixel, const Vg
             return Result::DragEnded;
         if (pulling)
             pull_path_handles(a, point / 3, pixel);
-        else // with Alt the opposite handle stays put, which makes the anchor a corner
-            move_path_point(a, point, pixel, !io.KeyAlt);
+        else if (ImGui::IsMouseDragging(ImGuiMouseButton_Left)) // a click only selects the point
+            // with Alt the opposite handle stays put, which makes the anchor a corner
+            move_path_point(a, point, pixel + grab, !io.KeyAlt);
         return Result::Handled;
     }
 
@@ -177,6 +178,7 @@ PathPen::Result PathPen::update(Image &img, int selected, float2 pixel, const Vg
             point   = hit.point;
             anchor  = hit.point / 3;
             pulling = hit.click == Click::PullHandles;
+            grab    = a.points[size_t(point)] - pixel;
             return Result::DragBegan;
         // any other click deselects the anchor and is left to the caller, which handles the whole path
         default: anchor = -1; break;

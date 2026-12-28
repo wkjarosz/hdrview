@@ -1002,11 +1002,26 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         ctx->Yield(2);
         IM_CHECK(app->action("Simplify path").enabled());
 
-        // on an ended path, a drag moves an anchor along with its handles
-        const float2 moved{0.5f, 0.75f};
-        drag(ctx, pos(b), pos(moved) - pos(b));
-        IM_CHECK(near(path().points[4], moved));
-        IM_CHECK(near(path().points[5], moved + b_out - b));
+        // on an ended path, a click beside an anchor's center selects the anchor without moving it
+        const float2 moved{0.5f, 0.75f}, beside{3.f, 3.f};
+        const auto   points = path().points;
+        const int    edits  = img->history.size();
+        ctx->MouseMoveToPos(ImVec2(pos(b) + beside));
+        ctx->MouseDown(ImGuiMouseButton_Left);
+        ctx->MouseMoveToPos(ImVec2(pos(b) + beside + 1.f)); // less than Dear ImGui's drag threshold
+        ctx->Yield(2);
+        ctx->MouseUp(ImGuiMouseButton_Left);
+        ctx->Yield(2);
+        IM_CHECK(app->action("Delete anchor").enabled());
+        IM_CHECK(path().points == points);
+        IM_CHECK_EQ(img->history.size(), edits);
+
+        // a drag from there moves the anchor by the mouse's motion, along with its handles
+        const float2 motion = pos(moved) - pos(b);
+        drag(ctx, pos(b) + beside, motion);
+        const float2 went = app->app_pos_at_pixel(path().points[4]) - app->app_pos_at_pixel(points[4]);
+        IM_CHECK_LT(length(went - motion), 1.5f);
+        IM_CHECK_LT(length(path().points[5] - path().points[4] - (points[5] - points[4])), 1e-2f);
 
         // With Alt, a drag from a corner anchor pulls out both handles symmetrically. Dragging one handle with Alt
         // leaves the other in place, and dragging it without Alt rotates the other to stay in line. "Make anchor a

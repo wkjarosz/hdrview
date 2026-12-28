@@ -36,6 +36,7 @@ struct PathPen
     int  anchor  = -1;    ///< The selected anchor, whose handles are drawn and which Delete removes, or -1
     int  point   = -1;    ///< The point a drag is moving, as an index into the path's points
     bool pulling = false; ///< Whether that drag pulls out both handles of an anchor
+    float2 grab{0.f};       ///< From the mouse to that point when the drag began, in image pixels
 
     /// What a click would do where the mouse is.
     enum class Click
