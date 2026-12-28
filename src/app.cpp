@@ -683,18 +683,6 @@ void HDRViewApp::setup_imgui_style_callbacks()
     };
 }
 
-void HDRViewApp::wake_event_loop()
-{
-    // glfwPostEmptyEvent() is the only GLFW function documented as callable from any thread, so this works from
-    // the IPC receive thread. The web build has no GLFW here, and the browser runs its frame loop instead of
-    // window events.
-#if defined(HELLOIMGUI_USE_GLFW3)
-    // there is nothing to wake before the window exists, and calling GLFW that early is an error
-    if (m_params.backendPointers.glfwWindow)
-        glfwPostEmptyEvent();
-#endif
-}
-
 void HDRViewApp::post_to_main_thread(std::function<void()> f)
 {
     if (!f)
@@ -1694,8 +1682,7 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    [this]
                    {
                        m_play_backward &= !m_play_forward;
-                       m_play_stopped             = !(m_play_forward || m_play_backward);
-                       m_params.fpsIdling.fpsIdle = m_play_stopped ? 9.f : 0.f;
+                       m_play_stopped = !(m_play_forward || m_play_backward);
                    },
                    always_enabled,
                    false,
@@ -1708,7 +1695,6 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    {
                        m_play_forward &= !m_play_stopped;
                        m_play_backward &= !m_play_stopped;
-                       m_params.fpsIdling.fpsIdle = m_play_stopped ? 9.f : 0.f;
                    },
                    [this] { return m_play_forward || m_play_backward; },
                    false,
@@ -1720,8 +1706,7 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    [this]
                    {
                        m_play_forward &= !m_play_backward;
-                       m_play_stopped             = !(m_play_forward || m_play_backward);
-                       m_params.fpsIdling.fpsIdle = m_play_stopped ? 9.f : 0.f;
+                       m_play_stopped = !(m_play_forward || m_play_backward);
                    },
                    always_enabled,
                    false,

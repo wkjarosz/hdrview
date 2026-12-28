@@ -20,6 +20,8 @@
 #include "imgui_internal.h"
 #include "imgui_test_engine/imgui_te_context.h"
 
+#include <hello_imgui/hello_imgui.h>
+
 #include <algorithm>
 #include <atomic>
 #include <chrono>
@@ -110,7 +112,7 @@ inline void on_main_thread(ImGuiTestContext *ctx, std::function<void()> f)
             f();
             done->store(true);
         });
-    hdrview()->wake_event_loop();
+    HelloImGui::RequestRefresh();
     wait_until(ctx, [done] { return done->load(); });
 }
 

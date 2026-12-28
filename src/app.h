@@ -190,12 +190,6 @@ public:
         This is safe to call from any thread. \p f should be short, since it runs inline in the frame.
     */
     void post_to_main_thread(std::function<void()> f);
-
-    /// Wake the frame loop to draw a frame; safe from any thread.
-    /**
-        The runner otherwise waits for window events, which work arriving over a socket does not produce.
-    */
-    void wake_event_loop();
     //-----------------------------------------------------------------------------
 
 #if HDRVIEW_ENABLE_IPC
