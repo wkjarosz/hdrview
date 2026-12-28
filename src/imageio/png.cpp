@@ -543,8 +543,8 @@ vector<ImagePtr> load_png_image(istream &is, string_view filename, const ImageLo
     }
 
     // a file can carry its code points in the ICC profile's `cicp` tag (ICC.1:2022) instead of a cICP
-    // chunk, with the same narrow/full range flag; read it before the samples are dequantized below. The
-    // chunk wins when both are present, per PNG-3's priority order.
+    // chunk, with the same narrow/full range flag; we read it before dequantizing the samples below. The
+    // chunk takes precedence when both are present, per PNG-3's priority order.
     if (!cicp.valid() && !icc_profile.empty())
         if (auto codes = icc_cicp_tag(icc_profile.data(), icc_profile.size()); codes.valid())
         {
@@ -733,7 +733,7 @@ vector<ImagePtr> load_png_image(istream &is, string_view filename, const ImageLo
         int3 size{int(frame_width), int(frame_height), channels};
         auto image      = make_shared<Image>(size.xy(), size.z);
         image->filename = filename;
-        // PNG's spec makes alpha unassociated; a file carries no signal of its own
+        // PNG's spec makes alpha unassociated, and a file cannot signal otherwise
         image->set_transparency(size.z == 4 || size.z == 2 ? TransparencyType_Straight : TransparencyType_None,
                                 transparency_override_of(opts));
         image->chromaticities = chr;
@@ -851,9 +851,9 @@ vector<ImagePtr> load_png_image(istream &is, string_view filename, const ImageLo
 namespace
 {
 
-// How this build can record a transfer function in a PNG. Shared by the writer and the save-options GUI so
-// the two cannot disagree. gAMA stores the exponent taking file samples toward linear light, inverted
-// (1/2.2 for a 2.2 encode), so only a pure power curve has an exact gAMA representation.
+// How this build can record a transfer function in a PNG. The writer and the save-options GUI share it so that
+// they agree. gAMA stores the exponent that takes file samples toward linear light, inverted (1/2.2 for a 2.2
+// encoding), so only a pure power function has an exact gAMA representation.
 struct TransferSignalling
 {
     double file_gamma     = 0.0;   ///< gAMA value to write; 0 when the transfer function has no gAMA equivalent
@@ -875,7 +875,7 @@ TransferSignalling transfer_signaling(TransferFunction tf)
 }
 
 // cICP names a transfer function exactly, but libpng before 1.6.45 cannot write it and most readers still ignore
-// it, so the older chunks go in alongside.
+// it, so we also write the older chunks.
 constexpr bool k_can_write_cicp = PNG_cICP_SUPPORTED_ENABLED;
 
 } // namespace
@@ -884,8 +884,8 @@ bool png_offers_tf(TransferFunction tf)
 {
     if (tf.type == TransferFunction::Unspecified || tf.type == TransferFunction::Invalid)
         return false;
-    // cICP names every transfer function that gAMA cannot state exactly; without it, one needs the sRGB chunk, an
-    // exact gAMA or an ICC profile
+    // cICP names every transfer function that gAMA cannot state exactly; without cICP, a transfer function needs the
+    // sRGB chunk, an exact gAMA or an ICC profile
     const auto signaling = transfer_signaling(tf);
     return k_can_write_cicp || signaling.srgb_chunk || (signaling.file_gamma > 0.0 && signaling.gamma_is_exact) ||
            ICCProfile::can_describe(tf);
@@ -983,9 +983,9 @@ void save_png_image(const Image &img, ostream &os, string_view /*filename*/, boo
     }
 
 #ifdef PNG_cICP_SUPPORTED
-    // Primaries HDRView does not know were converted to BT.709 above, and an image that records none is taken
-    // to be in BT.709's, so both are written as BT.709. A transfer function with no CICP code, such as most gammas,
-    // gets no cICP at all, since a reader would let one override the gAMA chunk that does describe it.
+    // We converted unknown primaries to BT.709 above, and we treat an image that records none as BT.709, so we
+    // write both as BT.709. A transfer function with no CICP code, such as most gammas, gets no cICP, since a reader
+    // would prefer it over the gAMA chunk that describes the transfer function.
     png_byte color_primaries = png_byte(cicp_primaries <= 2 ? 1 : cicp_primaries); // e.g. 1 for BT.709, 9 for BT.2020
     png_byte transfer_function =
         (png_byte)transfer_function_to_CICP(tf); // e.g. 13 for sRGB, 1 for BT.709, 8 for linear, 16 for PQ
@@ -997,11 +997,11 @@ void save_png_image(const Image &img, ostream &os, string_view /*filename*/, boo
                      video_full_range);
 #endif
 
-    // An HDR encoding says how bright its content is, and on what display it was mastered when that is known
+    // for an HDR encoding we record the content light level, and the mastering display when known
     if (is_hdr_encoding(tf))
     {
 #ifdef PNG_cLLI_SUPPORTED
-        // at most PQ's peak of 10,000 cd/m^2, which no HDR encoding exceeds, keeping them in libpng's fixed point
+        // clamped to PQ's peak of 10,000 cd/m^2, the maximum of any HDR encoding, to fit libpng's fixed point
         const auto cll  = measure_content_light_level(img, cicp_primaries < 0);
         const auto peak = [](float nits) { return std::clamp(nits, 0.f, 10000.f); };
         png_set_cLLI(png_ptr, info_ptr.get(), peak(cll.max_cll), peak(cll.max_fall));
@@ -1014,9 +1014,9 @@ void save_png_image(const Image &img, ostream &os, string_view /*filename*/, boo
 #endif
     }
 
-    // the sRGB chunk asserts the whole colorspace, primaries included, so it may only be written when those
-    // are sRGB's: BT.709 (1), unspecified (2, where no cHRM is written and a reader assumes sRGB), or
-    // unrecognized (< 0, where the pixels were converted to sRGB above). A wide gamut gets cHRM instead, with
+    // the sRGB chunk asserts the whole colorspace, primaries included, so we write it only when those are
+    // sRGB's: BT.709 (1), unspecified (2, where we write no cHRM and a reader assumes sRGB), or unrecognized
+    // (< 0, where we converted the pixels to sRGB above). A wide gamut gets cHRM instead, with
     // the transfer function in gAMA or the ICC profile below.
     const bool primaries_are_srgb = cicp_primaries < 0 || cicp_primaries == 1 || cicp_primaries == 2;
     const auto signaling          = transfer_signaling(tf);
@@ -1026,7 +1026,7 @@ void save_png_image(const Image &img, ostream &os, string_view /*filename*/, boo
         png_set_sRGB(png_ptr, info_ptr.get(), PNG_sRGB_INTENT_PERCEPTUAL);
 
     // An SDR transfer function that neither an sRGB chunk nor an exact gAMA states, the sRGB curve over wide
-    // primaries among them, also gets an ICC profile, for a reader that ignores its cICP code to fall back on. The
+    // primaries among them, also gets an ICC profile, for readers that ignore its cICP code. The
     // PNG spec forbids an sRGB chunk beside an iCCP chunk, and such a file has none.
     std::vector<uint8_t> icc;
     const bool           exact_gama = signaling.file_gamma > 0.0 && signaling.gamma_is_exact;
@@ -1049,14 +1049,14 @@ void save_png_image(const Image &img, ostream &os, string_view /*filename*/, boo
     else if (!icc.empty())
         ; // the ICC profile states the transfer function
     else if (!k_can_write_cicp)
-        // writing anyway would encode the pixels with this transfer function while recording none at all
+        // writing anyway would encode the pixels with this transfer function without recording it
         throw runtime_error(fmt::format("PNG: cannot record the {} transfer function. It has no gAMA or sRGB "
                                         "equivalent, and this build's libpng ({}) predates the cICP chunk added "
                                         "in 1.6.45. Save to a format that can carry it, or rebuild against a "
                                         "newer libpng.",
                                         transfer_function_name(tf), PNG_LIBPNG_VER_STRING));
     else
-        // correct, and read so by Photoshop, Chromium and macOS's ImageIO; only a reader that ignores cICP takes
+        // correct, and Photoshop, Chromium and macOS's ImageIO read it so; only a reader that ignores cICP treats
         // it as sRGB
         spdlog::debug("PNG: the {} curve is recorded only in the cICP chunk", transfer_function_name(tf));
 
@@ -1138,7 +1138,7 @@ void save_png_image(const Image &img, std::ostream &os, std::string_view filenam
 
 #endif
 
-// Firefox 158 measured by hand; macOS 27's ImageIO by test_export_roundtrip.cpp
+// measured by hand in Firefox 158, and with macOS 27's ImageIO by test_export_roundtrip.cpp
 Caveat png_caveat(TransferFunction tf)
 {
     if (tf.type == TransferFunction::ITU)

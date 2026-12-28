@@ -13,44 +13,41 @@
 #include <optional>
 #include <variant>
 
-/// What an edit dialog's preview has the viewport show of the image it would edit.
+/// An edit that the viewport previews over the image it would change.
 /**
-    The image shader applies it to the image's samples as they are drawn; see edit_preview() in
-    assets/shaders/image-shader.sglsl. We build one with make_edit_preview() for a command's dialog, or with
-    make_gradient_preview(), make_brush_preview() or make_line_preview() for a tool.
+    The image shader applies the edit to the samples as it draws them (edit_preview() in
+    assets/shaders/image-shader.sglsl). We build a preview with make_edit_preview() for a command's dialog, and
+    with make_gradient_preview(), make_brush_preview() or make_line_preview() for a tool.
 */
 struct EditPreview
 {
     using Edit = std::variant<PointEdit, EnvmapRemap, IrradianceEdit, ShiftEdit, BumpEdit, GradientEdit, BrushEdit,
                               LineEdit>;
 
-    Edit   edit;          ///< A point-wise edit (EDIT_NONE for none), or one the shader applies in its place
+    Edit   edit;          ///< The edit, or a PointEdit with EDIT_NONE for none
     int4   slots{-1};     ///< For each shader slot, which of the subject's channels it shows, or -1 for none
-    bool   color = false; ///< Whether the group shown is one a color op reaches
+    bool   color = false; ///< Whether a color op would change the group shown
     float4 rect{0.f};     ///< The subject's rectangle in the shown textures' uv: min, then max
 
-    std::optional<float3x3> M_to_sRGB; ///< What the image shows its samples through once the edit retags them
-    /// Whether this is a tool's cursor, which moves with the mouse and leaves the pixel readouts visible.
+    std::optional<float3x3> M_to_sRGB; ///< The image's matrix to sRGB after the edit, if the edit changes it
+    /// Whether this is a tool's cursor, which moves with the mouse; the pixel readouts stay visible under it.
     bool                       cursor = false;
-    EditCommand               *command = nullptr; ///< The command previewed, which a drag may modify
-    std::weak_ptr<const Image> image;             ///< The image previewed, which the preview shows over alone
+    EditCommand               *command = nullptr; ///< The command, whose settings a drag may change; null for a tool
+    std::weak_ptr<const Image> image;             ///< The image the edit would change, the only one it is shown over
 
     /// The display window of a remap's or an irradiance map's result, which the view shows instead of the image.
     std::optional<Box2i> window() const;
 };
 
-/// The preview of \p cmd as applying it in \p ctx would change its image, or none for a command that has none.
+/// The preview of \p cmd in \p ctx, or none if \p cmd has no preview.
 /**
-    A point-wise edit, a shift or a bump map covers what applying it would: within the subject's rectangle, the
-    subject's channels among those the shader shows, or for a color op or a bump map the shown group, if the subject
+    The preview covers what applying the command would change: within the subject's rectangle, the subject's
+    channels among those the shader shows, or, for a color op or a bump map, the shown group if the subject
     includes it.
 */
 std::optional<EditPreview> make_edit_preview(EditCommand &cmd, const EditContext &ctx);
 
 /// The preview of \p gradient over the shown group of \p ctx's image, within its selection.
-/**
-    The preview has no command; the gradient tool shows it during a drag.
-*/
 EditPreview make_gradient_preview(const EditContext &ctx, GradientEdit gradient);
 
 /// The preview of one stamp of \p brush over the shown group of \p ctx's image, within its selection.
@@ -59,7 +56,7 @@ EditPreview make_brush_preview(const EditContext &ctx, BrushEdit brush);
 /// The preview of \p line over the shown group of \p ctx's image, within its selection.
 EditPreview make_line_preview(const EditContext &ctx, LineEdit line);
 
-/// A preview's edit as the image shader's edit_ uniforms hold it: one op, and the slots edits.h lists for it.
+/// A preview's edit packed into the image shader's edit_ uniforms, as src/shared/edits.h lists them for each op.
 struct ShaderEdit
 {
     int      op = 0; ///< An EDIT_ op, or EDIT_NONE

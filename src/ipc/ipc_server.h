@@ -17,10 +17,10 @@
 #include <thread>
 #include <vector>
 
-/// The port tev listens on, and the one every client that speaks this protocol reaches for by default.
+/// The port tev listens on, which every client of this protocol uses by default.
 inline constexpr uint16_t k_default_ipc_port = 14158;
 
-/// Running totals since start(). The protocol has no notion of progress, so this is all there is to show.
+/// Running totals since start(), which are all we can show, since the protocol reports no progress.
 struct IpcActivity
 {
     uint64_t packets = 0; ///< Complete packets read since the listener started
@@ -29,18 +29,17 @@ struct IpcActivity
     double seconds_since_last = -1.0;
 };
 
-/// Accepts connections from renderers and hands their packets to a callback.
+/// Accepts connections from renderers and passes their packets to a callback.
 /**
-    Listens on the loopback interface only, and not until start() is called: the protocol has no notion of
-    who is connecting, so a listener reachable off the machine would let anything on the network create and
-    overwrite images.
+    The server listens only on the loopback interface, and only after start(). The protocol has no authentication,
+    so a listener reachable from other machines would let anyone on the network create and overwrite images.
 */
 class IpcServer
 {
 public:
     /// Invoked for each packet, on the server's own receive thread.
     /**
-        Images belong to the main thread, so a handler must decode what it needs and hand the work to
+        Images belong to the main thread, so a handler must decode what it needs and pass the work to
         HDRViewApp::post_to_main_thread().
     */
     using PacketHandler = std::function<void(const IpcPacket &)>;
@@ -55,11 +54,11 @@ public:
         Begin listening on 127.0.0.1:\p port.
 
         \return true once the socket is bound and the receive thread is running. Binding fails when something
-                else already holds the port (tev itself, or another HDRView); see last_error().
+                else already uses the port (tev itself, or another HDRView); see last_error().
     */
     bool start(uint16_t port, PacketHandler on_packet);
 
-    /// Stop listening and close every connection. Safe to call when not listening, and called by ~IpcServer.
+    /// Stop listening and close every connection; safe when not listening, and called by ~IpcServer.
     void stop();
 
     bool     is_listening() const { return m_listening; }
@@ -68,7 +67,7 @@ public:
     /// How many clients are connected right now.
     size_t num_connections() const;
 
-    /// Running totals of what has been received. Safe to call from any thread.
+    /// Running totals of the data received; safe to call from any thread.
     IpcActivity activity() const;
 
     /// The most recent reason start() failed.
@@ -81,14 +80,14 @@ private:
     std::atomic<bool> m_stopping{false};
     uint16_t          m_port = 0;
 
-    // Written by the receive thread and read by the GUI every frame. The timestamp is a steady_clock count
-    // because time_point is not trivially copyable enough to be atomic everywhere.
+    // The receive thread writes these and the GUI reads them every frame. We store the timestamp as a steady_clock
+    // count because std::atomic<time_point> is not portable.
     std::atomic<uint64_t> m_packets_received{0};
     std::atomic<uint64_t> m_bytes_received{0};
     std::atomic<int64_t>  m_last_packet_ns{0}; ///< 0 until the first packet arrives
 
-    // -1 when not listening; an OS socket handle otherwise. An int64_t so this header needs no platform
-    // socket headers: Windows' SOCKET is a pointer-sized handle, but every value the API returns fits.
+    // -1 when not listening, and an OS socket handle otherwise. We use int64_t so that this header needs no
+    // platform socket headers: Windows's SOCKET is pointer-sized, but every value the API returns fits.
     int64_t m_listen_socket = -1;
 
     PacketHandler m_on_packet;

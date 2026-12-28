@@ -77,8 +77,8 @@ static std::string_view extract_XMP_content(const string &xmp_blob)
 
 /// Stores `value` under `prefix`.`local`, without assuming what may already be at `prefix`.
 /**
-    An unprefixed attribute of the same name may already have put a plain string there, and indexing into
-    that throws, so fall back to the flat "prefix:local" key, which collides with nothing.
+    An unprefixed attribute of the same name may already have put a plain string there, and indexing into that
+    throws, so we fall back to the flat "prefix:local" key, which is unique.
 */
 static void assign_prefixed(json &result, const std::string &prefix, const std::string &local, json value)
 {

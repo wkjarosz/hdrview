@@ -237,8 +237,8 @@ vector<ImagePtr> load_uncompressed(const DDSFile::ImageData *data, DDSFile &dds,
                 // mask_c = max(c, mask_c);
                 while (mask_c < 4 && masks[mask_c] == 0) ++mask_c;
 
-                // a file declaring fewer non-empty masks than it has channels runs this past the last of
-                // the four that masks/bit_counts/right_shifts hold
+                // a file that declares fewer non-empty masks than channels would index past the four entries
+                // of masks, bit_counts and right_shifts
                 if (mask_c >= 4)
                     break;
 
@@ -422,7 +422,7 @@ vector<ImagePtr> load_compressed(const DDSFile::ImageData *data, const DDSFile &
 
                         // bcdec reads each block as two unsigned long longs straight out of the pointer it
                         // is given, but a DXT10 header (which BC6H and BC7 require) puts the pixel data at
-                        // byte 148, leaving every block 4-aligned. Stage those through an aligned buffer;
+                        // byte 148, leaving every block 4-aligned. We copy those through an aligned buffer;
                         // block_size is 8 or 16, so it always fits.
                         alignas(unsigned long long) uint8_t aligned_block[16];
                         if (reinterpret_cast<uintptr_t>(block) % alignof(unsigned long long) != 0)
@@ -741,7 +741,7 @@ vector<ImagePtr> load_dds_image(istream &is, string_view filename, const ImageLo
                                        dds.compression == DDSFile::Compression::BC3_DXT4;
             const int  num_ch    = (int)image->channels.size();
             const bool has_alpha = num_ch >= 4 || num_ch == 2;
-            // a DX9 header has no misc_flags2, so outside DXT2/DXT4 nothing states the kind
+            // a DX9 header has no misc_flags2, so only DXT2 and DXT4 state the alpha type
             const bool assumed = has_alpha && !premultiplied && dds.alpha_mode == DDSFile::ALPHA_MODE_UNKNOWN;
             image->set_transparency(
                 has_alpha ? (premultiplied ? TransparencyType_PremultipliedLinear : TransparencyType_Straight)
@@ -753,8 +753,8 @@ vector<ImagePtr> load_dds_image(istream &is, string_view filename, const ImageLo
             {
                 spdlog::info("Converting sRGB to linear for uncompressed image.");
 
-                // color premultiplied after encoding has to be divided out across the conversion; the
-                // channels are planar here, so alpha is addressed directly. See alpha.h.
+                // we divide out color premultiplied after encoding across the conversion; the channels are
+                // planar here, so we address alpha directly. See alpha.h.
                 const Channel *alpha =
                     image->transparency == TransparencyType_PremultipliedNonLinear && (num_ch >= 4 || num_ch == 2)
                         ? &image->channels[num_ch - 1]

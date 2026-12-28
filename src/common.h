@@ -460,10 +460,10 @@ int next_matching_index(const std::vector<T> &vec, int current_index, Criterion 
     const int size = (int)vec.size();
     const int step = (direction == Direction_Forward) ? 1 : -1;
 
-    // current_index is -1 whenever nothing is selected (no current image, or a group index update_visibility()
-    // cleared), and a session file can name one past the end. Neither is a position to step from, so start at
-    // the near end instead: the first element going forward, the last going backward. Signed throughout --
-    // taking a negative index modulo an unsigned size gives a remainder of 2^64 % size, not of the index.
+    // current_index is -1 when nothing is selected (no current image, or a group index that update_visibility()
+    // cleared), and a session file can store one past the end. In either case we start at the near end: the first
+    // element going forward, the last going backward. The arithmetic is signed, since a negative index converted
+    // to unsigned wraps to 2^64 + i before the modulo.
     int i = (current_index >= 0 && current_index < size) ? mod(current_index + step, size)
                                                          : (direction == Direction_Forward ? 0 : size - 1);
 
@@ -499,11 +499,11 @@ size_t nth_matching_index(const std::vector<T> &vec, size_t n, Criterion criteri
 /// The character range that is unique across a collection of strings (e.g. file names) sharing prefix and suffix
 std::pair<int, int> find_common_prefix_suffix(const std::vector<std::string> &names);
 
-/// Shorten a collection of related names (e.g. file paths) down to what distinguishes them.
+/// Shorten a collection of related names (e.g. file paths) to the parts that distinguish them.
 /**
-    Trims the prefix and suffix shared by every name, marking each trimmed end with an ellipsis, and keeps
-    whole words. A name with nothing unique left -- the paths are all identical, or one name is entirely a
-    suffix of the others -- falls back to its own file name.
+    This trims the prefix and suffix that all names share, marks each trimmed end with an ellipsis, and keeps
+    whole words. If nothing unique remains of a name (all paths are identical, or one name is entirely a suffix
+    of the others), we use its file name instead.
 
     \returns One short name per input, in the same order.
 */
@@ -511,8 +511,8 @@ std::vector<std::string> shorten_names(const std::vector<std::string> &names);
 
 /// Percent of a download still outstanding, for the status bar's progress readout.
 /**
-    Guards a total of zero, which a server sending no content length reports, and rounds up, so the bar
-    stays visible until the download is finished.
+    This handles a total of zero, which a server reports when it sends no content length, and rounds up, so the
+    bar stays visible until the download finishes.
 */
 int download_percent_remaining(int64_t bytes_loaded, int64_t total_bytes);
 

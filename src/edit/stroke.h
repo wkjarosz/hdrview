@@ -41,16 +41,14 @@ struct StrokeSettings
 
 /// One stroke of a brush tool, from mouse press to release, recorded as one undo entry.
 /**
-    The stroke stores a coverage value for each pixel. The image shows each pixel as it was when the stroke began,
-    with the paint composited over it by that coverage. Each stamp adds to the coverage, so that one pass of the
-    brush over a pixel adds up to the brush's flow, and the opacity caps the coverage of the whole stroke. We store
-    the original pixels and the coverage in 64 by 64 tiles, created when a stamp first reaches them. Undo restores
-    the original pixels from these tiles.
+    The stroke stores a coverage for each pixel, and the image shows each pixel as it was when the stroke began,
+    with the paint composited over it by that coverage. One pass of the brush adds the brush's flow to the coverage,
+    and the opacity limits it. We store the original pixels and the coverage in 64 by 64 tiles, created when a stamp
+    first covers them, and undo restores the original pixels from these tiles.
 
-    add_point() only records where the brush stamps. flush() rasterizes those stamps on worker threads, one tile
-    per task, and then uploads the tiles from the calling thread. The upload calls the graphics API, so flush() must
-    run on the main thread. Between the first stamp and end(), only the stroke may write to the image. We pause the
-    image's statistics for that time (Image::stats_paused) and compute them when the stroke ends.
+    add_point() records where the brush stamps. flush() rasterizes the stamps on worker threads, one tile per task,
+    and uploads the tiles from the calling thread, which must be the main thread. Until end(), only the stroke may
+    write to the image, and we pause the image's statistics (Image::stats_paused).
 */
 class PaintStroke
 {
@@ -110,9 +108,9 @@ private:
     int2             m_size{0};         ///< The channels' size
     int2             m_grid{0};         ///< The number of tiles along each axis
 
-    std::vector<std::unique_ptr<Tile>> m_tiles;   ///< Row-major over m_grid; null until a stamp reaches one
+    std::vector<std::unique_ptr<Tile>> m_tiles;   ///< Row-major over m_grid; null until a stamp covers it
     std::vector<Stamp>                 m_pending; ///< Stamps collected since the last flush()
 
-    int2 m_p0, m_p1, m_p2, m_p3; ///< mouse position history. m_p0: oldest; m_p3: most recent
-    int2 m_last;                 ///< Where the last stamp landed, or invalid before the first
+    int2 m_p0, m_p1, m_p2, m_p3; ///< The last four mouse positions, oldest first
+    int2 m_last;                 ///< The center of the last stamp, or invalid before the first
 };

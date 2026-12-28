@@ -33,9 +33,9 @@ struct SaveContext;
 UHDRSaveOptions *uhdr_parameters_gui(SaveContext &ctx);
 /// Writes \p img, an HDR rendition, as an Ultra HDR JPEG whose gain map recovers it from an SDR base.
 /**
-    The base is \p sdr_base, an SDR rendition of the same view, when the options ask for one; otherwise libultrahdr
-    tone-maps \p img itself. The gain map reaches the peak \p img's mastering display names, if it names one. Throws
-    on error.
+    The base is \p sdr_base, an SDR rendition of the same view, when the options enable one; otherwise libultrahdr
+    tone-maps \p img itself. The gain map extends to the peak of \p img's mastering display, if the image records
+    one. Throws on error.
 */
 void save_uhdr_image(const Image &img, std::ostream &os, std::string_view filename, const UHDRSaveOptions *params,
                      const Image *sdr_base = nullptr);

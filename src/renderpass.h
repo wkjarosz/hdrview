@@ -56,9 +56,9 @@ public:
      *
      * \param color_target
      *     If non-null, render into this texture instead of the window's framebuffer. The texture must have
-     *     been created with \ref Texture::TextureFlags::RenderTarget. The render pass does not take
-     *     ownership of it, but does resize it from \ref resize(). Only supported on the OpenGL backend --
-     *     the Metal backend always renders to the swapchain drawable.
+     *     been created with \ref Texture::TextureFlags::RenderTarget. The render pass does not own it, but
+     *     resizes it in \ref resize(). Only the OpenGL backend supports this; the Metal backend always
+     *     renders to the swapchain drawable.
      */
     RenderPass(bool write_depth = true, bool clear = true, Texture *color_target = nullptr);
 
@@ -128,7 +128,7 @@ protected:
     void attach_color_target();
 #endif
 
-    /// Offscreen render target, or nullptr to render to the window's framebuffer. Not owned.
+    /// Offscreen render target (not owned), or nullptr to render to the window's framebuffer.
     Texture  *m_color_target = nullptr;
     bool      m_clear;
     float4    m_clear_color      = float4{0, 0, 0, 0};
@@ -144,7 +144,7 @@ protected:
 #if defined(HELLOIMGUI_HAS_OPENGL)
     /// FBO wrapping m_color_target; 0 when rendering to the window's framebuffer
     uint32_t m_framebuffer_handle = 0;
-    /// Whatever framebuffer was bound when begin() ran, restored by end() so passes can nest
+    /// The framebuffer bound when begin() ran, which end() restores so that passes can nest
     int32_t m_framebuffer_backup = 0;
     int4    m_viewport_backup, m_scissor_backup;
     bool    m_depth_test_backup;

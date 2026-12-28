@@ -19,9 +19,9 @@ namespace
 /// Set the slots or the color flag of \p p, and its rectangle, to cover the subject within the shown group.
 void cover_subject(EditPreview &p, const EditContext &ctx)
 {
-    // What applying would cover of the group the viewport shows: for a per-sample op or a shift (whose op is
-    // EDIT_NONE), the subject's channels among those bound to the shader's slots; for a color op or a bump map, which
-    // writes whole color groups, the group, if the subject includes it. Within the subject's rectangle, either way.
+    // A per-sample op or a shift (whose op is EDIT_NONE) changes the subject's channels among those in the shader's
+    // slots. A color op or a bump map writes whole color groups, so it changes the shown group if the subject
+    // includes it.
     const Image &img             = *ctx.image;
     const int    shown           = img.active_group_index(Target_Primary);
     const auto [subject, bounds] = resolve_subject(ctx.image, ctx.subject, ctx.roi);
@@ -41,7 +41,7 @@ void cover_subject(EditPreview &p, const EditContext &ctx)
         p.color           = std::find(groups.begin(), groups.end(), shown) != groups.end();
     }
 
-    // the rectangle in the uv the channel textures span
+    // the subject's rectangle in the channel textures' uv
     const float2 size = float2(img.data_window.size());
     const float2 lo   = float2(bounds.min - img.data_window.min) / size,
                  hi   = float2(bounds.max - img.data_window.min) / size;
@@ -80,7 +80,7 @@ std::optional<Box2i> EditPreview::window() const
     const auto img = image.lock();
     if (!img)
         return std::nullopt;
-    // the result keeps the data window's corner, as resample_image_async() leaves it
+    // resample_image_async() places the result at the data window's corner
     const int2 corner = img->data_window.min;
     if (const auto *remap = std::get_if<EnvmapRemap>(&edit))
         return Box2i{corner, corner + remap->size};
@@ -133,14 +133,14 @@ EditPreview make_brush_preview(const EditContext &ctx, BrushEdit brush)
 
 namespace
 {
-/// \p M in the upper left of a 4x4 matrix, as the shader's mat4 uniforms take a mat3.
+/// \p M in the upper left of a 4x4 matrix, since the shader stores each mat3 in a mat4 uniform.
 float4x4 padded(const float3x3 &M) { return float4x4{{M[0], 0.f}, {M[1], 0.f}, {M[2], 0.f}, {0.f, 0.f, 0.f, 1.f}}; }
 
 ShaderEdit packed(const PointEdit &e) { return ShaderEdit{e.op, e.p0, e.p1, padded(e.m0), padded(e.m1)}; }
 
 ShaderEdit packed(const EnvmapRemap &r)
 {
-    // what spreads the supersampling set, worked out once here rather than at every pixel in the shader
+    // the spread of the supersampling pattern, computed here once instead of at every pixel in the shader
     const float spread = r.sampling == shader::ENVMAP_SAMPLE_SUPERSAMPLE
                              ? shader::envmap_gaussian_scale(r.quality, std::max(r.sigma, 0.f))
                              : 0.f;

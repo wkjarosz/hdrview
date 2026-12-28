@@ -25,9 +25,9 @@ namespace
 std::optional<Box2i> reshaped_window(const EditPreview *preview)
 { return preview ? preview->window() : std::nullopt; }
 
-/// \p M padded into a 4x4, the form a 3x3 matrix uniform has to take.
+/// \p M padded into a 4x4, as a 3x3 matrix uniform requires.
 /**
-    Passed as a 3x3, the data does not reach MSL intact, which shows as rapid flickering.
+    Passed as a 3x3, the data arrives corrupted in MSL, which causes rapid flickering.
 */
 float4x4 padded(const float3x3 &M) { return float4x4{{M[0], 0.f}, {M[1], 0.f}, {M[2], 0.f}, {0.f, 0.f, 0.f, 1.f}}; }
 
@@ -93,13 +93,12 @@ void HDRViewApp::draw_pixel_info() const
     if (!img || !m_draw_pixel_info || (preview && !preview->cursor))
         return;
 
-    // These numbers report the same pixel the status bar does, values and labels alike; see
-    // m_status_pixel_target. The composite has no channel layout of its own, so it borrows the current
-    // image's.
+    // these numbers report the same pixel as the status bar, values and labels alike (see
+    // m_status_pixel_target); the composite has no channel layout of its own, so it uses the current image's
     const bool from_reference = m_status_pixel_target == 1;
     auto       src            = from_reference ? reference_image() : img;
     if (!src)
-        return; //< the reference was chosen and has since been closed; nothing to report
+        return; // the chosen reference has been closed
 
     static constexpr float2 align = {0.5f, 0.5f};
 
@@ -152,7 +151,7 @@ void HDRViewApp::draw_pixel_info() const
             float4 r_pixel = pixel_value({x, y}, true, m_status_pixel_target);
             float4 t_pixel = linear_to_sRGB(pixel_value({x, y}, false, m_status_pixel_target));
             float4 pixel   = m_status_color_mode == 0 ? r_pixel : t_pixel;
-            // Legibility is against what is on screen, which is the composite whatever the numbers show.
+            // legibility depends on the displayed composite, whichever pixel the numbers show
             float4 displayed  = m_status_pixel_target == 2 ? t_pixel : linear_to_sRGB(pixel_value({x, y}, false, 2));
             float3 text_color = contrasting_color(displayed.xyz());
             float3 shadow     = contrasting_color(text_color);
@@ -188,7 +187,7 @@ void HDRViewApp::draw_image_border() const
 
     if (const auto window = reshaped_window(edit_preview()))
     {
-        // a reshaping edit's preview shows the result's window, which is all of the current image the view shows
+        // a reshaping edit's preview shows the result's window, the only part of the current image in view
         const Box2f w{*window};
         ImGui::PushRowColors(true, false);
         if (m_draw_data_window)
@@ -248,13 +247,13 @@ VgTransform HDRViewApp::viewport_transform() const
 {
     VgTransform xform;
     xform.to_screen = [this](float2 p) { return app_pos_at_pixel(p); };
-    // Screen pixels per image pixel, read off the transform itself; abs() because a flip mirrors the
-    // mapping but must not give a stroke a negative width.
+    // screen pixels per image pixel, from the transform itself; abs() because a flip mirrors the mapping, but a
+    // stroke must not get a negative width
     xform.scale        = std::abs(app_pos_at_pixel(float2{1.f, 0.f}).x - app_pos_at_pixel(float2{0.f, 0.f}).x);
     xform.default_font = font("sans regular");
     xform.font_for     = [this](const std::string &face) -> void *
     {
-        // NanoVG face names, as tev's own overlay defaults use them, mapped onto the fonts HDRView loads.
+        // NanoVG face names, as in tev's overlay defaults, mapped to the fonts HDRView loads
         if (face == "sans-bold" || face == "bold")
             return font("sans bold");
         if (face == "mono" || face == "monospace")
@@ -263,7 +262,7 @@ VgTransform HDRViewApp::viewport_transform() const
             return font("mono bold");
         return font("sans regular");
     };
-    // By value: the transform is returned, so a reference to it would be gone by the time this is called.
+    // by value, since we return the transform and a reference to it would dangle when this is called
     xform.measure_text = [font_for = xform.font_for, fallback = xform.default_font](const std::string &face, float size,
                                                                                     const std::string &text) -> float2
     {
@@ -273,9 +272,8 @@ VgTransform HDRViewApp::viewport_transform() const
         if (!f)
             return float2{0.f};
 
-        // Measured at the size the glyphs are baked at, for the same reason they are drawn there: asking
-        // for an arbitrary size here would bake one. Measuring is linear in the size, so scaling what comes
-        // back gives the same answer.
+        // We measure at the baked size, as for drawing, since measuring at an arbitrary size would bake it.
+        // The measurement is linear in the size, so scaling the result gives the same answer.
         const float baked = text_baked_size(size);
         return float2{f->CalcTextSizeA(baked, FLT_MAX, 0.f, text.c_str())} * (std::max(1.f, size) / baked);
     };
@@ -284,8 +282,8 @@ VgTransform HDRViewApp::viewport_transform() const
 
 void HDRViewApp::draw_vector_overlays() const
 {
-    // The current image and, when one is set, the reference: a renderer can annotate either, so they get
-    // different default colors, matching tev's.
+    // the current image and, if set, the reference; a renderer can annotate either, so they have different
+    // default colors, as in tev
     const std::pair<ConstImagePtr, ImU32> targets[] = {{current_image(), IM_COL32(255, 255, 255, 200)},
                                                        {reference_image(), IM_COL32(255, 128, 0, 200)}};
 
@@ -293,8 +291,8 @@ void HDRViewApp::draw_vector_overlays() const
 
     auto unsupported = [](const char *what)
     {
-        // Throttled: an overlay is redrawn every frame, so an unsupported command in it would report
-        // itself at the frame rate.
+        // throttled, since we redraw an overlay every frame, and an unsupported command would otherwise be
+        // reported at the frame rate
         if (static LogThrottle throttle{std::chrono::seconds(10)}; throttle)
             spdlog::warn("Vector overlay uses {}, which HDRView does not draw.", what);
     };
@@ -307,8 +305,7 @@ void HDRViewApp::draw_vector_overlays() const
         if (img->vector_overlay_visible && !img->vector_overlay.empty())
             draw_vector_overlay(ImGui::GetBackgroundDrawList(), img->vector_overlay, xform, color, unsupported);
 
-        // Flattened each frame: an annotation being dragged changes every frame anyway, and the command
-        // list is small.
+        // flattened each frame, since a dragged annotation changes every frame and the command list is small
         if (m_draw_annotations && !img->annotations.empty())
             draw_vector_overlay(ImGui::GetBackgroundDrawList(), to_vg_commands(img->annotations, xform.scale), xform,
                                 color, unsupported);
@@ -329,7 +326,7 @@ void HDRViewApp::draw_tool_decorations() const
             ImGui::DrawCrosshairs(draw_list, app_pos_at_pixel(m_watched_pixels[i].pixel + 0.5f),
                                   fmt::format(" {}", i + 1));
         ImGui::PopFont();
-        // in the same font as the measurement the ruler is dragging
+        // in the same font as the ruler's measurement
         for (int i = 0; i < (int)m_toolbox.measurements.size(); ++i)
         {
             const Measurement &m = m_toolbox.measurements[i];
@@ -363,9 +360,9 @@ void HDRViewApp::draw_tool_decorations() const
 
 void HDRViewApp::draw_image() const
 {
-    // An edit dialog's preview, applied to the current image's samples as stored (see edit_preview()), through the
-    // shader that has it, once the first preview has made it; the viewer's draws until then, and whenever nothing
-    // edits the samples, a retag included, which the color matrix below shows.
+    // We draw an edit dialog's preview, applied to the current image's stored samples (see edit_preview()), with
+    // the preview shader once the first preview has built it. Until then, and when no edit changes the samples
+    // (including a retag, which the color matrix below shows), we use the viewer's shader.
     const EditPreview *preview = edit_preview();
     const EditPreview  shown   = preview ? *preview : EditPreview{};
     const ShaderEdit   edit    = shader_edit(shown);
@@ -384,7 +381,7 @@ void HDRViewApp::draw_image() const
             int                 group_idx = img->active_group_index(target);
             const ChannelGroup &group     = img->groups[group_idx];
 
-            // an edit preview that retags the current image shows it through the matrix the new tag gives
+            // an edit preview that retags the current image shows it through the new tag's matrix
             const EditPreview *retag = target == Target_Primary ? edit_preview() : nullptr;
             M_to_sRGB                = padded(retag && retag->M_to_sRGB ? *retag->M_to_sRGB : img->M_to_sRGB);
             luminance_chroma =
@@ -393,8 +390,8 @@ void HDRViewApp::draw_image() const
             yw             = img->luminance_weights;
         }
 
-        // Each target reports its own alpha convention, since choose_channel() isolates each image's channels
-        // with that image's alpha, before the two are blended.
+        // each target reports its own alpha convention, since choose_channel() isolates each image's channels
+        // with that image's alpha before blending
         const string prefix = (target == Target_Primary) ? "fsp.primary_" : "fsp.secondary_";
         shader.set_uniform(prefix + "M_to_sRGB", M_to_sRGB);
         shader.set_uniform(prefix + "luminance_chroma", luminance_chroma);
@@ -439,7 +436,7 @@ void HDRViewApp::draw_image() const
         shader.set_uniform("fsp.reverse_colormap", (int)m_reverse_colormap);
         shader.set_uniform("fsp.has_reference", (int)has_reference);
         // Only the preview's shader reads the edit's uniforms, but a compiler may keep unread ones (WebGL's does),
-        // which the shader then reports unset on every draw; so each one it has gets the edit's value, or the idle one.
+        // and the shader then reports them unset on every draw, so we set each one to the edit's or the idle value.
         auto set_if_present = [&shader](const char *name, const auto &value)
         {
             if (shader.has_argument(name))
@@ -456,7 +453,7 @@ void HDRViewApp::draw_image() const
         set_if_present("fsp.edit_m1", edit.m1);
         set_if_present("fsp.edit_i0", edit.i0);
 
-        // a reshaping edit's preview lays the quad over the window the result will have, as the view will show it
+        // a reshaping edit's preview places the quad over the result's window, as the view will show it
         if (const auto window = reshaped_window(preview))
         {
             const Box2f  w{*window};
@@ -471,7 +468,7 @@ void HDRViewApp::draw_image() const
         }
         shader.set_uniform("vsp.secondary_pos", secondary_pos);
         shader.set_uniform("vsp.secondary_scale", secondary_scale);
-        set_if_present("vsp._pad", 0); // keeps the block's member names in GLSL ES; see image-shader.sglsl
+        set_if_present("vsp._pad", 0); // preserves the block's member names in GLSL ES; see image-shader.sglsl
 
         shader.set_texture("colormap", Colormap::texture(m_colormaps[m_colormap_index]));
 
@@ -490,14 +487,14 @@ void HDRViewApp::draw_background()
 {
     using namespace literals;
 
-    // Decide once, here, whether this frame needs color management, so the two halves of the colorpass,
-    // which run at different points in the frame, cannot disagree. If it does, this frame's rendering goes
-    // into an offscreen target that end_colorpass_frame() converts to the real framebuffer just before the
-    // frame is presented. Both no-op otherwise.
+    // We decide once, here, whether this frame needs color management, so the two halves of the colorpass,
+    // which run at different points in the frame, agree. If it does, we render this frame into an offscreen
+    // target that end_colorpass_frame() converts to the real framebuffer just before the frame is presented.
+    // Otherwise both halves do nothing.
     update_colorpass();
     begin_colorpass_frame();
 
-    // before anything this frame draws or reads a displayed value; the settings set the flag again if shown
+    // before this frame draws or reads a displayed value; the settings set the flag again if shown
     update_rolloff();
     m_highlight_settings_shown = false;
 
@@ -507,15 +504,15 @@ void HDRViewApp::draw_background()
 
     if (m_play_forward || m_play_backward)
     {
-        // Keep the period in floating-point seconds: whole milliseconds would quantize the achievable rates
-        // to 1000/n, landing 23.976 and 24 fps both on 41ms. The clamp matches the slider's range and bounds
-        // the catch-up loop below, since the settings file can carry any value at all.
+        // We keep the period in floating-point seconds, since whole milliseconds would quantize the rates to
+        // 1000/n, giving 41 ms for both 23.976 and 24 fps. The clamp matches the slider's range and bounds the
+        // catch-up loop below, since the settings file can hold any value.
         const auto period = chrono::duration_cast<chrono::steady_clock::duration>(
             chrono::duration<float>{1.f / std::clamp(m_playback_speed, 1.f / 20.f, 60.f)});
         const auto direction = m_play_forward ? Direction_Forward : Direction_Backward;
 
-        // Past this, either playback has just started (prev_frame still dates from the first frame drawn)
-        // or the app stalled; stepping through the whole backlog would be work whose result is discarded.
+        // Beyond this, either playback just started (prev_frame is still the first frame drawn) or the app
+        // stalled, and stepping through the whole backlog would be wasted work.
         const auto resync_after = std::max(period, chrono::steady_clock::duration{1s});
 
         bool advanced = false;
@@ -527,8 +524,8 @@ void HDRViewApp::draw_background()
         }
         else
         {
-            // Accumulating whole periods, instead of resetting to now, keeps the average rate right and
-            // lets a render slower than the playback rate step several images per frame.
+            // We accumulate whole periods instead of resetting to now, so the average rate is correct and a
+            // render slower than the playback rate steps several images per frame.
             while (this_frame - prev_frame >= period)
             {
                 prev_frame += period;
@@ -537,7 +534,7 @@ void HDRViewApp::draw_background()
             }
         }
 
-        // Only the image left current is ever displayed, so upload textures once no matter how many steps.
+        // only the final current image is displayed, so we upload textures once for any number of steps
         if (advanced)
             set_image_textures();
     }
@@ -570,8 +567,8 @@ void HDRViewApp::draw_background()
         draw_image();
         m_render_pass->end();
 
-        // A reshaping preview shows the result, where overlays placed by the current image's pixels would be
-        // misplaced; the border outlines the result instead.
+        // a reshaping preview shows the result, on which overlays placed by the current image's pixels would
+        // be misplaced, so the border outlines the result instead
         const bool reshaped = reshaped_window(edit_preview()).has_value();
         draw_pixel_info();
         if (!reshaped)
@@ -592,15 +589,15 @@ void HDRViewApp::draw_background()
 
 void HDRViewApp::set_image_textures()
 {
-    // Every binding below goes through the shader, which setup_rendering() creates once the graphics
-    // backend is up. Images can arrive before that; the next frame binds them anyway.
+    // Every binding below goes through the shader, which setup_rendering() creates once the graphics backend
+    // is initialized. Images can arrive before that, and the next frame binds them.
     if (!m_shader)
         return;
 
     try
     {
         // bind the primary and secondary images, or a placehold black texture when we have no current or
-        // reference image, to both image shaders, the preview's once it is made
+        // reference image, to both image shaders, including the preview's once it is built
         for (Shader *shader : {m_shader.get(), m_preview_shader.get()})
         {
             if (!shader)

@@ -4,8 +4,8 @@
 // be found in the LICENSE.txt file.
 //
 
-// The highlight rolloff: where its ceiling and the content's peak come from, and the GUI choosing it. The curve
-// itself is shader::roll_off(), shared with the image shader.
+// The highlight rolloff: the sources of its ceiling and of the content's peak, and the GUI for choosing them.
+// shader::roll_off(), shared with the image shader, implements the curve.
 
 #include "app.h"
 
@@ -29,16 +29,16 @@ using namespace HelloImGui;
 namespace
 {
 
-/// The fraction of samples above the percentile that judges whether the measured maximum is an outlier.
+/// The fraction of samples above the percentile we use to decide whether the measured maximum is an outlier.
 constexpr float k_measured_tail = 1e-3f;
 
-/// How far, in stops, metadata may stray outside the measured [99.9th percentile, maximum] and still be believed.
+/// How far, in stops, metadata may lie outside the measured [99.9th percentile, maximum] and still be trusted.
 constexpr float k_metadata_tolerance = 1.f;
 
-/// How far above the 99.9th percentile the measured maximum may lie, as a ratio, before it counts as an outlier.
+/// How far above the 99.9th percentile the measured maximum may lie, as a ratio, before it is an outlier.
 constexpr float k_outlier_ratio = 2.f;
 
-/// Where a rolloff's ceiling sits, in stops above SDR white, for a display whose ceiling is \p display_ceiling.
+/// A rolloff's ceiling, in stops above SDR white, for a display whose peak is \p display_ceiling.
 float ceiling_of(const HDRViewApp::RolloffParams &p, float display_ceiling)
 {
     switch (p.ceiling)
@@ -50,7 +50,7 @@ float ceiling_of(const HDRViewApp::RolloffParams &p, float display_ceiling)
     }
 }
 
-/// A line of disabled text set in a little from the widgets above it, with an optional tooltip.
+/// A line of disabled text indented slightly from the widgets above it, with an optional tooltip.
 void info_text(const string &text, const string &tooltip = {})
 {
     const float indent = EmSize(0.75f);
@@ -89,19 +89,19 @@ string relative_to_white(float stops)
                        : fmt::format("{:.2g}x SDR white", std::exp2(stops));
 }
 
-/// A peak in the image's own units, before exposure, with what it was taken from.
+/// A peak in the image's own units, before exposure, with its source.
 struct ImagePeak
 {
     float  value;
-    string note;   ///< Where it came from, briefly
-    string detail; ///< The figures behind it
+    string note;   ///< Its source, briefly
+    string detail; ///< The values it was derived from
 };
 
 /// The peak a file's light-level metadata states, in the image's own units, if it states one.
 /**
-    MaxCLL is preferred, the mastering display's peak only bounding the content from above. Both are in cd/m²,
-    so they are divided by what 1.0 stands for: the file's own white luminance where it gives one, and
-    otherwise HDRView's PQ/HLG reference white, since these chunks and boxes accompany PQ and HLG content.
+    We prefer MaxCLL, since the mastering display's peak only bounds the content from above. Both are in cd/m^2,
+    so we divide them by the luminance of 1.0: the file's own white luminance where it gives one, and otherwise
+    HDRView's PQ/HLG reference white, since these chunks and boxes accompany PQ and HLG content.
 */
 optional<ImagePeak> metadata_peak(const Image &img)
 {
@@ -146,7 +146,7 @@ int2 color_channels(const ChannelGroup &group, Channels_ shown)
     case ChannelGroup::XYZA_Channels:
     case ChannelGroup::XYZ_Channels: count = 3; break;
     case ChannelGroup::UVorXY_Channels: count = 2; break;
-    // the luminance alone, of the luminance/chroma groups: chroma is not a brightness
+    // only the luminance of the luminance/chroma groups, since chroma is not a brightness
     default: count = 1; break;
     }
     count = std::min(count, group.num_channels);
@@ -166,7 +166,7 @@ int2 color_channels(const ChannelGroup &group, Channels_ shown)
 namespace
 {
 
-// Stable identifiers for the settings' enums in settings and session files, apart from the GUI's labels.
+// Stable identifiers for the settings' enums in settings and session files, independent of the GUI's labels.
 const char *const k_preset_ids[]  = {"sdr_white", "display", "custom"};
 const char *const k_ceiling_ids[] = {"sdr_white", "display", "custom"};
 const char *const k_peak_ids[]    = {"auto", "metadata", "measured", "custom"};
@@ -202,7 +202,7 @@ void HDRViewApp::RolloffSettings::from_json(const json &j)
 {
     if (!j.is_object())
         return;
-    // a value of the wrong type is ignored like a missing one, rather than throwing
+    // we ignore a value of the wrong type, as a missing one, instead of throwing
     auto number = [](const json &o, const char *key, float v)
     { return o.contains(key) && o[key].is_number() ? o[key].get<float>() : v; };
     if (j.contains("enabled") && j["enabled"].is_boolean())
@@ -224,7 +224,7 @@ HDRViewApp::Rolloff HDRViewApp::rolloff_for(float display_ceiling) const
     Rolloff    r      = m_rolloff;
     r.display_ceiling = display_ceiling;
     r.ceiling         = ceiling_of(p, display_ceiling);
-    // as update_rolloff() keeps it: a custom peak is never below the ceiling
+    // as in update_rolloff(), a custom peak is never below the ceiling
     if (p.peak_source == PeakSource_Custom)
         r.peak = std::max(p.custom_peak, r.ceiling);
     return r;
@@ -239,7 +239,7 @@ void HDRViewApp::update_rolloff()
 {
     const auto p = m_rolloff_settings.params();
     Rolloff    r;
-    // clipping takes precedence over a rolloff, which stays chosen underneath for Clamp to LDR to return to
+    // clipping takes precedence over a rolloff, which stays selected so that Clamp to LDR can return to it
     r.enabled      = m_rolloff_settings.enabled && !m_clamp_to_LDR;
     r.preserve_hue = std::clamp(p.preserve_hue, 0.f, 1.f);
 
@@ -249,20 +249,20 @@ void HDRViewApp::update_rolloff()
     if (p.ceiling == RolloffCeiling_Display && !(headroom > 0.f))
         r.ceiling_note = "the display reports no headroom";
 
-    // Stops of display light above SDR white, from a value in the image's own units: the shader's exposure and
-    // gamma steps, which the rolloff follows.
+    // stops of display light above SDR white, from a value in the image's own units, through the shader's
+    // exposure and gamma steps, which precede the rolloff
     auto display_stops = [this](float v)
     {
         float d = shader::linear_to_gamma(v * std::exp2(m_exposure_live) + m_offset_live, 1.f / m_gamma_live);
         return d > 0.f ? std::log2(d) : -1000.f;
     };
 
-    // the peak is worked out while the settings are on screen too, so they can show what the rolloff would do
+    // we also compute the peak while the settings are shown, so they can show the rolloff's effect
     auto img = current_image();
     if ((r.enabled || m_highlight_settings_shown) && img)
     {
-        // The measured 99.9th percentile and maximum over the channels shown, once their statistics are in.
-        // Only asked for when needed, since it can start computing them.
+        // the measured 99.9th percentile and maximum over the displayed channels, once their statistics are
+        // available; requested only when needed, since the request can start computing them
         auto measured = [&]() -> optional<float2>
         {
             auto      &group = img->groups[img->selected_group];
@@ -282,9 +282,9 @@ void HDRViewApp::update_rolloff()
             return peak;
         };
 
-        // BT.2390 flattens everything above the peak onto the ceiling, so the measured peak is the true maximum,
-        // unless that lies so far above the 99.9th percentile that a few stray pixels must have set it; it is then
-        // a stop above the percentile, which leaves the strays to clip.
+        // BT.2390 maps everything above the peak to the ceiling, so the measured peak is the true maximum, unless
+        // it lies so far above the 99.9th percentile that a few outlier pixels must have set it. In that case we
+        // use a stop above the percentile, and the outliers clip.
         auto measured_peak   = [](float2 m) { return std::min(m.y, k_outlier_ratio * m.x); };
         auto measured_detail = [](float2 m)
         {
@@ -293,7 +293,7 @@ void HDRViewApp::update_rolloff()
                        : string("The maximum is an outlier, so the peak is a stop above the 99.9th percentile.");
         };
 
-        // light-level metadata describes one file, not a comparison against another
+        // light-level metadata describes one file, not a comparison with another
         const bool comparing = reference_image() != nullptr;
         const auto meta      = comparing ? nullopt : metadata_peak(*img);
 
@@ -305,7 +305,7 @@ void HDRViewApp::update_rolloff()
         };
         auto found = [&](float value, string note, string detail = {})
         { return Found{true, display_stops(value), std::move(note), std::move(detail)}; };
-        // the peak a source finds in this image; Custom finds none of its own
+        // the peak a source finds in this image; Custom has none of its own
         auto find = [&](PeakSource source) -> Found
         {
             switch (source)
@@ -320,9 +320,9 @@ void HDRViewApp::update_rolloff()
                 return Found{false, 0.f, "measuring..."};
             case PeakSource_Auto:
             {
-                // Metadata states a maximum, or near one, so it is believed anywhere from a stop below the
-                // measured 99.9th percentile to a stop above the measured maximum; outside that, it is wrong
-                // about this file.
+                // Metadata states a maximum, or nearly one, so we trust it from a stop below the measured
+                // 99.9th percentile to a stop above the measured maximum; outside that range it is wrong for
+                // this file.
                 auto m = measured();
                 if (meta && !m)
                     return found(meta->value, meta->note + ", unchecked", meta->detail);
@@ -346,8 +346,8 @@ void HDRViewApp::update_rolloff()
         r.has_auto_peak       = automatic.has;
         r.auto_peak           = automatic.peak;
 
-        // A custom peak below the ceiling would ask for no rolloff, only a clip; the settings keep it at or above
-        // the ceiling, and this keeps it there when the display's headroom moves the ceiling up past it.
+        // A custom peak below the ceiling would mean no rolloff, only a clip. The settings keep it at or above the
+        // ceiling, and this keeps it there when the display's headroom raises the ceiling past it.
         const Found chosen = p.peak_source == PeakSource_Custom
                                  ? Found{true, std::max(p.custom_peak, r.ceiling), "custom"}
                              : p.peak_source == PeakSource_Auto ? automatic
@@ -364,32 +364,32 @@ void HDRViewApp::update_rolloff()
 void HDRViewApp::draw_highlight_settings(bool in_panel)
 {
     auto &s = m_rolloff_settings;
-    // Read live rather than copied: a change made in this panel is worked out at once with update_rolloff(), so
-    // the plot drawn below it the same frame already shows it. The peak is worked out while this is shown.
+    // We read the settings directly instead of copying them: update_rolloff() applies a change made in this panel
+    // immediately, so the plot below shows it in the same frame. We compute the peak while this is shown.
     const auto &r              = m_rolloff;
     m_highlight_settings_shown = true;
 
-    // The popup's width is fixed, so notes cannot stretch it, and the panel's is its own; the widgets leave room
-    // on their right for the longest label and no more.
+    // The popup's width is fixed, so notes cannot widen it, and the panel has its own width; the widgets leave
+    // exactly enough room on their right for the longest label.
     const float width     = in_panel ? std::max(EmSize(18), ImGui::GetContentRegionAvail().x) : EmSize(24);
     const float inner     = ImGui::GetStyle().ItemInnerSpacing.x;
     const float row_width = width - ImGui::CalcTextSize("Preserve hue").x - inner;
     ImGui::PushTextWrapPos(width);
 
     // one choice over the clamp and the rolloff's presets
-    // outside the gamma tonemap, which the toolbar's button keeps to, the panel stays but has nothing to do
+    // outside the gamma tonemap, which the toolbar's button requires, the panel stays open but is inactive
     if (in_panel && m_tonemap != Tonemap_Gamma)
         info_text("Highlights apply only to the gamma tonemap.");
     ImGui::BeginDisabled(in_panel && m_tonemap != Tonemap_Gamma);
 
-    // In the popup, a button in the top-right corner that turns it into the panel, open until closed: flat and
-    // text-line high, like a window's title-bar buttons. Square, and wide enough for the glyph, which is wider
-    // than the font size it is drawn at, as the Annotations panel sizes its row buttons.
+    // In the popup, a button in the top-right corner opens the panel, which stays open until closed. The button
+    // is flat and one text line high, like a window's title-bar buttons, and square and wide enough for the
+    // glyph, which is wider than its font size, as for the Annotations panel's row buttons.
     if (!in_panel && m_highlights_window)
     {
         const float side = std::max(ImGui::GetTextLineHeight(), ImGui::CalcTextSize(ICON_MY_POP_OUT).x);
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + width - side);
-        // no frame padding, which a square this small has no room for
+        // no frame padding, since a square this small has no room for it
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.f, 0.f));
         const bool pop_out = ImGui::FlatButton(ICON_MY_POP_OUT "##Pop out", false, ImVec2(side, side));
         ImGui::PopStyleVar();
@@ -410,7 +410,7 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
         for (int i = 0; i < IM_ARRAYSIZE(k_highlight_modes); ++i)
         {
             ImGui::BeginDisabled(i == 1 && !supports_hdr());
-            // Clipping leaves the rolloff as it was, so Clamp to LDR, which toggles only the clip, returns to it
+            // clipping leaves the rolloff unchanged, so Clamp to LDR, which toggles only the clip, returns to it
             if (ImGui::Selectable(k_highlight_modes[i].name, mode == i))
             {
                 m_clamp_to_LDR = i == 1;
@@ -432,13 +432,13 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
     }
     const bool rolling = !m_clamp_to_LDR && s.enabled;
 
-    // The settings below show the preset in force, and editing them while a fixed preset is chosen carries its
-    // values over into Custom with the change applied.
+    // The settings below show the active preset; editing them while a fixed preset is selected copies its
+    // values into Custom with the change applied.
     auto p      = s.params();
     bool edited = false;
 
-    // The ceiling and the peak each get a source and a slider that always shows the value in force, so nothing
-    // comes or goes as the choices change; moving a slider makes its value a custom one.
+    // The ceiling and the peak each have a source and a slider that always shows the active value, so the layout
+    // does not change with the choices; moving a slider makes its value custom.
     const float source_width = EmSize(7.5f), value_width = row_width - source_width - inner;
     auto value_row = [&](const char *label, const char *const sources[], int num_sources, int &source, int custom,
                          float shown, float lo, float hi, float &custom_value, const char *tooltip)
@@ -464,8 +464,8 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
     ImGui::BeginDisabled(!rolling);
     ImGui::SeparatorText("Rolloff");
 
-    // The range in stops the sliders and the plot share. It depends on the display and the automatic peak, not on
-    // the choices, so modes can be compared and nothing rescales under the mouse.
+    // The range in stops shared by the sliders and the plot. It depends on the display and the automatic peak, not
+    // on the choices, so the user can compare modes and the scale does not change under the mouse.
     const float top          = std::max({8.f, r.display_ceiling + 2.f, r.has_auto_peak ? r.auto_peak + 2.f : 0.f});
     const float auto_knee_lo = shader::rolloff_knee(0.f, r.has_auto_peak, r.auto_peak);
     const float bottom       = std::min(-2.f, auto_knee_lo < 1e30f ? auto_knee_lo : 0.f) - 1.f;
@@ -477,11 +477,11 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
     p.ceiling = (RolloffCeiling)ceiling;
     info_text(relative_to_white(r.ceiling) + (r.ceiling_note.empty() ? "" : ", " + r.ceiling_note));
 
-    // where the settings as edited so far put the ceiling, below which a custom peak may not be dragged
+    // the ceiling from the current edited settings, below which a custom peak cannot be dragged
     auto edited_ceiling = [&](const RolloffParams &q) { return ceiling_of(q, r.display_ceiling); };
 
-    // A custom peak set from a knee: the two are tied through the ceiling, the peak sitting twice as far above it as
-    // the knee sits below it, so either one fixes the curve.
+    // A custom peak set from a knee: the peak is twice as far above the ceiling as the knee is below it, so either
+    // one determines the curve.
     auto set_custom_peak = [&](float peak)
     {
         p.peak_source = PeakSource_Custom;
@@ -494,8 +494,8 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
         return 3.f * c - 2.f * std::min(knee, c);
     };
 
-    // The peak's source, then the knee and the peak in one pair, since moving either moves the other. With nothing
-    // to roll off, both sit at the ceiling, from where dragging the knee down starts a rolloff.
+    // The peak's source, then the knee and the peak as a pair, since moving either moves the other. Without a
+    // rolloff, both are at the ceiling, and dragging the knee down starts a rolloff.
     static const char *peaks[] = {"Auto", "Metadata", "Measured", "Custom"};
     int                peak    = p.peak_source;
     ImGui::PushID("Peak");
@@ -538,8 +538,8 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
 
     ImGui::EndDisabled();
 
-    // Takes edits into Custom and works them out at once. A custom peak below the ceiling is kept as set, and
-    // update_rolloff() lifts it to the ceiling, so dragging the ceiling up and back down leaves it where it was.
+    // Copies edits into Custom and applies them immediately. We store a custom peak below the ceiling as set, and
+    // update_rolloff() raises it to the ceiling, so dragging the ceiling up and back down restores it.
     auto commit = [&]
     {
         if (!edited)
@@ -551,10 +551,10 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
     };
     commit();
 
-    // What the chosen mode does to values above SDR white, as a curve from stops in to stops shown, display
-    // clipping included: it stays live in every mode, and for a rolloff mode not chosen it shows what that mode
-    // would do.
-    const float limit = m_clamp_to_LDR ? 0.f : r.display_ceiling; //< where the display, or the clamp, cuts off
+    // The chosen mode's effect on values above SDR white, as a curve from input stops to displayed stops,
+    // including display clipping. We draw it in every mode; for an unselected rolloff mode it shows that mode's
+    // effect.
+    const float limit = m_clamp_to_LDR ? 0.f : r.display_ceiling; // where the display, or the clamp, clips
     auto        shown = [&](float x)
     { return std::min(rolling ? shader::rolloff_stops(x, r.ceiling, r.has_peak, r.peak) : x, limit); };
 
@@ -567,7 +567,7 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
         ys[i] = shown(xs[i]);
     }
 
-    // square: the axes' labels take about as much room below the plot area as beside it, so its area is square too
+    // square: the axes' labels need about as much room below the plot area as beside it, so the area is square
     const float  plot_width = std::min(width, EmSize(30));
     const ImVec2 plot_size{plot_width, plot_width};
     if (ImPlot::BeginPlot("##Highlight curve", plot_size, ImPlotFlags_NoLegend))
@@ -582,7 +582,7 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
 
         const ImVec4 ceiling_color{0.9f, 0.3f, 0.3f, 0.8f}, peak_color{1.f, 0.8f, 0.2f, 0.8f},
             knee_color{0.5f, 0.7f, 1.f, 0.8f};
-        // In a rolloff mode the ceiling, the knee and the peak are handles, which do what their sliders do;
+        // In a rolloff mode, the ceiling, the knee and the peak are handles that act like their sliders;
         // otherwise the ceiling and peak only mark where the mode clips and where the content ends.
         ImPlotSpec ceiling_spec, peak_spec;
         ceiling_spec.LineColor = ceiling_color;
@@ -590,7 +590,7 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
         if (rolling)
         {
             double ceiling_y = r.ceiling;
-            // drawn a frame late, so it shows where the clamp leaves it rather than where the mouse went
+            // drawn a frame late, so it shows the clamped position rather than the mouse position
             if (ImPlot::DragLineY(0, &ceiling_y, ceiling_color, 2.f, ImPlotDragToolFlags_Delayed))
             {
                 ceiling_y        = std::clamp(ceiling_y, 0.0, double(x_max));
@@ -624,10 +624,10 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
         curve.LineColor  = ImVec4(1.f, 1.f, 1.f, 1.f);
         ImPlot::PlotLine("shown", xs, ys, n, curve);
 
-        // Names along the ceiling and peak lines, starting just past the thicker ends their handles draw: the
-        // ceiling's above its line at the left, or below where the line runs too close to the top; the peak's
-        // rotated along its line at the bottom, to its right, or to its left where the line runs too close to the
-        // right edge.
+        // Labels along the ceiling and peak lines, starting just past the thicker ends of their handles. The
+        // ceiling's label is above its line at the left, or below it when the line is too close to the top. The
+        // peak's label is rotated along its line at the bottom, to its right, or to its left when the line is too
+        // close to the right edge.
         {
             ImDrawList  *draw_list = ImPlot::GetPlotDrawList();
             const ImVec2 area_min = ImPlot::GetPlotPos(), area_size = ImPlot::GetPlotSize();
@@ -644,8 +644,8 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
             const ImVec2 handle = ImPlot::GetStyle().MajorTickLen;
             draw_list->AddText(ImVec2(area_min.x + handle.y + pad, ceiling_y), opaque(ceiling_color), "ceiling");
 
-            // the knee's, likewise along its line but to its left, away from the peak's, unless too close to the
-            // left edge
+            // the knee's label, likewise along its line but to its left, away from the peak's, unless too close to
+            // the left edge
             if (rolling)
             {
                 const float knee_px = ImPlot::PlotToPixels(shown_knee, 0.0).x;

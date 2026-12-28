@@ -7,8 +7,7 @@
 /** \file platform.h
     \author Wojciech Jarosz
 
-    Private header for the platform-specific implementations of the clipboard: native.cpp, with cocoa.mm on macOS,
-    and web.cpp.
+    Private: the platform-specific clipboard implementations, which are native.cpp, with cocoa.mm on macOS, and web.cpp.
 */
 
 #pragma once
@@ -40,10 +39,10 @@ bool holds_image();
 /// See clipboard_encodings().
 ClipboardEncodings encodings();
 
-/// Whether \p file is what write() last put on the clipboard, where the platform tells that apart from its bytes.
+/// Whether \p file is what write() last put on the clipboard, when the platform can tell without its bytes.
 /**
-    A browser re-encodes what a page writes, so the web knows its own copy by the page keeping the focus since; the
-    native clipboard returns nothing, and clipboard.cpp compares the bytes.
+    A browser re-encodes what a page writes, so on the web we recognize our own copy by the page having kept the
+    focus since. The native clipboard returns nothing, and clipboard.cpp compares the bytes.
 */
 std::optional<bool> own_copy(const ClipboardFile &file);
 

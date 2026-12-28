@@ -396,8 +396,8 @@ json exr_header_to_json(const Imf::Header &header)
 
 /// The pixel format of channels of \p types, counted by type, the most common first.
 /**
-    For example "4 channels x 16-bit float + 1 x 32-bit float". A count, not the total bits other formats report,
-    since an EXR holds any number of channels.
+    For example, "4 channels x 16-bit float + 1 x 32-bit float". We report counts instead of the total bits other
+    formats report, since an EXR holds any number of channels.
 */
 string exr_pixel_format(const vector<Imf::PixelType> &types)
 {
@@ -438,8 +438,8 @@ vector<ImagePtr> load_exr_image(istream &is, string_view filename, const ImageLo
     ScopedMDC mdc{"IO", "EXR"};
 
     // OpenEXR decodes chunks on many threads but reads them through one lock unless its stream supports
-    // stateless reads, which its own file reader and MemoryIStream do. So let it open a file on disk itself,
-    // and otherwise read the bytes from memory.
+    // stateless reads, as its own file reader and MemoryIStream do. We therefore let it open a file on disk
+    // itself, and otherwise read the bytes from memory.
     std::optional<StreamBytes>               bytes;
     std::optional<MemoryIStream>             mem_is;
     std::unique_ptr<Imf::MultiPartInputFile> infile_ptr;
@@ -488,7 +488,7 @@ vector<ImagePtr> load_exr_image(istream &is, string_view filename, const ImageLo
                                    {a->value().white.x, a->value().white.y}};
         img->metadata["loader"] = "OpenEXR";
         img->metadata["header"] = exr_header_to_json(part.header());
-        // under the key every format records its white level by, in place of the generic attribute entry
+        // under the white-level key that every format uses, instead of the generic attribute entry
         if (Imf::hasWhiteLuminance(part.header()))
         {
             img->metadata["header"].erase("whiteLuminance");
@@ -620,7 +620,7 @@ void save_exr_image(const Image &img, ostream &os_, string_view filename, const 
                                               Imath::V2f(img.chromaticities->green.x, img.chromaticities->green.y),
                                               Imath::V2f(img.chromaticities->blue.x, img.chromaticities->blue.y),
                                               Imath::V2f(img.chromaticities->white.x, img.chromaticities->white.y)}});
-        // the luminance that (1, 1, 1) stands for, when the image records one
+        // the luminance that (1, 1, 1) represents, if the image records one
         if (const auto nits = white_luminance(img.metadata.value("header", json::object())))
             Imf::addWhiteLuminance(header, *nits);
         header.insert("channels", Imf::ChannelListAttribute());
@@ -851,7 +851,7 @@ EXRSaveOptions *exr_parameters_gui(const ImagePtr &img, SaveContext &ctx)
     return &s_opts;
 }
 
-// macOS 27's ImageIO measured by test_export_roundtrip.cpp
+// measured with macOS 27's ImageIO by test_export_roundtrip.cpp
 Caveat exr_caveat(bool alpha)
 {
     if (alpha)

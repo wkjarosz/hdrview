@@ -4,8 +4,8 @@
 // be found in the LICENSE.txt file.
 //
 
-// Ahead of every other include, since spdlog and GLFW both pull in <windows.h> themselves and whichever gets
-// there first decides these. NOMINMAX keeps windows.h's min/max macros away from std::min/std::max.
+// These come before every other include, since spdlog and GLFW both include <windows.h>, and the first inclusion
+// determines these settings. NOMINMAX stops windows.h from defining min/max macros that conflict with std::min.
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <dxgi1_6.h>
@@ -23,7 +23,7 @@
 namespace
 {
 
-/// Release and null, so the single exit path can drop whatever the loop below acquired.
+/// Release and null a COM pointer, so that the single exit path releases whatever the loop below acquired.
 template <typename T>
 void release(T *&p)
 {
@@ -45,8 +45,8 @@ Win32Display win32_display(void *window)
     if (!monitor)
         return {};
 
-    // A bare factory is enough to walk adapters and outputs, and DXGI needs no CoInitialize. It is created
-    // per call because a cached one goes stale (IDXGIFactory1::IsCurrent) on any display configuration change.
+    // A bare factory suffices to enumerate adapters and outputs, and DXGI does not require CoInitialize. We create
+    // one per call because a cached factory becomes stale (IDXGIFactory1::IsCurrent) on any display change.
     IDXGIFactory1 *factory = nullptr;
     if (FAILED(CreateDXGIFactory1(__uuidof(IDXGIFactory1), (void **)&factory)))
         return {};
@@ -66,8 +66,8 @@ Win32Display win32_display(void *window)
             if (adapter->EnumOutputs(o, &output) != S_OK)
                 break;
 
-            // GetDesc1 and its luminance fields arrived with IDXGIOutput6 in Windows 10 1703; the
-            // QueryInterface fails on anything older, leaving the ceiling unknown
+            // GetDesc1 and its luminance fields require IDXGIOutput6, from Windows 10 1703; on older versions the
+            // QueryInterface fails and the peak stays unknown
             IDXGIOutput6     *output6 = nullptr;
             DXGI_OUTPUT_DESC1 desc{};
             if (SUCCEEDED(output->QueryInterface(__uuidof(IDXGIOutput6), (void **)&output6)) &&
@@ -89,7 +89,7 @@ Win32Display win32_display(void *window)
     if (!matched)
         return {};
 
-    // logged only when the numbers change, since this is polled several times a second
+    // we log only when the values change, since this runs several times a second
     static DXGI_OUTPUT_DESC1 last{};
     if (found.Monitor != last.Monitor || found.MaxLuminance != last.MaxLuminance ||
         found.MaxFullFrameLuminance != last.MaxFullFrameLuminance || found.MinLuminance != last.MinLuminance)
@@ -99,9 +99,9 @@ Win32Display win32_display(void *window)
                      found.MaxLuminance, found.MaxFullFrameLuminance, found.MinLuminance);
     }
 
-    // MaxLuminance is the small-area peak, MaxFullFrameLuminance what the panel sustains across the whole
-    // screen; on OLED the two differ severalfold. The peak is what Wayland compositors and macOS's EDR
-    // headroom describe. Both come from EDID, which displays routinely overstate.
+    // MaxLuminance is the small-area peak, and MaxFullFrameLuminance the level the panel sustains across the whole
+    // screen; on OLED panels they differ severalfold. Wayland compositors and macOS's EDR headroom report the peak.
+    // Both values come from the EDID, which displays often overstate.
     Win32Display display;
     display.max_nits = (float)found.MaxLuminance;
     // also from EDID, and left at zero by some displays; display_gamut() ignores primaries that span no triangle

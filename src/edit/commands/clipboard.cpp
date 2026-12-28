@@ -7,10 +7,10 @@
 /** \file clipboard.cpp
     \author Wojciech Jarosz
 
-    Cut, copy and paste, of the visible channel group, over a clipboard that holds one. A pasted region keeps its full
-    precision, and maps into the visible group by what its channels mean. The application also puts each copy on the
-    system clipboard, in encodings that keep HDR, and fills this clipboard from the system's when another application
-    has put an image there since.
+    These commands cut, copy and paste the visible channel group through a clipboard that holds one group. A pasted
+    region keeps its full precision and maps into the visible group by channel meaning. The app also puts each copy
+    on the system clipboard in encodings that keep HDR, and fills this clipboard from the system's when another
+    application has put an image there since.
 */
 
 #include "edit/commands.h"
@@ -30,7 +30,7 @@
 
 namespace
 {
-/// The rectangle these operate on: the selection when the subject asks for it, else the whole image.
+/// The rectangle these commands act on: the selection if the subject is restricted to it, else the whole image.
 Box2i target_region(const EditContext &ctx)
 {
     auto img = ctx.image;
@@ -64,9 +64,9 @@ struct Pairing
     const ChannelGroup *from = nullptr;
     const ChannelGroup *to   = nullptr;
 
-    /// Whether both hold colors, grays included, which map by what their channels mean.
+    /// Whether both are color groups, grays included, which we map by channel meaning.
     bool colors() const { return is_color(from->type) && is_color(to->type); }
-    /// Whether both are the same kind of group, depth into depth say, which map channel for channel.
+    /// Whether both groups have the same type and size, such as depth into depth, which we map channel by channel.
     bool alike() const { return from->type == to->type && from->num_channels == to->num_channels; }
     /// Whether the clipboard holds RGB colors in another color space than the image's; a gray is neutral in any.
     bool spaces_differ() const
@@ -75,7 +75,7 @@ struct Pairing
         return colors() && group_is_rgb(from->type) &&
                color_conversion_matrix(M, chromaticities_of(*clip), chromaticities_of(*image));
     }
-    /// Whether RGB colors go into a gray, which a paste has to reduce to one value.
+    /// Whether we paste RGB colors into a gray group, which reduces each color to one value.
     bool color_into_gray() const { return group_is_rgb(from->type) && group_is_gray(to->type); }
 };
 
@@ -89,24 +89,24 @@ std::optional<Pairing> pairing(const EditContext &ctx)
                    &ctx.image->groups[size_t(ctx.image->selected_group)]};
 }
 
-/// How a paste lays the clipboard's visible channel group into the image's, asking where it has to choose.
+/// How a paste maps the clipboard's visible channel group into the image's, and the choices the dialog offers.
 /**
-    Colors map by meaning: a gray spreads to red, green and blue, and alpha goes to alpha. Groups of the same kind map
-    channel for channel. A paste asks only what that leaves open: whether to convert colors from another color space,
-    as Photoshop's Paste Profile Mismatch dialog does, how to reduce colors to a gray, and, where either group is not a
-    color and the two differ, which channel each of the image's takes.
+    Colors map by meaning: a gray goes to red, green and blue, and alpha goes to alpha. Groups of the same type map
+    channel by channel. The dialog offers only the remaining choices: whether to convert colors from another color
+    space, as Photoshop's Paste Profile Mismatch dialog does, how to reduce colors to a gray, and, where either group
+    is not a color and the two differ, which clipboard channel goes into each image channel.
 */
 class PasteMapping
 {
 public:
-    /// The clipboard laid out as the image's visible group: a plane per channel, and the alpha it composites by.
+    /// The clipboard in the layout of the image's visible group: a plane per channel, and the alpha for compositing.
     struct Planes
     {
         std::vector<Array2Df> slots;
-        Array2Df              alpha; ///< 1 where either group is not a color, so the paste replaces what is there
+        Array2Df              alpha; ///< 1 where either group is not a color, so the paste replaces the pixels
     };
 
-    /// Whether the paste has anything to ask: a color space to convert from, colors to reduce, or channels to choose.
+    /// Whether the paste has a choice to offer: a color space conversion, a reduction to gray, or a channel mapping.
     static bool asks(const EditContext &ctx)
     {
         const auto p = pairing(ctx);
@@ -120,7 +120,7 @@ public:
         m_convert = true;
         if (ctx.image)
             m_method = ctx.image->adaptation_method;
-        // the defaults: in order, or a lone channel into each, with 0 for the rest
+        // the defaults: channels in order, or a single channel into every slot, with 0 for the rest
         if (const auto p = pairing(ctx))
             for (int k = 0; k < 4; ++k)
                 m_sources[size_t(k)] = p->from->num_channels == 1 ? 0 : (k < p->from->num_channels ? k : k_zero);
@@ -203,7 +203,7 @@ public:
         }
     }
 
-    /// The clipboard, mapped as chosen into the layout of the image's visible group, or nothing to paste.
+    /// The clipboard, mapped as chosen into the layout of the image's visible group, or null if there is nothing.
     std::shared_ptr<Planes> planes(const EditContext &ctx) const
     {
         const auto p = pairing(ctx);
@@ -264,7 +264,7 @@ private:
 
     bool               m_convert = true;
     AdaptationMethod   m_method  = AdaptationMethod_Bradford;
-    /// Unless both groups are colors, the clipboard channel each of the image's takes.
+    /// The clipboard channel for each image channel, used unless both groups are colors.
     std::array<int, 4> m_sources{0, 1, 2, 3};
 };
 
@@ -273,8 +273,8 @@ class Copy final : public EditCommand
 public:
     Copy() : EditCommand({{"Copy", "Copy selection"}, ICON_MY_COPY, ImGuiMod_Ctrl | ImGuiKey_C})
     {
-        m_info.needs_editable = false; // copying a live image is fine
-        m_info.fans_out       = false; // one clipboard
+        m_info.needs_editable = false; // we can copy an image that a renderer is streaming into
+        m_info.fans_out       = false; // there is one clipboard
     }
 
     bool enabled(const EditContext &ctx) const override { return ctx.image && ctx.clipboard; }
@@ -301,11 +301,11 @@ public:
         if (!img || !ctx.clipboard)
             return;
 
-        // copied before it is cleared, over the same rectangle
+        // copy the rectangle before clearing it
         *ctx.clipboard = img->duplicate(target_region(ctx), true);
 
-        // zero throughout: these samples are held premultiplied, where a color with no alpha is additive
-        // and not invisible
+        // zero in every channel: the samples are premultiplied, so a color with zero alpha would add light
+        // instead of vanishing
         modify_group(ctx, "Cut", [](const float4 &, int2) { return float4{0.f}; });
     }
 };
@@ -318,7 +318,7 @@ public:
         m_info.reads_clipboard        = true;
         m_info.may_ask                = true; // how to map the clipboard's channels, where that is a choice
         m_info.confirm                = "Paste";
-        m_info.draws_subject_selector = false; // into the visible group, whatever Apply to says
+        m_info.draws_subject_selector = false; // pastes into the visible group regardless of Apply to
     }
 
     bool enabled(const EditContext &ctx) const override { return ctx.clipboard && *ctx.clipboard; }
@@ -328,14 +328,14 @@ public:
 
     void apply(const EditContext &ctx) override
     {
-        // the defaults, when it did not ask
+        // the default mapping, if the dialog did not open
         if (!PasteMapping::asks(ctx))
             m_mapping.on_open(ctx);
         const auto planes = m_mapping.planes(ctx);
         if (!planes)
             return;
 
-        // landed at the top-left of what is being pasted into, and clipped to it
+        // at the top-left of the target region, clipped to it
         const int2 origin = target_region(ctx).min;
         const int2 extent = planes->alpha.size();
         modify_group(ctx, "Paste",
@@ -343,7 +343,7 @@ public:
                      {
                          const int2 q = p - origin;
                          if (q.x < 0 || q.y < 0 || q.x >= extent.x || q.y >= extent.y)
-                             return dst; // past the end of what was copied; leave what is there
+                             return dst; // outside the copied region; keep the pixel
 
                          // source-over on premultiplied values, the same expression for color and alpha
                          const float a   = planes->alpha(q);
@@ -405,8 +405,8 @@ public:
         if (!img || !planes)
             return;
 
-        // The worker is handed each channel the subject covers; only the visible group's are pasted into, and of
-        // those not its alpha, which is the mask.
+        // The worker receives each channel the subject covers. We paste only into the visible group's channels
+        // other than alpha, since the clipboard's alpha is the mask.
         const auto          covered = subject_channels(*img, ctx.subject);
         const ChannelGroup &group   = img->groups[size_t(img->selected_group)];
         std::vector<int>    slot_of(covered.size(), -1); ///< Each covered channel's place in the visible group
@@ -433,13 +433,13 @@ public:
                 const int k = slot < int(slot_of.size()) ? slot_of[size_t(slot)] : -1;
                 if (k < 0)
                 {
-                    // nothing to do, but the bar was promised this channel's share
+                    // skip, but still advance the progress by this channel's share
                     p.finish_share();
                     return out;
                 }
 
-                // the clipboard lands at the top-left of the rectangle this filter was handed, so the two
-                // share an origin and the solve covers whichever is smaller
+                // the clipboard goes at the top-left of this filter's rectangle, so the two share an origin and
+                // we solve over their intersection
                 const int2 solve{std::min(extent.x, size.x), std::min(extent.y, size.y)};
                 if (solve.x < 3 || solve.y < 3)
                     return out; // no interior to solve for
@@ -451,15 +451,15 @@ public:
                         background(x, y) = out(x, y);
                         source(x, y)     = planes->slots[size_t(k)](x, y);
 
-                        // the clipboard's own alpha is the mask, zeroed along the border, which is what
-                        // pins the solve to the background
+                        // the clipboard's alpha is the mask, zeroed along the border so that the background
+                        // sets the boundary condition
                         const bool border = x == 0 || y == 0 || x == solve.x - 1 || y == solve.y - 1;
                         mask(x, y)        = border ? 0.f : planes->alpha(x, y);
                     }
 
-                // solve in asinh, so ratios are matched instead of differences where the two sides can be
-                // many stops apart. asinh, not log: it is defined for every sample the image can hold,
-                // negative ones included, so the transform does not depend on the content.
+                // We solve in asinh so that we match ratios instead of differences, since the two sides can be
+                // many stops apart. We use asinh instead of log because it is defined for every sample,
+                // negative ones included.
                 if (match_ratios)
                     for (int i = 0; i < background.num_elements(); ++i)
                     {
@@ -475,7 +475,7 @@ public:
                     for (int i = 0; i < solved.num_elements(); ++i)
                         solved(i) = float(axis_scale_inv(solved(i), AxisScale_Asinh));
 
-                // outside the mask the solve returns the background it was given
+                // outside the mask, the solution equals the background
                 for (int y = 0; y < solve.y; ++y)
                     for (int x = 0; x < solve.x; ++x) out(x, y) = solved(x, y);
 

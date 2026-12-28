@@ -222,8 +222,8 @@ template <typename Vec, typename Value, int Dims>
 inline std::ostream &operator<<(std::ostream &o, const Box<Vec, Value, Dims> &b)
 {
     // linalg.h scopes its vec/mat operator<< overloads inside linalg::ostream_overloads, so including it does
-    // not inject them into a consumer's ADL lookup. Opt in here, scoped to this function body, so b.min/b.max
-    // stream whether or not the calling translation unit has opted in itself.
+    // not inject them into a consumer's ADL lookup. We opt in here, within this function body, so that b.min and
+    // b.max stream whether or not the calling translation unit has opted in.
     using namespace linalg::ostream_overloads;
     return o << "[(" << b.min << "),(" << b.max << ")]";
 }

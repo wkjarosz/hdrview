@@ -254,8 +254,8 @@ struct BackgroundImageLoader::PendingImages
         filename(f), add_to_recent(recent), should_select(should_select), to_replace(to_replace)
     {
         computation = do_async(
-            // give the async thread its own copy of the buffer, if there is one; whether there is one is
-            // what decides between reading the bytes and reading the path
+            // give the async thread its own copy of the buffer, if there is one; its presence determines whether
+            // we read the bytes or the path
             [this, buffer_str = buffer ? std::optional<string>{string(*buffer)} : std::nullopt, path, opts]()
             {
                 fs::file_time_type last_modified = fs::file_time_type::clock::now();
@@ -340,7 +340,7 @@ vector<string> BackgroundImageLoader::recent_files_short(int head_length, int ta
     return short_names;
 }
 
-/// A miniz reader over an in-memory archive, ended when it goes out of scope.
+/// A miniz reader over an in-memory archive, closed when it goes out of scope.
 class ZipReader
 {
 public:
@@ -701,7 +701,7 @@ void BackgroundImageLoader::remove_watched_directories(std::function<bool(const 
 void BackgroundImageLoader::get_loaded_images(function<void(ImagePtr, ImagePtr, bool)> callback)
 {
     // take the finished loads out of the pending list before running any callbacks, since a callback may
-    // schedule further loads and nothing should be walking pending_images while that happens
+    // schedule further loads, and pending_images must not be iterated while that happens
     vector<shared_ptr<PendingImages>> finished;
     for (auto it = pending_images.begin(); it != pending_images.end();)
     {
@@ -768,8 +768,8 @@ void BackgroundImageLoader::load_new_and_modified_files()
         std::error_code ec;
         if (!fs::exists(img->path, ec) || ec)
         {
-            // this loop revisits every loaded image on each poll, so m_missing_files_warned is what limits
-            // the warning to once per disappearance
+            // this loop revisits every loaded image on each poll, so m_missing_files_warned limits the warning
+            // to once per disappearance
             if (m_missing_files_warned.insert(img->path).second)
                 spdlog::warn("File[{}] '{}' no longer exists, skipping reload.", i, img->path.u8string());
             if (auto it = m_existing_files.find(img->path); it != m_existing_files.end())
@@ -879,7 +879,7 @@ void check_image_dimensions(int64_t width, int64_t height, string_view format)
 // cannot back; stored entries have a ratio of 1
 static constexpr uint64_t k_max_zip_expansion_ratio = 1032;
 // a bound the ratio test cannot catch: an archive can honestly hold gigabytes of compressible data, and the
-// entry is read whole into memory before anything finds out it isn't an image
+// entry is read whole into memory before we can tell whether it is an image
 static constexpr uint64_t k_max_zip_entry_bytes = 2ull << 30;
 
 bool zip_entry_size_is_plausible(uint64_t uncompressed_size, uint64_t compressed_size, string_view entry_name)
@@ -1203,7 +1203,7 @@ vector<ImagePtr> load_image(istream &is, string_view filename, const ImageLoadOp
         std::streampos size = is.tellg();
         is.seekg(pos);
 
-        // EXR and JPEG XL apply the channel selector while decoding; every other loader ignores it, so
+        // EXR and JPEG XL apply the channel selector while decoding; every other loader ignores it, so we
         // apply it here to whatever they produced
         ImGuiTextFilter filter{opts.channel_selector.c_str()};
         filter.Build();
@@ -1216,7 +1216,7 @@ vector<ImagePtr> load_image(istream &is, string_view filename, const ImageLoadOp
             {
                 if (!opts.channel_selector.empty())
                 {
-                    // qualify each channel by its part and prefix a '.', so a selector like "-.A" excludes
+                    // we qualify each channel by its part and prefix a '.', so that a selector like "-.A" excludes
                     // a bare "A" as well as a layer's "diffuse.A"
                     auto excluded = [&](const Channel &c)
                     {
@@ -1235,8 +1235,8 @@ vector<ImagePtr> load_image(istream &is, string_view filename, const ImageLoadOp
 
                 i->filename   = filename;
                 i->size_bytes = static_cast<size_t>(size);
-                // the loaders have already applied the override to transparency; record the option itself so a
-                // reload or a saved session can repeat it
+                // the loaders have already applied the override to transparency; we record the option itself so
+                // that a reload or a saved session can repeat it
                 if (opts.override_transparency)
                     i->transparency_override = opts.transparency_override;
                 // If multiple image "parts" were loaded and they have names, store these names in the image's

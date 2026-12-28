@@ -625,8 +625,8 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
         }
 
         // A click on empty space begins a new annotation; the user pans with the pan tool or by scrolling. On
-        // release we remove a shape that was never dragged out, so clicking away clears the selection.
-        // a path starts with one anchor, whose handles this drag pulls out; later clicks add anchors
+        // release we remove a shape that was never dragged out, so clicking away clears the selection. A path
+        // starts with one anchor, whose handles this drag pulls out, and later clicks add anchors.
         Annotation a    = m_style;
         a.shape         = shape();
         const bool path = a.shape == Annotation::Shape::Path;

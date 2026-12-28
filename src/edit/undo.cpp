@@ -90,7 +90,7 @@ void ColorMetadata::apply_to(Image &img) const
     img.adaptation_method = adaptation_method;
     img.color_space       = color_space;
     img.white_point       = white_point;
-    // an image whose profile was never named has no entry, not an empty one, so the panel falls back
+    // an unnamed profile has no metadata entry, not an empty one
     if (color_profile.empty())
         img.metadata.erase("color profile");
     else
@@ -121,7 +121,7 @@ void ColorMetadataUndo::swap(Image &img)
 
 void ColorMetadataEdit::begin(const Image &img)
 {
-    // an edit left unfinished on another image is that image's, and ends with it
+    // we discard an unfinished edit of another image
     if (m_image != &img)
         m_edit_start.reset();
     m_image       = &img;
@@ -239,14 +239,14 @@ bool CommandHistory::is_modified() const
 
 void CommandHistory::add(UndoPtr entry)
 {
-    // anything that had been undone is unreachable once a new edit lands on top of it
+    // a new edit discards the entries that had been undone
     const bool discarded_saved_state = m_saved_state > m_current_state;
     m_entries.resize(size_t(m_current_state));
 
     m_entries.push_back(std::move(entry));
     ++m_current_state;
 
-    // the state the image last agreed with its file at can no longer be returned to
+    // the discarded entries included the saved state
     if (discarded_saved_state)
         m_saved_state = -1;
 
@@ -280,8 +280,8 @@ size_t CommandHistory::memory_usage() const
 
 void CommandHistory::trim()
 {
-    // only entries behind the cursor are droppable: those ahead of it are what redo would apply.
-    // Dropping stops at the cursor even if that leaves the history over budget.
+    // We drop only entries before the cursor, since redo applies those after it, even if the history then stays
+    // over its limit.
     size_t total   = memory_usage();
     int    dropped = 0;
     while (total > k_max_memory && dropped < m_current_state - 1)
@@ -295,8 +295,7 @@ void CommandHistory::trim()
         return;
 
     m_current_state -= dropped;
-    // a save point among the dropped entries can never be reached again, so the image counts as modified
-    // from here on
+    // if we dropped the saved state, no state matches the file
     m_saved_state = m_saved_state >= dropped ? m_saved_state - dropped : -1;
 }
 
@@ -304,8 +303,8 @@ StructureUndo::StructureUndo(const Image &img, std::string name) :
     m_name(std::move(name)), m_data_window(img.data_window), m_display_window(img.display_window),
     m_selected_group(img.selected_group), m_reference_group(img.reference_group)
 {
-    // Channel is not copyable, its deleted copy being what stops a texture and a statistics task from
-    // being duplicated, so the samples are copied into fresh channels
+    // We copy the samples into new channels, since Channel is not copyable, which prevents duplicating a texture or
+    // a statistics task.
     m_channels.reserve(img.channels.size());
     for (const auto &c : img.channels)
     {
@@ -325,20 +324,18 @@ void StructureUndo::swap(Image &img)
     std::swap(m_channels, img.channels);
     std::swap(m_data_window, img.data_window);
     std::swap(m_display_window, img.display_window);
-    // the groups are built from the channel list alone, so an index into the groups one list builds still names
-    // the same group once that list is back
+    // the groups depend only on the channel list, so the restored indices name the same groups
     std::swap(m_selected_group, img.selected_group);
     std::swap(m_reference_group, img.reference_group);
 
-    // the channels that just arrived may be a different size, or carry no texture, so each is rebuilt
-    // from its samples on the next draw
+    // the restored channels may differ in size or lack a texture, so we rebuild their textures on the next draw
     for (auto &c : img.channels)
     {
         c.texture_is_dirty = true;
         c.mipmap_is_dirty  = true;
     }
 
-    // the layers, groups and tree are built from the channel names, which just changed wholesale
+    // the layers, groups and tree depend on the channel names, which the swap replaced
     img.rebuild_layers();
 
     ++img.content_version;

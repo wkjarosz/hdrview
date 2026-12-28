@@ -10,13 +10,13 @@
 
 #include <string>
 
-/// What the save dialog and a format's options tell each other about what is being saved.
+/// The state that the save dialog and a format's options share about the file being saved.
 struct SaveContext
 {
     bool        hdr = false;               ///< Set by the options: whether the encoding keeps values above SDR white
     std::string table;                     ///< Set by the dialog: the ID its own table shares with the options' table
     bool        wide_gamut        = false; ///< Set by the dialog: whether the image's primaries are other than BT.709's
-    bool        records_primaries = false; ///< Set by the options: whether the file can say which primaries it is in
+    bool        records_primaries = false; ///< Set by the options: whether the file can record its primaries
     bool        rendition = false; ///< Set by the dialog: whether it exports a rendition of the view, not the data
     bool        sdr_base = false; ///< Set by the options: whether the file also needs the SDR rendition, for a gain map
 };
@@ -39,9 +39,9 @@ enum Misreader_ : unsigned
 /// A warning that some applications misread a file saved so, naming them and what they do instead.
 /**
     Each format's X_caveat() returns the one for its settings, from measurements of the readers, and its text names
-    the version measured, so a reader that has since changed shows as such. On macOS, test_export_roundtrip.cpp and
-    test_gainmap.cpp hold every caveat naming macOS to what ImageIO does, both ways; the other readers were checked
-    by hand.
+    the version measured, so that a later change in a reader is visible. On macOS, test_export_roundtrip.cpp and
+    test_gainmap.cpp check every caveat that names macOS against ImageIO's behavior, in both directions; we checked
+    the other readers by hand.
 */
 struct Caveat
 {
@@ -52,14 +52,14 @@ struct Caveat
 /// Draws \p caveat's warning below a format's options, if it has one.
 void caveat_entry(const Caveat &caveat);
 
-/// Says, in place of a format's options, that it has none.
+/// Draws a note, in place of a format's options, that the format has none.
 void no_options_entry();
 
 /// Begins a save dialog's options table, as ImGui::PE::Begin() does; end it with ImGui::PE::End().
 /**
-    Every format's table and the rendition's share \p ctx's ID, so their columns' widths stay in step. The first
-    column starts wide enough for the HEIF/AVIF options' Advanced tree node, a level in under Encoder, but not for
-    the rows inside it. The widths are not saved, so each dialog starts from these rather than a width once dragged.
+    Every format's table and the rendition's share \p ctx's ID, so their column widths match. The first column
+    starts wide enough for the HEIF/AVIF options' Advanced tree node, a level in under Encoder, but not for the rows
+    inside it. We do not save the widths, so each dialog starts from these instead of a previously dragged width.
 */
 bool begin_options_table(const SaveContext &ctx);
 

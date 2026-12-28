@@ -31,9 +31,9 @@ void HDRViewApp::load_fonts()
         if (!AssetExists(font_path))
         {
             spdlog::critical("Cannot find the font asset '{}'!", font_path);
-            // std::_Exit, not exit: this runs before setup_rendering() creates a GL context, and
-            // exit()'s static destructors tear down a Texture with a real GL handle, segfaulting
-            // since GL isn't current yet. Nothing meaningful exists yet to clean up either way.
+            // std::_Exit, not exit: this runs before setup_rendering() creates a GL context, and exit()
+            // runs static destructors that delete a Texture with a real GL handle, which segfaults
+            // without a current context. There is nothing to clean up yet either way.
             std::_Exit(EXIT_FAILURE);
         }
 
@@ -43,7 +43,7 @@ void HDRViewApp::load_fonts()
         if (!AssetExists(FONT_ICON_FILE_NAME_MY))
         {
             spdlog::critical("Cannot find the icon font '{}'", FONT_ICON_FILE_NAME_MY);
-            // std::_Exit, not exit -- see the comment on the identical check above.
+            // std::_Exit, not exit; see the identical check above
             std::_Exit(EXIT_FAILURE);
         }
 
@@ -51,9 +51,9 @@ void HDRViewApp::load_fonts()
         iconFontParams.mergeToLastFont       = true;
         iconFontParams.fontConfig.PixelSnapH = true;
 
-        // Fonts load at their nominal size; ImGui bakes them on demand at nominal * style.FontScaleDpi,
-        // which Hello ImGui sets from the display's DPI factor. The glyph metrics below are nominal for
-        // the same reason: ImGui rescales them by the baked size over the merged-into font's own size.
+        // We load fonts at their nominal size; ImGui bakes them on demand at nominal * style.FontScaleDpi,
+        // which Hello ImGui sets from the display's DPI factor. The glyph metrics below are nominal for the
+        // same reason: ImGui scales them by the baked size over the own size of the font they merge into.
 #if defined(HDRVIEW_ICONSET_FA6)
         auto icon_font_size                        = 0.85f * size;
         iconFontParams.fontConfig.GlyphMinAdvanceX = iconFontParams.fontConfig.GlyphMaxAdvanceX =

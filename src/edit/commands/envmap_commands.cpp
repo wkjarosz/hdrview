@@ -7,7 +7,7 @@
 /** \file envmap_commands.cpp
     \author Wojciech Jarosz
 
-    The edits that read an image as a parameterization of the sphere.
+    These edits treat an image as a parameterization of the sphere.
 */
 
 #include "edit/commands.h"
@@ -34,16 +34,16 @@ void mapping_combo(const char *label, int *value)
 
 constexpr float k_radians_per_degree = float(M_PI) / 180.f;
 
-/// The view a reshaping preview takes over to frame the result's window, and gives back as the preview ends.
+/// Fits the view to the result's window during a reshaping preview, and restores the view afterward.
 /**
-    While previewing, the view is fit to the result's window as the preview starts and whenever that window changes,
-    so the applied result lands where the preview was. When previewing stops, or the dialog closes without applying,
-    the view is given back.
+    While previewing, we fit the view to the result's window when the preview starts and whenever that window
+    changes, so the applied result appears where the preview was. When previewing stops, or the dialog closes
+    without applying, we restore the view.
 */
 class PreviewFraming
 {
 public:
-    /// Frame \p window while \p ctx previews, or give the view back once it does not.
+    /// Frame \p window while \p ctx previews, or restore the view once it stops.
     void update(EditContext &ctx, const Box2i &window)
     {
         if (ctx.previewing)
@@ -63,13 +63,13 @@ public:
         }
     }
 
-    /// How an applied result lands: in the view framing it, while a preview frames one.
+    /// The extent to apply with, which keeps the view while a preview frames the result.
     EditExtent extent() const { return framing() ? EditExtent_StructureInView : EditExtent_Structure; }
 
-    /// Mark the edit applied, so that closing leaves the view framing its result.
+    /// Mark the edit applied, so that close() keeps the view on its result.
     void applied() { m_applied = true; }
 
-    /// Give back the view a preview took over, unless the edit was applied and its result is framed in it.
+    /// Restore the view saved before the preview, unless the edit was applied with its result framed.
     void close(EditContext &ctx)
     {
         if (framing() && !m_applied)
@@ -81,8 +81,8 @@ public:
 private:
     bool framing() const { return m_framed.has_volume(); }
 
-    ViewState m_view;   ///< What the view was before a preview took it over
-    Box2i     m_framed; ///< The result's window the view was last fit to, while a preview frames it
+    ViewState m_view;   ///< The view before the preview
+    Box2i     m_framed; ///< The result's window we last fit the view to, while previewing
     bool      m_applied = false;
 };
 
@@ -96,11 +96,11 @@ public:
                      true,
                      "Remap"})
     {
-        // reparameterizes the whole image, so there is no subject to narrow
+        // remaps the whole image, so the subject does not apply
         m_info.draws_subject_selector = false;
     }
 
-    /// Opens at the current image's size, then follows the target mapping's aspect.
+    /// Start at the current image's size; later changes follow the target mapping's aspect.
     void on_open(EditContext &ctx) override
     {
         if (auto img = ctx.image)
@@ -134,7 +134,7 @@ public:
         mapping_combo("Target", &m_dst_mapping);
         mappings.take();
 
-        // between the two it exchanges, bracketed like the chain that ties a width to a height
+        // between the two mappings, with a bracket like the chain between a width and a height
         if (ImGui::RowBracketButton(ICON_MY_SWAP, mappings, true, "Swap the source and target mappings."))
             std::swap(m_src_mapping, m_dst_mapping);
 
@@ -152,8 +152,7 @@ public:
                            "3:4 for a cube cross).");
         }
 
-        // follow whichever was just changed: a new target re-derives the width from its aspect, and
-        // editing one field drives the other
+        // a new target recomputes the width from its aspect, and editing one field updates the other
         if (m_auto_aspect)
         {
             if (m_dst_mapping != before_dst || m_size.y != before.y)
@@ -162,9 +161,9 @@ public:
                 m_size.y = std::max(1, int(std::lround(double(m_size.x) / double(envmapping_aspect(m_dst_mapping)))));
         }
 
-        // The sliders keep their own angles, since at a quarter-turn pitch the rotation cannot tell yaw from roll.
-        // The rotation itself is a quaternion, so the many small turns of a drag compose exactly, and the sliders
-        // follow it.
+        // We store the slider angles separately, since at a quarter-turn pitch the rotation does not distinguish yaw
+        // from roll. We store the rotation as a quaternion, so that the many small turns of a drag compose exactly,
+        // and update the sliders from it.
         const float3 before_angles = m_angles;
         ImGui::SliderFloat("Yaw", &m_angles.x, -180.f, 180.f, "%.1f deg");
         ImGui::Tooltip("Rotate the environment around the vertical axis. In a lat-long this shifts the image "
@@ -214,7 +213,7 @@ public:
             ImGui::EndDisabled();
             ImGui::Tooltip("Set the width of the Gaussian the samples are spread over, in output pixels. Larger "
                            "values blur more and alias less.");
-            // the range is for dragging; a value typed in past it is kept, as long as it is not negative
+            // the range applies to dragging; we keep a larger typed value, but not a negative one
             m_sigma = std::max(m_sigma, 0.f);
         }
 
@@ -228,7 +227,7 @@ public:
         return EnvmapRemap{m_src_mapping, m_dst_mapping, m_size, la::qmat(m_rotation), m_sampling, quality(), m_sigma};
     }
 
-    /// Turns the sphere so that what was seen at \p from is seen at \p to.
+    /// Rotate the sphere so that the direction shown at \p from is shown at \p to.
     bool drag_preview(float2 from, float2 to, float2) override
     {
         // R' = R Q, with Q turning the output direction at to onto the one at from, so the output at to now shows what
@@ -236,8 +235,8 @@ public:
         const auto d  = EnvMapping(m_dst_mapping);
         const auto at = [d](float2 uv) { return envmap_uv_to_xyz(d, nearest_valid_envmap_uv(d, uv)); };
         m_rotation    = la::normalize(la::qmul(m_rotation, rotation_between(at(to), at(from))));
-        // the sliders follow, keeping their roll where pitch has locked it to the yaw, and adding zero so that a
-        // pitch of -0 shows as 0
+        // update the sliders, keeping their roll where the pitch makes roll and yaw rotate about one axis; adding 0
+        // shows a pitch of -0 as 0
         m_angles = envmap_euler(la::qmat(m_rotation), m_angles.z * k_radians_per_degree) / k_radians_per_degree + 0.f;
         return true;
     }
@@ -259,15 +258,15 @@ public:
     }
 
 private:
-    /// The width the target mapping's aspect gives the current height.
+    /// The width that gives the current height the target mapping's aspect ratio.
     int aspect_width() const
     { return std::max(1, int(std::lround(double(m_size.y) * double(envmapping_aspect(m_dst_mapping))))); }
-    /// The display window the remap leaves the image with, which keeps its data window's corner.
+    /// The display window after the remap, at the data window's corner.
     Box2i output_window(const Image &img) const { return Box2i{img.data_window.min, img.data_window.min + m_size}; }
-    /// What remapped_envmap() takes as its supersample count: samples per axis, or EWA's maximum anisotropy.
+    /// The supersample argument of remapped_envmap(): samples per axis, or EWA's maximum anisotropy.
     int quality() const { return m_sampling == EnvMapSampling_EWA ? m_max_aniso : m_samples; }
-    float4    m_rotation{0.f, 0.f, 0.f, 1.f}; ///< As a unit quaternion (x, y, z, w), turning the result into the source
-    float3    m_angles{0.f}; ///< The rotation's yaw, pitch and roll in degrees, as the sliders hold them
+    float4    m_rotation{0.f, 0.f, 0.f, 1.f}; ///< A unit quaternion (x, y, z, w) from result to source directions
+    float3    m_angles{0.f}; ///< The sliders' yaw, pitch and roll, in degrees
     PreviewFraming m_framing;
 
     int   m_src_mapping = EnvMapping_LatLong;
@@ -293,7 +292,7 @@ public:
         m_info.draws_subject_selector = false;
     }
 
-    /// The current image's size, since the result is usually looked at beside it.
+    /// Start at the current image's size, since we usually compare the result with it.
     void on_open(EditContext &ctx) override
     {
         if (auto img = ctx.image)
@@ -318,12 +317,12 @@ public:
         m_size = la::max(m_size, int2{1});
         ImGui::Tooltip("Set the size of the result. Irradiance is very smooth, so a small size loses no detail.");
 
-        // the result keeps the data window's corner, as resample_image_async() leaves it
+        // resample_image_async() places the result at the data window's corner
         if (img)
             m_framing.update(ctx, Box2i{img->data_window.min, img->data_window.min + m_size});
     }
 
-    /// The irradiance of the channels the viewport shows, projected again only when they or the mapping change.
+    /// The irradiance of the channels the viewport shows; we project again only when they or the mapping change.
     std::optional<IrradianceEdit> irradiance_preview(const EditContext &ctx) const override
     {
         auto img = ctx.image;
@@ -368,7 +367,7 @@ public:
     }
 
 private:
-    /// What the preview's coefficients were projected from, and the coefficients.
+    /// The preview's coefficients and the inputs we projected them from.
     struct Projected
     {
         std::weak_ptr<const Image> image;
@@ -381,7 +380,7 @@ private:
     PreviewFraming    m_framing;
     int               m_mapping = EnvMapping_LatLong;
     int2              m_size{0, 0};
-    mutable Projected m_projected; ///< Projecting a large image takes long enough to do only when something changes
+    mutable Projected m_projected; ///< A cache, since projecting a large image is slow
 };
 
 } // namespace

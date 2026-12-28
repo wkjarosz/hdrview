@@ -17,19 +17,16 @@ struct EditSubject
     using Scope = int;
     enum Scope_ : Scope
     {
-        Scope_CurrentGroup = 0, ///< Only the channels the viewport is currently showing
-        Scope_SelectedGroups,   ///< Every group selected in the Images panel, which always includes the current one
-        Scope_AllChannels,      ///< Every channel in the image, whatever layer it belongs to
+        Scope_CurrentGroup = 0, ///< The group the viewport shows
+        Scope_SelectedGroups,   ///< The groups selected in the Images panel, which include the current one
+        Scope_AllChannels,      ///< Every channel of the image
 
         Scope_COUNT
     };
 
     Scope scope = Scope_CurrentGroup;
 
-    /// Restrict the edit to the rectangular selection.
-    /**
-        Ignored while the selection is empty, so an edit then covers the whole image.
-    */
+    /// Whether to restrict the edit to the rectangular selection, if there is one.
     bool selection_only = true;
 };
 
@@ -49,6 +46,6 @@ std::vector<int> subject_channels(const Image &img, const EditSubject &subject);
 
 /// The color groups of \p img that \p subject's scope names, and every channel of them.
 /**
-    Only RGB and RGBA groups: depth, motion vectors and the like are left alone.
+    We include only RGB and RGBA groups, not depth, motion vectors and the like.
 */
 std::pair<std::vector<int>, std::vector<int>> subject_color_groups(const Image &img, const EditSubject &subject);

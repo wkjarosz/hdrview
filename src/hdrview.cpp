@@ -61,7 +61,7 @@ int main(int argc, char **argv)
     HelloImGui::SetAssetsFolder(ASSETS_LOCATION);
 #endif
 #ifdef HDRVIEW_BUILD_TREE_ASSETS_DIR
-    // Fallback for a freshly built, uninstalled binary; see HDRVIEW_BUILD_TREE_ASSETS_DIR's
+    // This is a fallback for a freshly built, uninstalled binary; see HDRVIEW_BUILD_TREE_ASSETS_DIR's
     // definition in CMakeLists.txt for why this is needed on non-MSVC multi-config builds.
     HelloImGui::AddAssetsSearchPath(HDRVIEW_BUILD_TREE_ASSETS_DIR);
 #endif
@@ -183,7 +183,7 @@ until another channel selector is encountered.)")
         CLI11_PARSE(app, argc, argv);
 #endif
 
-        // the saved threshold takes over once the settings load, unless the command line names one
+        // the saved threshold applies once the settings load, unless the command line specifies one
         ImGui::SetLogVerbosity(spdlog::level::level_enum(verbosity.value_or(ImGui::DefaultLogVerbosity)));
 
         if (argc > 1)
@@ -228,8 +228,8 @@ until another channel selector is encountered.)")
 
 #if HDRVIEW_ENABLE_IPC
         hdrview()->ipc_port() = uint16_t(ipc_port);
-        // Failing to bind is reported and left at that: a taken port is no reason to refuse to show the
-        // images the user asked for.
+        // We only report a failure to bind, since a port in use is no reason to refuse to show the images
+        // the user requested.
         if (listen)
             hdrview()->start_ipc_listening(uint16_t(ipc_port));
 #endif

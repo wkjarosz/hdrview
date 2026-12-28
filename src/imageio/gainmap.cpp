@@ -75,10 +75,10 @@ float AppleGainmapParams::stops() const
         return hdr_gain <= 0.01f ? -70.f * hdr_gain + 3.f : -0.303f * hdr_gain + 2.303f;
 }
 
-/// Sample \p src bilinearly at the location destination pixel (\p x, \p y) of a \p dst_size grid maps to.
+/// Sample \p src bilinearly at the point that destination pixel (\p x, \p y) of a \p dst_size grid maps to.
 static float sample_bilinear(const vector<float> &src, int2 src_size, int channels, int c, int2 dst_size, int x, int y)
 {
-    // align pixel centers, so upsampling doesn't shift the map half a destination pixel against the base
+    // align pixel centers, so that upsampling does not shift the map half a destination pixel against the base
     const float sx = (x + 0.5f) * (float(src_size.x) / dst_size.x) - 0.5f;
     const float sy = (y + 0.5f) * (float(src_size.y) / dst_size.y) - 0.5f;
 
@@ -248,7 +248,7 @@ void apply_apple_gainmap(Image &image, const GainmapImage &gainmap, const AppleG
                  gainmap.size.x, gainmap.size.y, gainmap.channels, stops, applied, params.hdr_headroom,
                  params.hdr_gain);
 
-    // keep the file's own renditions before the base is scaled out from under them
+    // copy the file's own renditions before we scale the base
     if (keep_renditions)
     {
         append_base_rendition(image, num_base);
@@ -272,8 +272,8 @@ void apply_apple_gainmap(Image &image, const GainmapImage &gainmap, const AppleG
                          if (image.channels[c].name == "A")
                              continue;
 
-                         // a monochrome map drives every color channel; a per-channel one pairs up with
-                         // the first three, and any beyond that reuse the last
+                         // a monochrome map scales every color channel; a per-channel map pairs with the
+                         // first three, and later channels reuse the last
                          const int p    = std::min(c, full.channels - 1);
                          auto     &base = image.channels[c];
 
@@ -296,7 +296,7 @@ void apply_apple_gainmap(Image &image, const GainmapImage &gainmap, const AppleG
 namespace
 {
 
-/// Reads the big-endian fields of an ISO 21496-1 metadata blob, refusing to run off its end.
+/// Reads the big-endian fields of an ISO 21496-1 metadata blob, throwing at a read past its end.
 class IsoReader
 {
 public:
@@ -366,7 +366,7 @@ float IsoGainmapParams::weight(float target_stops) const
     if (span == 0.f)
         return 0.f;
 
-    // how far from the base rendition towards the alternate one the target sits; the span's sign carries
+    // how far from the base rendition toward the alternate one the target sits; the span's sign carries
     // the direction, so a darker alternate gives a weight of 0 for an unbounded target and -1 for zero
     const float t = std::clamp((target_stops - base_headroom) / span, 0.f, 1.f);
     return span < 0.f ? -t : t;
@@ -379,8 +379,8 @@ IsoGainmapParams parse_iso_gainmap(const uint8_t *data, size_t size)
     const auto minimum_version = r.u16();
     const auto writer_version  = r.u16();
 
-    // a writer needing fields this version does not define raises minimum_version, so anything above 0 is
-    // unreadable here; a raised writer_version alone is fine, and may leave trailing bytes to ignore
+    // a writer that needs fields this version does not define raises minimum_version, so we cannot read anything
+    // above 0; a raised writer_version alone is fine and may leave trailing bytes, which we ignore
     if (minimum_version != 0)
         throw invalid_argument{fmt::format("ISO 21496-1: unsupported minimum version {}", minimum_version)};
 
@@ -427,7 +427,7 @@ IsoGainmapParams parse_iso_gainmap(const uint8_t *data, size_t size)
         }
     }
 
-    // a single-channel map drives all three the same way
+    // a single-channel map applies equally to all three
     for (int c = channels; c < 3; ++c)
     {
         p.min[c]              = p.min[0];
@@ -486,7 +486,7 @@ GainmapImage compute_iso_gainmap(const float *base, const float *alternate, int2
 {
     const size_t num = size_t(size.x) * size.y;
 
-    // The gain each sample needs, in stops, as the boost from the darker rendition to the brighter one whichever is
+    // The gain of each sample, in stops, as the boost from the darker rendition to the brighter one whichever is
     // the base: a map down to a darker alternate applies it with negative weight (see weight()), as Adobe's HDR-base
     // files store it. A negative sample, outside the primaries, counts as black.
     const float        direction = params.base_headroom > params.alternate_headroom ? -1.f : 1.f;
@@ -517,15 +517,15 @@ GainmapImage compute_iso_gainmap(const float *base, const float *alternate, int2
     for (size_t i = 0; i < num; ++i)
         for (int c = 0; c < 3; ++c)
         {
-            // a channel needing the same gain everywhere maps it from 0
+            // a channel with the same gain everywhere maps it from 0
             const float span      = params.max[c] - params.min[c];
             map.pixels[3 * i + c] = span > 0.f ? (gain[3 * i + c] - params.min[c]) / span : 0.f;
         }
     return map;
 }
 
-// at namespace scope because GCC's -Wunused-but-set-variable reports a function-local one as unused,
-// not seeing through the lambda below that reads it
+// at namespace scope because GCC's -Wunused-but-set-variable reports a function-local one as unused, since it
+// misses the read in the lambda below
 constexpr string_view k_hdrgm_ns = "http://ns.adobe.com/hdr-gain-map/1.0/";
 
 std::optional<IsoGainmapParams> parse_hdrgm_xmp(const char *xml, size_t len)
@@ -552,8 +552,8 @@ std::optional<IsoGainmapParams> parse_hdrgm_xmp(const char *xml, size_t len)
     if (doc.Parse(body.data(), body.size()) != tinyxml2::XML_SUCCESS)
         return std::nullopt;
 
-    // hdrgm properties hang off an rdf:Description, as attributes when they are single-valued and as
-    // <hdrgm:Name><rdf:Seq><rdf:li>...</rdf:li></rdf:Seq></hdrgm:Name> when they are per-channel. Match on
+    // hdrgm properties are on an rdf:Description, as attributes when they are single-valued and as
+    // <hdrgm:Name><rdf:Seq><rdf:li>...</rdf:li></rdf:Seq></hdrgm:Name> when they are per-channel. We match on
     // the prefix bound to the hdrgm namespace instead of walking the RDF model.
     string     prefix;
     const auto find_prefix = [&](auto &&self, const tinyxml2::XMLElement *e) -> void
@@ -578,7 +578,7 @@ std::optional<IsoGainmapParams> parse_hdrgm_xmp(const char *xml, size_t len)
     if (prefix.empty())
         return std::nullopt;
 
-    // Collect every hdrgm-prefixed property, single values and sequences alike, into name -> values.
+    // every hdrgm-prefixed property, single values and sequences alike, mapped from name to values
     std::map<string, std::vector<string>> props;
     const auto                            collect = [&](auto &&self, const tinyxml2::XMLElement *e) -> void
     {
@@ -646,7 +646,7 @@ std::optional<IsoGainmapParams> parse_hdrgm_xmp(const char *xml, size_t len)
         const auto &v = it->second;
         float3      out{to_float(v[0], fallback[0])};
         for (size_t c = 1; c < v.size() && c < 3; ++c) out[int(c)] = to_float(v[c], out[0]);
-        // a single value drives all three channels; two is malformed, so treat the rest as the first
+        // a single value applies to all three channels; two values are malformed, so we use the first for the rest
         if (v.size() == 2)
             out[2] = out[0];
         return out;
@@ -728,11 +728,11 @@ void apply_iso_gainmap(Image &image, const GainmapImage &gainmap, const IsoGainm
                              // gain-map values are normalized, so anything outside [0,1] is codec
                              // overshoot. Gamma is commonly around 0.25, making the exponent below
                              // about 4, so an unclamped 1.19 would decode to twice the brightening
-                             // the file's map asks for.
+                             // the file's map specifies.
                              const float v = std::clamp(gainmap.pixels[i * gainmap.channels + c], 0.f, 1.f);
 
                              // the channel index saturates, so a 4-channel map's alpha reuses blue's
-                             // curve instead of reading past the parameters
+                             // parameters instead of reading past them
                              const int   p         = std::min(c, 2);
                              const float recovered = std::pow(v, 1.f / params.gamma[p]);
 
@@ -777,7 +777,7 @@ void apply_iso_gainmap(Image &image, const GainmapImage &gainmap, const IsoGainm
         spdlog::warn("Gain map declares the alternate image's color space as the application space; HDRView applies "
                      "it in the base image's space, which will shift saturated colors.");
 
-    // keep the file's own renditions before the base is scaled out from under them
+    // copy the file's own renditions before we scale the base
     if (keep_renditions)
     {
         append_base_rendition(image, num_base);
