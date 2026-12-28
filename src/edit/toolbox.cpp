@@ -147,6 +147,13 @@ void draw_color_wells(PaintColors &colors, const std::function<float4(float4)> &
     ImGui::EndGroup();
 }
 
+/// The space between the edge of the palette, or of a flyout, and its buttons.
+/**
+    It is a whole number of pixels, because ImGui truncates the layout cursor to integers, so fractional padding would
+    make the bottom margin narrower than the top one.
+*/
+float palette_padding() { return ImTrunc(HelloImGui::EmSize(0.3f)); }
+
 /// Draw the flyout of \p tool's variants behind its palette button, the last item drawn.
 /**
     \p vertical is whether the palette lists its tools top to bottom; the variants run across it. Returns true if
@@ -170,7 +177,10 @@ bool draw_flyout(Tool &tool, bool vertical)
          ImGui::IsItemClicked(ImGuiMouseButton_Right)))
         ImGui::OpenPopup(name.c_str());
 
-    if (!ImGui::BeginPopup(name.c_str()))
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(palette_padding(), palette_padding()));
+    const bool open = ImGui::BeginPopup(name.c_str());
+    ImGui::PopStyleVar();
+    if (!open)
         return false;
     bool chosen = false;
     for (int n = 0; n < int(tool.variants().size()); ++n)
@@ -250,9 +260,7 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
     if (!palette.dragging)
         ImGui::SetNextWindowPos(anchor, ImGuiCond_Always, pivot);
 
-    // We pad by whole pixels, because ImGui truncates the layout cursor to integers, so fractional padding would
-    // make the bottom margin narrower than the top one.
-    const float pad = ImTrunc(HelloImGui::EmSize(0.3f));
+    const float pad       = palette_padding();
     const bool  collapsed = palette.columns == 0;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, collapsed ? ImVec2(0.f, 0.f) : ImVec2(pad, pad));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.f, 1.f));

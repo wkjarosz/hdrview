@@ -349,7 +349,7 @@ void HDRViewApp::draw_history_window()
     auto &history = img->history;
 
     ImGui::IconButton(action("Undo"));
-    ImGui::SameLine();
+    ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
     ImGui::IconButton(action("Redo"));
     ImGui::SameLine();
 
@@ -1016,11 +1016,8 @@ void HDRViewApp::draw_file_window()
     }
 
     ImGui::SameLine();
-    if (ImGui::IconButton(m_short_names ? ICON_MY_SHORT_NAMES "##short names button"
-                                        : ICON_MY_FULL_NAMES "##short names button"))
-        m_short_names = !m_short_names;
-    ImGui::Tooltip(m_short_names ? "Click to show full filenames."
-                                 : "Click to show only the unique portion of each file name.");
+    ImGui::IconButton(ICON_MY_SHORT_NAMES "##short names button", &m_short_names);
+    ImGui::Tooltip("Show only the unique portion of each file name.");
 
     ImGui::SameLine(0.f, button_gap);
     if (ImGui::IconButton(m_left_align_names ? ICON_MY_ALIGN_NAMES_LEFT "##align names button"

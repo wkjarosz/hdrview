@@ -94,6 +94,7 @@ const char *LogLevelIcon(spdlog::level::level_enum level);
 
 ImVec2 IconSize();
 ImVec2 IconButtonSize();
+/// A square button that shows an icon, or a toggle that \p v says is on, filled with ImGuiCol_ButtonActive.
 bool   IconButton(const char *icon, bool *v = nullptr, const ImVec2 &size = ImVec2(-1, -1));
 
 /// Two touching icon buttons that together form a switch: \p second says which of them is on.
@@ -106,7 +107,7 @@ bool   IconButton(const char *icon, bool *v = nullptr, const ImVec2 &size = ImVe
 bool IconSwitch(const char *id, bool &second, const char *const (&icons)[2], const char *const (&tooltips)[2]);
 
 // A button with no background or border at rest (only a hover and press highlight), sized to fit its label
-// instead of a fixed square like IconButton. `active` fills the resting state with ImGuiCol_FrameBg to show it
+// instead of a fixed square like IconButton. `active` fills the resting state with ImGuiCol_ButtonActive to show it
 // as toggled on, without affecting the return value.
 bool FlatButton(const char *label, bool active = false, const ImVec2 &size = ImVec2(0, 0));
 
@@ -263,19 +264,6 @@ inline bool BeginComboButton(const char *id, const char *preview_icon, ImGuiComb
     bool ret =
         ImGui::BeginCombo(id, preview_icon, flags | ImGuiComboFlags_NoArrowButton | ImGuiComboFlags_HeightLargest);
     ImGui::PopStyleVar();
-    return ret;
-}
-
-inline bool ToggleButton(const char *label, bool *active, const ImVec2 &size = ImVec2(0, 0))
-{
-    ImGui::PushStyleColor(ImGuiCol_Button, *active ? GetColorU32(ImGuiCol_ButtonActive) : GetColorU32(ImGuiCol_Button));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, GetColorU32(ImGuiCol_FrameBgHovered));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, GetColorU32(ImGuiCol_FrameBgActive));
-
-    bool ret;
-    if ((ret = ImGui::Button(label, size)))
-        *active = !*active;
-    ImGui::PopStyleColor(3);
     return ret;
 }
 

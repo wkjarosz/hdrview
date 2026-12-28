@@ -812,7 +812,6 @@ static bool size_drag(const char *id, float &value, bool &relative, float speed,
                                          : "Screen pixels: the same size however far the view is zoomed.");
 
     const ImVec2 field_lo = ImGui::GetItemRectMin(), field_hi = ImGui::GetItemRectMax();
-    const ImVec2 resume = ImGui::GetCursorScreenPos();
 
     // We draw the button as BeginCombo draws its arrow: a button-colored box over the end of the frame,
     // rounded on the right, with a full-size arrow inset by the frame padding.
@@ -840,8 +839,9 @@ static bool size_drag(const char *id, float &value, bool &relative, float speed,
                                  nullptr, nullptr, ImVec2(0.5f, 0.5f));
     }
 
-    // We placed the menu button by hand, so we restore the cursor to where the field left it.
-    ImGui::SetCursorScreenPos(resume);
+    // We placed the menu button by hand, so we report the whole field's size to the layout.
+    ImGui::SetCursorScreenPos(field_lo);
+    ImGui::Dummy(ImVec2(field_hi.x - field_lo.x, field_hi.y - field_lo.y));
 
     if (clicked)
         ImGui::OpenPopup("##units");

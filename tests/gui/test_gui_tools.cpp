@@ -11,14 +11,18 @@
 #include "fonts.h"
 #include "test_gui_registry.h"
 #include "test_gui_support.h"
+#include "theme.h"
 
 #include "imgui_internal.h"
 #include "imgui_test_engine/imgui_te_context.h"
 #include "imgui_test_engine/imgui_te_engine.h"
 
+#include <hello_imgui/hello_imgui_theme.h>
+
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 using std::string;
@@ -672,6 +676,48 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         ctx->Yield(2);
         IM_CHECK(!*app->action(ViewFit::action_name(true, false, ViewWindow_Data)).p_selected);
         IM_CHECK(!frames(data, false));
+    };
+
+    // Dear ImGui reports layout mistakes, such as moving the cursor past the last item, only where a theme's spacing
+    // exposes them, so we draw every tool's options and the panels in every theme.
+    t           = IM_REGISTER_TEST(engine, "tools", "no theme makes Dear ImGui report an error");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        auto *app = hdrview();
+        IM_CHECK(load_fixture(ctx));
+
+        static std::string errors, where;
+        errors.clear();
+        ImGuiContext    &g       = *ImGui::GetCurrentContext();
+        const ImGuiStyle style   = ImGui::GetStyle();
+        const char      *shown[] = {"Show Annotations window", "Show History window", "Show Log window"};
+        bool             were_shown[3];
+        for (int i = 0; i < 3; ++i) were_shown[i] = std::exchange(*app->action(shown[i]).p_selected, true);
+        const OnExit restore{[&, callback = g.ErrorCallback]
+                             {
+                                 g.ErrorCallback = callback;
+                                 for (int i = 0; i < 3; ++i) *app->action(shown[i]).p_selected = were_shown[i];
+                                 on_main_thread(ctx, [&style] { ImGui::GetStyle() = style; });
+                                 app->toolbox().select(MouseMode_PanZoom);
+                             }};
+        g.ErrorCallback = [](ImGuiContext *c, void *, const char *message)
+        {
+            if (errors.size() < 1000)
+                errors +=
+                    where + ", window " + (c->CurrentWindow ? c->CurrentWindow->Name : "") + ": " + message + "\n";
+        };
+
+        for (int theme = Theme::LIGHT_THEME; theme < ImGuiTheme::ImGuiTheme_Count; ++theme)
+        {
+            on_main_thread(ctx, [theme] { Theme{}.set(theme); });
+            for (int mode = 0; mode < MouseMode_COUNT; ++mode)
+            {
+                app->toolbox().select(mode);
+                where = std::string(Theme::name(theme)) + ", " + mouse_mode_action_name(mode);
+                ctx->Yield();
+            }
+        }
+        IM_CHECK_STR_EQ(errors.c_str(), "");
     };
 
     // On a touch screen the first finger of a pinch is a press until the second one lands, so every tool must undo

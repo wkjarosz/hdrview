@@ -99,7 +99,8 @@ void SpdLogWindow::draw(ImFont *console_font, float size)
     const ImVec2 button_size   = IconButtonSize();
     bool         filter_active = m_filter.IsActive(); // save here to avoid flicker
 
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 4 * (button_size.x + ImGui::GetStyle().ItemSpacing.x));
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - 4 * (button_size.x + ImGui::GetStyle().ItemSpacing.x) -
+                            (button_size.x - ImGui::GetStyle().FrameBorderSize)); // the wrap switch has two buttons
     ImGui::SetNextItemAllowOverlap();
     if (ImGui::InputTextWithHint(
             "##log filter",
@@ -142,11 +143,11 @@ void SpdLogWindow::draw(ImFont *console_font, float size)
         m_ringbuffer_sink->clear_messages();
     ImGui::Tooltip("Clear all messages.");
     ImGui::SameLine();
-    ImGui::IconButton(m_auto_scroll ? ICON_MY_LOCK : ICON_MY_LOCK_OPEN, &m_auto_scroll);
+    ImGui::IconButton(ICON_MY_LOCK, &m_auto_scroll);
     ImGui::Tooltip(m_auto_scroll ? "Turn auto scrolling off." : "Turn auto scrolling on.");
     ImGui::SameLine();
-    ImGui::IconButton(m_wrap_text ? ICON_MY_TEXT_WRAP_ON : ICON_MY_TEXT_WRAP_OFF, &m_wrap_text);
-    ImGui::Tooltip(m_wrap_text ? "Turn line wrapping off." : "Turn line wrapping on.");
+    ImGui::IconSwitch("Wrap", m_wrap_text, {ICON_MY_TEXT_WRAP_OFF, ICON_MY_TEXT_WRAP_ON},
+                      {"Show each message on one line.", "Wrap long messages."});
 
     auto window_flags = m_wrap_text
                             ? ImGuiWindowFlags_AlwaysVerticalScrollbar
@@ -362,6 +363,13 @@ ImVec2 IconButtonSize()
     // return {IconSize().x + 2 * ImGui::GetStyle().ItemInnerSpacing.x, 0.f};
 }
 
+/// The fill of a toggle that is on while the mouse hovers over it: a lighter shade of its resting color.
+static ImVec4 HoveredToggleColor()
+{
+    const ImVec4 on = ImGui::GetStyleColorVec4(ImGuiCol_ButtonActive);
+    return ImLerp(on, ImVec4(1.f, 1.f, 1.f, on.w), 0.15f);
+}
+
 bool IconButton(const char *icon, bool *v, const ImVec2 &size)
 {
     auto   asz = IconButtonSize();
@@ -372,14 +380,11 @@ bool IconButton(const char *icon, bool *v, const ImVec2 &size)
     bool toggle = v != nullptr;
     if (toggle)
     {
-        auto bh = ImGui::GetColorU32(ImGuiCol_ButtonHovered);
-        auto ba = ImGui::GetColorU32(ImGuiCol_FrameBg);
-        auto fb = ImGui::GetColorU32(ImGuiCol_ButtonActive);
-        auto b  = ImGui::GetColorU32(ImGuiCol_Button);
-
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, fb);
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, *v ? ba : bh);
-        ImGui::PushStyleColor(ImGuiCol_Button, *v ? ba : b);
+        // A press previews the color of a toggle that is on. We do not hover in ImGuiCol_ButtonHovered, since a theme
+        // may make it resemble that color.
+        ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(*v ? ImGuiCol_ButtonActive : ImGuiCol_Button));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
+                              *v ? HoveredToggleColor() : ImGui::GetStyleColorVec4(ImGuiCol_FrameBgHovered));
     }
 
     bool ret = ImGui::Button(icon, sz);
@@ -388,7 +393,7 @@ bool IconButton(const char *icon, bool *v, const ImVec2 &size)
         *v = !*v;
 
     if (toggle)
-        ImGui::PopStyleColor(3);
+        ImGui::PopStyleColor(2);
 
     return ret;
 }
@@ -421,8 +426,9 @@ bool FlatButton(const char *label, bool active, const ImVec2 &size)
     // clearing ImGuiCol_Button is not enough: the theme sets a nonzero FrameBorderSize, which Button() draws
     // in ImGuiCol_Border regardless of the fill color
     ImGui::PushStyleVar(ImGuiStyleVar_FrameBorderSize, 0.f);
-    ImGui::PushStyleColor(ImGuiCol_Button, active ? ImGui::GetColorU32(ImGuiCol_FrameBg) : IM_COL32(0, 0, 0, 0));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImGui::GetColorU32(ImGuiCol_ButtonHovered, active ? 0.75f : 0.5f));
+    ImGui::PushStyleColor(ImGuiCol_Button, active ? ImGui::GetColorU32(ImGuiCol_ButtonActive) : IM_COL32(0, 0, 0, 0));
+    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, active ? ImGui::GetColorU32(HoveredToggleColor())
+                                                         : ImGui::GetColorU32(ImGuiCol_ButtonHovered, 0.5f));
     ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImGui::GetColorU32(ImGuiCol_ButtonActive, 0.75f));
     bool ret = ImGui::Button(label, size);
     ImGui::PopStyleColor(3);
