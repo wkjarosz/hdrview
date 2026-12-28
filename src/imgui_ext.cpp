@@ -597,7 +597,8 @@ bool AddDashedPolyline(ImDrawList *draw_list, const float2 *points, int count, I
 void DrawResizeHandle(ImDrawList *draw_list, const float2 &at, float radius)
 {
     draw_list->AddCircleFilled(at, radius, IM_COL32_WHITE);
-    draw_list->AddCircleFilled(at, radius - 1.5f, IM_COL32(0, 122, 255, 255));
+    // every theme sets this color to its accent, which must be opaque over the image
+    draw_list->AddCircleFilled(at, radius - 1.5f, ImGui::GetColorU32(ImGuiCol_SliderGrabActive) | IM_COL32_A_MASK);
 }
 
 bool DrawMarquee(ImDrawList *draw_list, const Box2f &rect, float offset, float handle_radius)

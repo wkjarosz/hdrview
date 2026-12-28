@@ -315,7 +315,7 @@ std::vector<std::pair<float2, float2>> DashedPolyline(const float2 *points, int 
 bool AddDashedPolyline(ImDrawList *draw_list, const float2 *points, int count, ImU32 color, bool closed,
                        float thickness, float dash, float offset = 0.f);
 
-/// Draws the round handle that resizes a shape or the selection.
+/// Draws the round handle that resizes a shape or the selection, in the theme's accent color.
 void DrawResizeHandle(ImDrawList *draw_list, const float2 &at, float radius);
 
 /// Draws a selection's outline, white dashes over a black line; returns whether any dashes are visible.
