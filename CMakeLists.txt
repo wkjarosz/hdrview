@@ -476,9 +476,20 @@ set(HELLOIMGUI_CPM_OPTIONS
     "FT_DISABLE_BROTLI ON"
     "FT_DISABLE_BZIP2 ON"
 )
-# Dear ImGui must be the docking-branch copy hello_imgui vendors, so an installed one (typically the release
+# Dear ImGui must be a docking-branch copy that hello_imgui builds, so an installed one (typically the release
 # branch, without docking) can't stand in; hide it, or hello_imgui refuses to build its own once it sees one
 set(CMAKE_DISABLE_FIND_PACKAGE_imgui ON)
+# hello_imgui v1.93.100 vendors Dear ImGui 1.93.0, which can assert when a modal opens at a fractional framebuffer
+# scale, so we supply 1.93.1. Remove this once hello_imgui vendors 1.93.1 or later. The package is not named "imgui",
+# because CPM would then make find_package(imgui) succeed.
+CPMAddPackage(
+  NAME dear_imgui
+  GITHUB_REPOSITORY ocornut/imgui
+  GIT_TAG v1.93.1-docking
+  GIT_SHALLOW TRUE
+  DOWNLOAD_ONLY YES
+)
+set(HELLOIMGUI_IMGUI_SOURCE_DIR "${dear_imgui_SOURCE_DIR}")
 if(HDRVIEW_BUILD_GUI_TESTS AND NOT EMSCRIPTEN)
   # fetches imgui_test_engine and links it into the shared `imgui` target, for hdrview_gui_tests below
   list(APPEND HELLOIMGUI_CPM_OPTIONS "HELLOIMGUI_WITH_TEST_ENGINE ON")
@@ -511,7 +522,7 @@ else()
   message(FATAL_ERROR "Could not find or download hello_imgui library.")
 endif()
 
-# Must track the Dear ImGui that hello_imgui vendors: implot draws through ImDrawList directly, and
+# Must track the Dear ImGui version above: implot draws through ImDrawList directly, and
 # IMGUI_DISABLE_OBSOLETE_FUNCTIONS (set above) deletes superseded overloads instead of keeping shims.
 CPMAddPackage("gh:epezent/implot#819f200639455a58b6b3d4156b70e4271aeb2d00")
 if(NOT implot_ADDED)
