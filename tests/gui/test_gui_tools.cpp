@@ -464,7 +464,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
     };
 
     // On a touch screen the first finger of a pinch is a press until the second one lands, so every tool must undo
-    // what that press did. A stroke that has gone on for a while stays.
+    // what that press did. A stroke that has gone on for a while stays. The brush is not drawn during the pinch.
     t           = IM_REGISTER_TEST(engine, "tools", "a pinch leaves nothing behind from its first finger");
     t->TestFunc = [](ImGuiTestContext *ctx)
     {
@@ -478,8 +478,13 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                                  app->set_selection(Box2i{int2{0}});
                              }};
 
+        // the number of vertices drawn over the image in the last frame
+        auto overlay = []
+        { return static_cast<ImGuiViewportP *>(ImGui::GetMainViewport())->BgFgDrawLists[0]->VtxBuffer.Size; };
+        int while_pressed = 0, while_pinching = 0;
+
         // presses at one point and drags a little, as a finger does, then lands a second finger and spreads the two
-        auto pinch = [ctx, app](float held)
+        auto pinch = [&](float held)
         {
             const float2 center{ImGui::GetMainViewport()->GetCenter()}, half{50.f, 0.f};
             auto         finger = [](int id, float2 p, ImGuiTouchPhase phase)
@@ -495,12 +500,15 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             ctx->MouseMoveToPos(ImVec2(center - half));
             finger(1, center - half, ImGuiTouchPhase_Began);
             ctx->SleepNoSkip(held, 1.f / 30.f);
+            ctx->Yield();
+            while_pressed = overlay();
             finger(2, center + half, ImGuiTouchPhase_Began);
             ctx->Yield();
             ctx->MouseUp(ImGuiMouseButton_Left);
             finger(1, center - 1.5f * half, ImGuiTouchPhase_Moved);
             finger(2, center + 1.5f * half, ImGuiTouchPhase_Moved);
             ctx->Yield(2);
+            while_pinching = overlay();
             finger(1, center - 1.5f * half, ImGuiTouchPhase_Ended);
             finger(2, center + 1.5f * half, ImGuiTouchPhase_Ended);
             ctx->Yield(3);
@@ -519,6 +527,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         colors.foreground          = float4{0.25f, 0.5f, 1.f, 1.f};
         colors.foreground_exposure = 3.f;
 
+        int without_tool = 0; // the overlay's vertices while pinching with the pan tool, which draws nothing
         for (int mode = 0; mode < MouseMode_COUNT; ++mode)
         {
             Tool &tool = app->toolbox()[mode];
@@ -569,8 +578,12 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                     ctx->ItemClick("//##Top_2123243/Apply");
                     IM_CHECK_EQ(img->history.size(), 1);
                 }
+                if (mode == MouseMode_PanZoom)
+                    without_tool = while_pinching;
                 if (mode == MouseMode_Brush)
                 {
+                    IM_CHECK_GT(while_pressed, without_tool);
+                    IM_CHECK_EQ(while_pinching, without_tool);
                     pinch(0.6f);
                     IM_CHECK_EQ(img->history.size(), 1);
                 }

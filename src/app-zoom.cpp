@@ -306,6 +306,7 @@ void HDRViewApp::handle_mouse_interaction()
     clip_rect                   = viewport;
     const ImGuiTouchPinch pinch = ImGuiTouch::RectPinch(ImHashStr("ViewportPinch"), viewport.Min, viewport.Max);
     clip_rect                   = saved;
+    m_pinching                  = pinch.Active || pinch.Ended;
     if (pinch.Active)
     {
         const float2 to    = vp_pos_at_app_pos(pinch.Center);
@@ -322,14 +323,13 @@ void HDRViewApp::handle_mouse_interaction()
     }
 
     // the selected tool processes this frame's input
-    auto update_tool = [this, &pinch]
+    auto update_tool = [this]
     {
         // A dialog may edit the image, so we first finish what the tool has in progress. We do not for a menu or
         // popup: the tool's own options open them, and an action chosen from one finishes the tool if it edits.
         if (ImGui::GetTopMostPopupModal())
             m_toolbox.finish();
         ToolContext ctx = tool_context();
-        ctx.hovered &= !pinch.Active && !pinch.Ended;
         m_toolbox.current().update(ctx);
     };
 

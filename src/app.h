@@ -915,6 +915,7 @@ private:
     bool2  m_clip_warnings{false, false};
     float2 m_clip_range{0.f, 1.f};
     Box2i  m_roi{int2{0}}, m_roi_live{int2{0}};
+    bool   m_pinching = false; ///< Whether two fingers move the view, so that the selected tool ignores them
 
     RolloffSettings m_rolloff_settings;
     Rolloff         m_rolloff; ///< The result of the last update_rolloff(), which the shader and tonemap_value() apply
