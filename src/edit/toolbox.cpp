@@ -261,7 +261,9 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
         ImGui::SetNextWindowPos(anchor, ImGuiCond_Always, pivot);
 
     const float pad       = palette_padding();
-    const bool  collapsed = palette.columns == 0;
+    // The size button changes palette.columns partway through the frame, so we use one value for the whole frame.
+    const int  columns   = palette.columns;
+    const bool collapsed = columns == 0;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, collapsed ? ImVec2(0.f, 0.f) : ImVec2(pad, pad));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.f, 1.f));
     // Dear ImGui makes a window taller than its title bar by the rounding of its corners, less one pixel
@@ -275,6 +277,11 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
     ImGui::PushFont(nullptr, 0.75f * ImGui::GetStyle().FontSizeBase);
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
                         ImVec2(ImGui::GetStyle().FramePadding.x, 0.5f * (bar_height - ImGui::GetFontSize())));
+
+    // Dear ImGui fits a window to its previous frame's contents, which on the first collapsed frame are the buttons, so
+    // we set the collapsed size ourselves. The title bar stays as wide as a vertical palette of one column.
+    if (collapsed)
+        ImGui::SetNextWindowSize(ImVec2(ImGui::IconButtonSize().x + 2.f * pad, bar_height));
 
     // The stock title bar is the drag handle, and the "##" name hides its text. NoCollapse removes its arrow to
     // make room for the size button. AlwaysAutoResize fits the window to its buttons. NoDocking is required
@@ -290,10 +297,7 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
     ImGui::PopFont();
 
     draw_size_button(palette.columns, palette.vertical);
-    if (collapsed)
-        // the title bar stays as wide as a vertical palette of one column
-        ImGui::Dummy(ImVec2(ImGui::IconButtonSize().x + 2.f * pad, 0.f));
-    else if (open)
+    if (open && !collapsed)
     {
         // The gap is a whole number of pixels, since ImGui truncates the layout cursor to integers. ItemSpacing sets
         // the gap down a column, and SameLine() across a row.
@@ -301,7 +305,7 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, gap));
 
         // The tool buttons run along the palette, one or two across. The color wells follow, as wide as the palette.
-        const int across = std::max(1, palette.columns);
+        const int across = columns;
         const int along  = (MouseMode_COUNT + across - 1) / across;
         ImGui::BeginGroup();
         for (int i = 0; i < MouseMode_COUNT; ++i)
