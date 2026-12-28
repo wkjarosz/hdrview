@@ -328,6 +328,65 @@ static void apply_hdrview_light_theme()
     colors[ImGuiCol_ModalWindowDimBg]          = ImVec4(0.00f, 0.00f, 0.00f, 0.59f);
 }
 
+/// The blue-gray palette and orange accent of Momo Light, a Blender theme based on Modo.
+/** Momo Light draws light text on its darkest panels. We have one text color, so we leave those panels out. */
+static void apply_momo_light_theme()
+{
+    apply_hdrview_light_theme();
+
+    ImGuiStyle &style        = ImGui::GetStyle();
+    style.TabBarOverlineSize = 2.f;
+
+    ImVec4 *colors                             = style.Colors;
+    colors[ImGuiCol_Text]                      = rgb(0x212121);
+    colors[ImGuiCol_TextDisabled]              = rgb(0x212121, 0.5f);
+    colors[ImGuiCol_WindowBg]                  = rgb(0x9098a0);
+    colors[ImGuiCol_ChildBg]                   = rgb(0x8c949c);
+    colors[ImGuiCol_PopupBg]                   = rgb(0xa1aab3);
+    colors[ImGuiCol_Border]                    = rgb(0x343434, 0.6f);
+    colors[ImGuiCol_BorderShadow]              = rgb(0xffffff, 0.02f);
+    colors[ImGuiCol_FrameBg]                   = rgb(0xa1abb5);
+    colors[ImGuiCol_FrameBgHovered]            = rgb(0xc3ced9);
+    colors[ImGuiCol_FrameBgActive]             = rgb(0x899199);
+    colors[ImGuiCol_TitleBg]                   = rgb(0x737980);
+    colors[ImGuiCol_TitleBgActive]             = rgb(0x737980);
+    colors[ImGuiCol_TitleBgCollapsed]          = rgb(0x737980);
+    colors[ImGuiCol_MenuBarBg]                 = rgb(0x7c848c);
+    colors[ImGuiCol_ScrollbarGrab]             = rgb(0x606060);
+    colors[ImGuiCol_ScrollbarGrabHovered]      = rgb(0x505050);
+    colors[ImGuiCol_ScrollbarGrabActive]       = orange_accent.pure;
+    colors[ImGuiCol_CheckMark]                 = rgb(0x212121);
+    colors[ImGuiCol_CheckboxSelectedBg]        = orange_accent.pure;
+    colors[ImGuiCol_SliderGrab]                = rgb(0x606060);
+    colors[ImGuiCol_SliderGrabActive]          = orange_accent.pure;
+    colors[ImGuiCol_Button]                    = rgb(0xa1aab3);
+    colors[ImGuiCol_ButtonHovered]             = rgb(0xc3ced9);
+    colors[ImGuiCol_ButtonActive]              = orange_accent.pure;
+    colors[ImGuiCol_Header]                    = rgb(0xf49c1c, 0.75f);
+    colors[ImGuiCol_HeaderHovered]             = orange_accent.pure;
+    colors[ImGuiCol_HeaderActive]              = rgb(0xffa828);
+    colors[ImGuiCol_Separator]                 = rgb(0x737980);
+    colors[ImGuiCol_SeparatorActive]           = orange_accent.pure;
+    colors[ImGuiCol_ResizeGripActive]          = orange_accent.pure;
+    colors[ImGuiCol_InputTextCursor]           = rgb(0x212121);
+    colors[ImGuiCol_Tab]                       = rgb(0x737980);
+    colors[ImGuiCol_TabHovered]                = rgb(0xa1abb5);
+    colors[ImGuiCol_TabSelected]               = rgb(0x9098a0);
+    colors[ImGuiCol_TabSelectedOverline]       = orange_accent.pure;
+    colors[ImGuiCol_TabDimmed]                 = rgb(0x737980);
+    colors[ImGuiCol_TabDimmedSelected]         = rgb(0x9098a0);
+    colors[ImGuiCol_TabDimmedSelectedOverline] = orange_accent.pure;
+    colors[ImGuiCol_DockingPreview]            = orange_accent.pure;
+    colors[ImGuiCol_DockingEmptyBg]            = rgb(0x737980);
+    colors[ImGuiCol_TableHeaderBg]             = rgb(0x7c848c);
+    colors[ImGuiCol_TableRowBgAlt]             = rgb(0xffffff, 0.06f);
+    colors[ImGuiCol_TextLink]                  = rgb(0x0a4a8a);
+    colors[ImGuiCol_TextSelectedBg]            = rgb(0x6fa9e6);
+    colors[ImGuiCol_DragDropTarget]            = orange_accent.pure;
+    colors[ImGuiCol_NavCursor]                 = orange_accent.pure;
+    colors[ImGuiCol_NavWindowingHighlight]     = orange_accent.pure;
+}
+
 /// The colors of Blender's light theme.
 /** Blender draws light text on its dark text fields. We have one text color, so ours are as light as its number fields.
  */
@@ -395,6 +454,8 @@ const char *Theme::name(int t)
         return "HDRView orange";
     else if (t == MOMO_THEME)
         return "HDRView orange (Momo)";
+    else if (t == MOMO_LIGHT_THEME)
+        return "HDRView orange (Momo light)";
     else if (t == BLENDER_DARK_THEME)
         return "Blender dark";
     else if (t == BLENDER_LIGHT_THEME)
@@ -425,6 +486,8 @@ static void apply(int theme)
         apply_hdrview_dark_theme(orange_accent);
     else if (theme == Theme::MOMO_THEME)
         apply_momo_theme();
+    else if (theme == Theme::MOMO_LIGHT_THEME)
+        apply_momo_light_theme();
     else if (theme == Theme::BLENDER_DARK_THEME)
         apply_blender_dark_theme();
     else if (theme == Theme::BLENDER_LIGHT_THEME)
