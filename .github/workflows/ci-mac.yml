@@ -75,15 +75,18 @@ jobs:
               os: macos-26-intel,
               preset: "macos-x86_64-cpm",
             }
-          - {
-              name: "macOS 26 Intel Local",
-              os: macos-26-intel,
-              preset: "macos-x86_64-local",
-            }
 
         buildtype: [Release, Debug]
 
     steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+
+      - name: Pin Homebrew to its last packages for Intel
+        if: contains(matrix.config.os, 'intel')
+        run: .github/scripts/pin-homebrew-core.sh
+
       - name: Install dependencies
         run: brew install --quiet ninja create-dmg dylibbundler libjpeg-turbo little-cms2 zlib aom dav1d libde265 x265 openjpeg openh264
 
@@ -99,14 +102,10 @@ jobs:
       # The image comes with Homebrew's brotli, whose headers in /usr/local/include, the first directory an Intel
       # runner's compiler searches by default, reach the build of the newer copy libjxl bundles. Unlinking takes them
       # out of the prefix and leaves the copy Homebrew's git loads through its curl, as release.yml does.
-      - name: Unlink the runner's brotli (Intel, non-local presets)
-        if: contains(matrix.config.os, 'intel') && !contains(matrix.config.preset, 'local')
+      - name: Unlink the runner's brotli (Intel)
+        if: contains(matrix.config.os, 'intel')
         run: |
           if brew list --formula -1 | grep -qx brotli; then brew unlink brotli; fi
-
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
 
       # One copy of the sources serves every job here: they depend on neither the preset nor the build type, and
       # a -local preset fetches a subset of a -cpm one. Only the job building the tests, which fetches all of
