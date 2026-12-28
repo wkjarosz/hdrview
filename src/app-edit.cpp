@@ -484,8 +484,8 @@ void HDRViewApp::draw_edit_command_dialog(EditCommand &cmd, bool &open)
         if (info.draws_subject_selector)
             draw_edit_subject_selector();
 
-        // The footer: the edit's scope and whether it is previewed, beside the buttons. We show Selection only only
-        // while there is a selection, since without one an edit covers the whole image.
+        // The footer: the edit's scope and whether it is previewed, beside the buttons. The "Selection only" checkbox
+        // appears only while there is a selection, since without one an edit covers the whole image.
         if (info.draws_subject_selector && m_roi.has_volume())
         {
             ImGui::Checkbox("Selection only", &m_edit_subject.selection_only);

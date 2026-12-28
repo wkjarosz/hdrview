@@ -1,6 +1,6 @@
 /** \file colorspace.h
-    This file holds color math that the shaders and C++ compile from one source: luminance-chroma decoding and
-    every transfer function HDRView reads or writes. See shim.h for the dialect.
+    Color math that the shaders and C++ compile from one source: luminance-chroma decoding and every transfer function
+    HDRView reads or writes. See shim.h for the dialect.
 
     The code is float only, since shading languages lack double. tests/test_colorspace.cpp checks these functions
     against published values, their inverses and their symmetries.

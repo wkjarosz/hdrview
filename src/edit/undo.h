@@ -35,10 +35,10 @@ public:
     /// What the Edit menu shows beside "Undo"/"Redo", e.g. "Invert".
     virtual std::string name() const = 0;
 
-    /// The bytes of pixel data this entry stores, whose total CommandHistory limits.
+    /// The bytes of pixel data this entry stores; CommandHistory limits their total.
     virtual size_t memory_usage() const { return 0; }
 
-    /// Whether this entry changes the image's pixels or windows, which only an annotation-only entry does not.
+    /// Whether this entry changes the image's pixels or windows; false only for an annotation-only entry.
     /**
         We can undo and redo an annotation-only entry even on an image whose pixels cannot be edited.
     */

@@ -81,7 +81,7 @@ float3x3 envmap_rotation(float yaw, float pitch, float roll);
 /// The yaw, pitch and roll of \p rotation, with pitch in [-pi/2, pi/2]; the inverse of envmap_rotation().
 /**
     At a pitch of a quarter turn, yaw and roll rotate about the same axis and only their sum or difference is
-    determined. We then return \p roll as the roll and assign the rest to the yaw.
+    determined. This then returns \p roll as the roll and assigns the rest to the yaw.
 */
 float3 envmap_euler(const float3x3 &rotation, float roll = 0.f);
 /// The shortest rotation, as a unit quaternion (x, y, z, w), taking unit direction \p from to unit direction \p to.

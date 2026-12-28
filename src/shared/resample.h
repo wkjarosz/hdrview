@@ -1,6 +1,6 @@
 /** \file resample.h
-    This file reads an image between its samples and past its edges, for the Shift and Bump to normal map edits on
-    the CPU and the image shader's previews of them on the GPU, from one source. See shim.h for the dialect.
+    Reading an image between its samples and past its edges, for the Shift and Bump to normal map edits on the CPU and
+    the image shader's previews of them on the GPU, from one source. See shim.h for the dialect.
 
     The two versions differ only in where the samples come from, which the includer defines before including this
     file:

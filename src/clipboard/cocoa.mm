@@ -7,7 +7,7 @@
 /** \file cocoa.mm
     \author Wojciech Jarosz
 
-    This file reads what macOS's pasteboard reports and clip does not: see declared_pasteboard_types().
+    What macOS's pasteboard reports and clip does not: see declared_pasteboard_types().
 */
 
 #include "clipboard/platform.h"

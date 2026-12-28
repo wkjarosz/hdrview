@@ -271,8 +271,8 @@ vector<string> shorten_names(const vector<string> &names)
         size_t short_begin = (size_t)begin_short_offset;
         size_t short_end   = std::max(long_name.size() - (size_t)end_short_offset, short_begin);
 
-        // No unique part remains, since every other name contains this one whole, so we use its file name,
-        // which is complete and needs no ellipsis.
+        // No unique part remains, because every other name contains this one whole. We use its file name instead, which
+        // is complete and needs no ellipsis.
         if (short_begin >= short_end)
         {
             short_names.emplace_back(get_filename(long_name));

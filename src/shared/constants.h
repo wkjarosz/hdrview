@@ -1,5 +1,5 @@
 /** \file constants.h
-    This file lists the enum values the image shader switches on, once for both languages; see shim.h.
+    The enum values the image shader switches on, listed once for both languages; see shim.h.
 
     In GLSL each entry defines an int constant and the enum types stand for int. In C++, where fwd.h defines
     the enums, each entry instead asserts that fwd.h agrees, so moving an enumerator there without moving it

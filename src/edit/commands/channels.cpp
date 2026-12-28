@@ -26,8 +26,8 @@ namespace
 
 /// Every channel of \p img in the layer \p layer that ungrouping marked.
 /**
-    We return only marked channels, not every channel that stands alone: a channel whose name never formed a group
-    has no flag to clear, and an undo would then set one.
+    Returns only marked channels, not every channel that stands alone: a channel whose name never formed a group has no
+    flag to clear, and an undo would then set one.
 */
 std::vector<int> ungrouped_in_layer(const ImagePtr &img, const std::string &layer)
 {

@@ -15,8 +15,8 @@ bool is_float_psd_image(std::istream &is) noexcept;
 
 /// The composite image of a 32-bit PSD, the layers already merged as the file stores them; throws on error.
 /**
-    We read only what Photoshop writes for a composite: raw or run-length coded planar channels, in grayscale or
-    RGB. We throw for any other combination instead of guessing, since we have no example of one.
+    Reads only what Photoshop writes for a composite: raw or run-length coded planar channels, in grayscale or RGB.
+    Throws for any other combination instead of guessing, since we have no example of one.
 */
 std::vector<ImagePtr> load_float_psd_image(std::istream &is, std::string_view filename,
                                            const ImageLoadOptions &opts = {});

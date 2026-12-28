@@ -234,9 +234,9 @@ public:
 
     /// Filter the subject's channels of \p img, likewise on a worker, as one undoable step.
     /**
-        \p filter produces one rectangle but receives the whole channel, since its kernel reads past the
-        rectangle's edges, and the channel's position in the subject, so a group's R, G, B, A arrive as 0, 1, 2,
-        3. This returns after starting the work; a canceled filter changes nothing.
+        \p filter produces one rectangle but receives the whole channel, because its kernel reads past the rectangle's
+        edges. It also receives the channel's position in the subject: a group's R, G, B, A arrive as 0, 1, 2, 3. This
+        returns after starting the work; a canceled filter changes nothing.
     */
     void modify_channels_async(const ImagePtr &img, const std::string &name, const EditSubject &subject,
                                const ChannelFilter &filter);
@@ -520,7 +520,7 @@ public:
     /// The color the viewport draws behind the image, for the edits that composite against it.
     float4 background_color() const { return m_bg_color; }
 
-    /// The image the last cut or copy stored; null until one of them has run. Paste writes it back.
+    /// The image the last cut or copy stored, which paste writes back; null until one of them has run.
     ConstImagePtr clipboard() const { return m_clipboard; }
     void          set_clipboard(ImagePtr img) { m_clipboard = std::move(img); }
 

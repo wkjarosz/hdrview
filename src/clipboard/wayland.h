@@ -7,7 +7,7 @@
 /** \file wayland.h
     \author Wojciech Jarosz
 
-    This file implements the Wayland clipboard through HDRView's own wl_data_source.
+    The Wayland clipboard, through HDRView's own wl_data_source.
 */
 
 #pragma once

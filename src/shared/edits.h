@@ -1,6 +1,6 @@
 /** \file edits.h
-    This file defines the point-wise edits, which map a pixel's samples to new values independently of its
-    neighbors. The edit commands apply them and the image shader previews them. See shim.h for the dialect.
+    The point-wise edits, which map a pixel's samples to new values independently of its neighbors. The edit commands
+    apply them and the image shader previews them. See shim.h for the dialect.
 
     An edit is an op, one of the EDIT_ constants below, with parameters in two vectors and two matrices. A
     per-sample op maps each of the subject's samples independently, given the sample's channel index; a color op
@@ -486,8 +486,8 @@ SHARED_FN float line_coverage(vec2 a, vec2 b, float width, float grow, float rou
 
 /// The coverage of the pixel centered at \p p by a line's stroke and by its fill, in that order.
 /**
-    The stroke is the line grown by \p stroke on all sides. We return a stroke coverage of 0 when \p stroke is 0,
-    because line_coverage() of the line grown by 0 equals the fill's coverage.
+    The stroke is the line grown by \p stroke on all sides. Returns a stroke coverage of 0 when \p stroke is 0, because
+    line_coverage() of the line grown by 0 equals the fill's coverage.
 */
 SHARED_FN vec2 line_coverages(vec2 a, vec2 b, float width, float stroke, float roundness, vec2 p)
 {
@@ -514,8 +514,8 @@ SHARED_FN float line_sample(float v, int slot, float stroke_cover, float fill_co
 /// The normal of a height field at a sample, from its height \p h there and at the next sample across and down.
 /**
     The surface z = h(x, y) has normal (-dh/dx, -dh/dy, 1) with y up, and the image's y runs down, so with green
-    pointing up the slope down the image keeps its sign. \p scale scales the slopes across and down, its second
-    negated for green pointing down. We return the normal encoded in [0, 1], where flat is (0.5, 0.5, 1).
+    pointing up the slope down the image keeps its sign. \p scale scales the slopes across and down, its second negated
+    for green pointing down. Returns the normal encoded in [0, 1], where flat is (0.5, 0.5, 1).
 */
 SHARED_FN vec3 bump_normal(float h, float h_across, float h_down, vec2 scale)
 { return normalize(vec3(-scale.x * (h_across - h), scale.y * (h_down - h), 1.0f)) * 0.5f + 0.5f; }

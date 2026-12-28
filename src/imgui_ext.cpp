@@ -1777,8 +1777,8 @@ bool ToneCurveDrag(float2 &position, float2 *pressed_at)
 
 void EndToneCurvePlot()
 {
-    // Squaring the plot area usually reduces the height, since the tick labels at the left are wider than those
-    // at the bottom are tall, so this may be negative.
+    // Squaring the plot area usually reduces the height, because the tick labels at the left are wider than those at
+    // the bottom are tall. The correction may therefore be negative.
     const ImVec2 area = ImPlot::GetPlotSize();
     if (area.x > 0.f && area.y > 0.f)
         s_tone_extra = std::clamp(s_tone_extra + (area.x - area.y), -0.5f * s_tone_width, s_tone_width);

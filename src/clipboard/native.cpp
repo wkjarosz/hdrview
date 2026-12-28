@@ -7,7 +7,7 @@
 /** \file native.cpp
     \author Wojciech Jarosz
 
-    This file implements the system clipboard on macOS, Windows and Linux; see platform.h.
+    The system clipboard on macOS, Windows and Linux; see platform.h.
 
     On macOS, Windows and X11 we use dacap/clip and store each encoded file under the platform's name for its type.
     macOS's pasteboard and X11's selection store those bytes unchanged, so clip's set_data() and get_data() suffice.

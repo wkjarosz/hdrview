@@ -7,8 +7,7 @@
 /** \file clipboard.h
     \author Wojciech Jarosz
 
-    This file wraps the system clipboard, which holds an image as an encoded file, such as a PNG, that HDRView's own
-    loaders read.
+    The system clipboard, which holds an image as an encoded file, such as a PNG, that HDRView's own loaders read.
 */
 
 #pragma once

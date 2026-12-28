@@ -1,6 +1,6 @@
 /** \file envmap_sample.h
-    This file reads an environment map by direction, for the remap edits on the CPU and the image shader's preview of
-    them on the GPU, from one source. See shim.h for the dialect.
+    Reading an environment map by direction, for the remap edits on the CPU and the image shader's preview of them on
+    the GPU, from one source. See shim.h for the dialect.
 
     The two versions differ only in where the texels come from, which the includer defines before including this file:
     - `EnvValue`, the result of one texel read: one channel's float on the CPU, the four shown channels' vec4 on the

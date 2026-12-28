@@ -7,8 +7,7 @@
 /** \file platform.h
     \author Wojciech Jarosz
 
-    This private header declares the platform-specific clipboard implementations: native.cpp, with cocoa.mm on
-    macOS, and web.cpp.
+    Private: the platform-specific clipboard implementations, which are native.cpp, with cocoa.mm on macOS, and web.cpp.
 */
 
 #pragma once

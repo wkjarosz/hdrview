@@ -250,10 +250,10 @@ static optional<double> setup_display_range_axis(const Box1d &sdr_x, double ceil
     so they appear in the gap between the bracket's two runs.
 
     A boundary outside the plot gets no leg, and that side's run extends to the edge, which shows that the band
-    continues. Two cases fall outside. Display 0 is just outside, since the axis starts slightly above zero, so
-    we move a boundary that is nearly inside to the edge instead of dropping it. The headroom ceiling is far
-    outside on the linear and sRGB scales, which end a fixed distance past white, so they cannot show a
-    ceiling once the display has real headroom.
+    continues. Two cases fall outside. Display 0 is just outside, because the axis starts slightly above zero. We move a
+    boundary that is nearly inside to the edge instead of dropping it. The headroom ceiling is far outside on the linear
+    and sRGB scales, which end a fixed distance past white, so they cannot show a ceiling once the display has real
+    headroom.
 
     Call between BeginPlot and EndPlot. This takes plot-space x and follows the axis's side and direction, so
     it respects the bottom axis's Invert and Opposite.

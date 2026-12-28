@@ -1,6 +1,6 @@
 /** \file pipeline.h
-    This file defines the steps the image shader applies to every pixel, compiled into the shader and into C++ from
-    one source; see shim.h for the dialect.
+    The steps the image shader applies to every pixel, compiled into the shader and into C++ from one source; see shim.h
+    for the dialect.
 
     Colors here are premultiplied by alpha, as Image::finalize() stores them. Only the colormap lookup differs: the
     shader reads a texture and C++ calls Colormap::sample(), so tonemap() takes the color the caller looked up at
@@ -99,11 +99,11 @@ SHARED_FN vec4 tonemap(vec4 color, Tonemap_ mode, float gamma, vec3 colormap_sRG
 
 /// Where the highlight rolloff leaves the identity, in stops above SDR white; see rolloff_stops().
 /**
-    The knee is half the gap between \p peak and \p ceiling below the ceiling. BT.2390's EETF (now in BT.2408
-    Annex 5) puts it there, at 1.5 times the target less half the source peak in PQ, and it is the highest knee from
-    which a Hermite with slope 1 stays monotone. In stops of SDR white instead of PQ, it lands within a tenth of a
-    stop of the same place for the headrooms and peaks of real displays, without absolute luminance. Without a peak,
-    or with one under the ceiling, there is nothing to roll off, and we return a knee above any input.
+    The knee is ceiling - (peak - ceiling) / 2. BT.2390's EETF (now in BT.2408 Annex 5) puts it there, at 1.5 times the
+    target less half the source peak in PQ, and it is the highest knee from which a Hermite with slope 1 stays monotone.
+    In stops of SDR white instead of PQ, it lands within a tenth of a stop of the same place for the headrooms and peaks
+    of real displays, without absolute luminance. Without a peak, or with one under the ceiling, there is nothing to
+    roll off, and this returns a knee above any input.
 */
 SHARED_FN float rolloff_knee(float ceiling, bool has_peak, float peak)
 {

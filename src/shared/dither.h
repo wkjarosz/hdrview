@@ -1,6 +1,6 @@
 /** \file dither.h
-    This file defines the noise HDRView adds before quantizing, which the shaders and C++ compile from one source;
-    see shim.h for the dialect.
+    The noise HDRView adds before quantizing, which the shaders and C++ compile from one source; see shim.h for the
+    dialect.
 
     Both languages read a blue-noise texture of 8-bit ranks, the shaders through a sampler and C++ through
     dither_texture_data(). These functions convert a rank into noise.

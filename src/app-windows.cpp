@@ -509,8 +509,8 @@ void HDRViewApp::draw_statistics_window()
 
         float col_w   = ImGui::PE::ColumnWidth(1);
         float spacing = ImGui::GetStyle().ItemInnerSpacing.x;
-        // GetFontSize(), not GetFrameHeight(), since the child rows are compact (FramePadding.y == 0), so their
-        // ChannelValuesRow swatch slot is FontSize wide, while this row has the current padding
+        // The child rows are compact (FramePadding.y == 0), so their ChannelValuesRow swatch slot is FontSize wide.
+        // This row has the current padding, so we use GetFontSize() instead of GetFrameHeight() to match them.
         float sz = ImGui::GetFontSize();
         // two inter-item gaps (X to Y, Y to the close slot), and always the swatch-sized slot ChannelValuesRow
         // reserves, so the X/Y boxes end at the same place with or without show_delete

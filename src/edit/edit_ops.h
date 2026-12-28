@@ -40,7 +40,7 @@ int premultiplying_alpha_slot(const Image &img);
 
 /// The groups of \p img an edit acts on: the selected ones, or \p pointed_at alone when it is outside them.
 /**
-    If no group of \p img is selected, we return the group the viewport shows.
+    Returns the group the viewport shows if no group of \p img is selected.
 */
 std::vector<int> target_groups(const ConstImagePtr &img, int pointed_at = -1);
 

@@ -1,7 +1,7 @@
 /** \file envmap.h
-    This file defines the environment map mappings between the sphere and a rectangle in both directions, the motion
-    of a point across a mapping, and the spherical harmonics and Gaussian sample set of the environment-map edits.
-    The edits and the image shader's previews compile from this one source; see shim.h for the dialect.
+    The environment map mappings between the sphere and a rectangle in both directions, the motion of a point across a
+    mapping, and the spherical harmonics and Gaussian sample set of the environment-map edits. The edits and the image
+    shader's previews compile from this one source; see shim.h for the dialect.
 
     A mapping is one of the ENVMAP_ constants below, the values of EnvMapping in src/edit/envmap.h. An image point is
     in [0,1]^2 and a direction is on the unit sphere, with y up. tests/test_envmap.cpp checks every mapping against

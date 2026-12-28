@@ -7,7 +7,7 @@
 /** \file web.cpp
     \author Wojciech Jarosz
 
-    This file implements the browser's clipboard for the web build; see platform.h.
+    The browser's clipboard for the web build; see platform.h.
 
     A page reads the clipboard two ways. After Ctrl/Cmd+V, the page's paste event delivers the image without a
     prompt. From a menu, the asynchronous navigator.clipboard.read() delivers it, which may first prompt for

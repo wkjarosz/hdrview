@@ -25,8 +25,8 @@ ToolPtr make_ruler_tool();
 
 /// The context for a tool's edit: the visible group, limited to the selection and \p reach.
 /**
-    We return nullopt when the two share no pixel, because an empty rectangle means "no selection", and the edit
-    would then cover the whole image.
+    Returns nullopt when the two share no pixel, because an empty rectangle means "no selection", and the edit would
+    then cover the whole image.
 */
 std::optional<EditContext> edit_within(const ToolContext &ctx, Box2i reach);
 
