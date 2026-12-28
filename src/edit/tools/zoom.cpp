@@ -8,8 +8,6 @@
 #include "fonts.h"
 #include "imgui_ext.h"
 
-#include <hello_imgui/hello_imgui.h>
-
 #include <cmath>
 #include <optional>
 
@@ -30,18 +28,26 @@ public:
         ctx.icon(m_info.icon.c_str());
         draw_fit_options(ctx);
 
-        ImGui::SameLine(0.f, k_group_gap * ImGui::GetStyle().ItemSpacing.x);
-        bool region = !m_scrubby;
-        draw_choice("Drag", region, ICON_MY_SCRUB, "Scrubby zoom: drag right to zoom in and left to zoom out.",
-                    ICON_MY_SELECT, "Drag a box around the region to zoom to.");
+        const float inner  = ImGui::GetStyle().ItemInnerSpacing.x;
+        bool        region = !m_scrubby;
+        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Drag");
+        ImGui::SameLine(0.f, inner);
+        ImGui::IconSwitch(
+            "Drag", region, {ICON_MY_SCRUB, ICON_MY_SELECT},
+            {"Scrubby zoom: drag right to zoom in and left to zoom out.", "Drag a box around the region to zoom to."});
         m_scrubby = !region;
 
-        ImGui::SameLine(0.f, k_group_gap * ImGui::GetStyle().ItemSpacing.x);
-        draw_choice("Scroll", *ctx.scroll_pans, ICON_MY_ZOOM_TOOL,
-                    "Under any tool, scrolling zooms the view, and Shift+scrolling pans it.", ICON_MY_PAN_ZOOM_TOOL,
-                    ImGui::GetIO().ConfigMacOSXBehaviors
-                        ? "Under any tool, scrolling pans the view, and pinching or Cmd+scrolling zooms it."
-                        : "Under any tool, scrolling pans the view, and pinching or Ctrl+scrolling zooms it.");
+        ImGui::SameLine();
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Scroll");
+        ImGui::SameLine(0.f, inner);
+        ImGui::IconSwitch("Scroll", *ctx.scroll_pans, {ICON_MY_ZOOM_TOOL, ICON_MY_PAN_ZOOM_TOOL},
+                          {"Under any tool, scrolling zooms the view, and Shift+scrolling pans it.",
+                           ImGui::GetIO().ConfigMacOSXBehaviors
+                               ? "Under any tool, scrolling pans the view, and pinching or Cmd+scrolling zooms it."
+                               : "Under any tool, scrolling pans the view, and pinching or Ctrl+scrolling zooms it."});
         return true;
     }
 
@@ -108,8 +114,11 @@ private:
         const bool is_auto    = fit.is_automatic();
         const bool has_window = ctx.edit.image && (fit.window != ViewWindow_Selection || ctx.edit.roi.has_volume());
 
+        const float  inner = ImGui::GetStyle().ItemInnerSpacing.x;
+        const ImVec2 to_label{0.f, -1.f}; // a button as wide as its label
+
         ImGui::BeginDisabled(!ctx.edit.image);
-        if (ImGui::Button("100%"))
+        if (ImGui::IconButton("100%", nullptr, to_label))
             ctx.zoom_to_100();
         ImGui::Tooltip("Show each image pixel as one screen pixel.");
         ImGui::EndDisabled();
@@ -117,29 +126,36 @@ private:
         ImGui::BeginDisabled(!has_window);
         for (bool fill : {false, true})
         {
-            ImGui::SameLine();
-            bool on = is_auto && fit.fill == fill;
-            if (ImGui::ToggleButton(fill ? "Fill" : "Fit", &on))
+            ImGui::SameLine(0.f, inner);
+            const bool was_on = is_auto && fit.fill == fill;
+            bool       on     = was_on;
+            if (ImGui::IconButton(fill ? "Fill" : "Fit", &on, to_label))
             {
-                if (is_auto)
-                    fit.set_automatic(fill, fit.window);
+                if (!ImGui::GetIO().KeyShift)
+                    ctx.fit_view(fit.window, fill); // once, which turns off the automatic command
+                else if (was_on)
+                    fit.cancel();
                 else
-                    ctx.fit_view(fit.window, fill);
+                    fit.set_automatic(fill, fit.window);
                 fit.fill = fill;
             }
-            ImGui::Tooltip(fill ? "Cover the whole viewport with the window at right, cropping what extends past it."
-                                : "Show all of the window at right in the viewport.");
+            ImGui::Tooltip(fill ? "Cover the whole viewport with the window at right, cropping what extends past it. "
+                                  "Shift+click to turn this on or off as the automatic mode."
+                                : "Show all of the window at right in the viewport. "
+                                  "Shift+click to turn this on or off as the automatic mode.");
         }
         ImGui::EndDisabled();
 
-        ImGui::SameLine();
-        ImGui::SetNextItemWidth(HelloImGui::EmSize(9.f));
+        ImGui::SameLine(0.f, inner);
+        // wide enough for the longest name and the arrow
+        ImGui::SetNextItemWidth(ImGui::CalcTextSize("Display window").x + 2.f * ImGui::GetStyle().FramePadding.x +
+                                ImGui::GetFrameHeight());
         if (ImGui::Combo("##FitWindow", &fit.window, "Display window\0Data window\0Selection\0") && is_auto)
             fit.set_automatic(fit.fill, fit.window);
         ImGui::Tooltip("What Fit and Fill show.");
 
-        ImGui::SameLine();
-        if (bool on = is_auto; ImGui::ToggleButton("Auto", &on))
+        ImGui::SameLine(0.f, inner);
+        if (bool on = is_auto; ImGui::IconButton("Auto", &on, to_label))
         {
             if (on)
                 fit.set_automatic(fit.fill, fit.window);
@@ -149,24 +165,6 @@ private:
         ImGui::Tooltip("Repeat the last Fit or Fill as the image or viewport changes, until you pan or zoom.");
     }
 
-    /// Draw a label and two icon buttons, of which the one that \p second selects is highlighted.
-    static void draw_choice(const char *label, bool &second, const char *icon0, const char *tooltip0, const char *icon1,
-                            const char *tooltip1)
-    {
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted(label);
-        for (bool is_second : {false, true})
-        {
-            ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
-            bool on = second == is_second;
-            if (ImGui::IconButton(fmt::format("{}##{}{}", is_second ? icon1 : icon0, label, int(is_second)).c_str(),
-                                  &on))
-                second = is_second;
-            ImGui::Tooltip(is_second ? tooltip1 : tooltip0);
-        }
-    }
-
-    static constexpr float k_group_gap = 3.f; ///< The space between groups of options, relative to the item spacing
     /// How far a scrubby drag moves, in logical pixels, to double or halve the zoom.
     static constexpr float k_pixels_per_doubling = 100.f;
 

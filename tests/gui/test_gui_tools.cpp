@@ -509,7 +509,13 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             IM_CHECK(approx(app->pixel_at_app_pos(at), pinned, 1e-2f));
         }
 
-        ctx->ItemClick(("//##Top_2123243/" + std::string(ICON_MY_SCRUB) + "##Drag0").c_str());
+        const std::string scrub  = "//##Top_2123243/" + std::string(ICON_MY_SCRUB) + "##Drag0";
+        const std::string region = "//##Top_2123243/" + std::string(ICON_MY_SELECT) + "##Drag1";
+        // the two halves of the switch meet, sharing at most a border
+        const float gap = ctx->ItemInfo(region.c_str()).RectFull.Min.x - ctx->ItemInfo(scrub.c_str()).RectFull.Max.x;
+        IM_CHECK_LE(gap, 0.f);
+        IM_CHECK_GE(gap, -2.f);
+        ctx->ItemClick(scrub.c_str());
         for (float direction : {1.f, -1.f})
         {
             app->set_zoom(3.f);
@@ -525,7 +531,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
 
         // The region's center moves to the viewport's, and its tighter side fills the viewport, in every flip. Escape
         // abandons a region.
-        ctx->ItemClick(("//##Top_2123243/" + std::string(ICON_MY_SELECT) + "##Drag1").c_str());
+        ctx->ItemClick(region.c_str());
         FlipState flip;
         for (int f = 0; f < 4; ++f)
         {
@@ -551,7 +557,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
     };
 
     // Fit shows all of a window and Fill covers the viewport with it, both centered, from the options bar and from the
-    // View menu. Auto repeats the last of them after the view changes, until the user zooms.
+    // View menu. Auto repeats one of them after the view changes, until the user zooms.
     t           = IM_REGISTER_TEST(engine, "tools", "fit and fill frame each window, once or automatically");
     t->TestFunc = [](ImGuiTestContext *ctx)
     {
@@ -613,7 +619,38 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             }
         }
 
-        // Auto starts with the last button used, and then follows the other options
+        // Shift+click turns Auto on for a button, and off again; a plain click also turns it off
+        auto shift_click = [ctx](const char *button)
+        {
+            ctx->KeyDown(ImGuiMod_Shift);
+            ctx->ItemClick(button);
+            ctx->KeyUp(ImGuiMod_Shift);
+        };
+        for (bool fill : {false, true})
+            for (bool plain : {false, true})
+            {
+                const char *button = fill ? "Fill" : "Fit";
+                shift_click(fill ? "Fit" : "Fill"); // the other one, which this one replaces
+                shift_click(button);
+                disturb();
+                IM_CHECK(frames(selection, fill));
+                if (plain)
+                    ctx->ItemClick(button);
+                else
+                    shift_click(button);
+                disturb();
+                IM_CHECK(!frames(selection, fill));
+
+                // the Auto button repeats the last button used
+                ctx->ItemClick("Auto");
+                disturb();
+                IM_CHECK(frames(selection, fill));
+                ctx->ItemClick("Auto");
+                disturb();
+                IM_CHECK(!frames(selection, fill));
+            }
+
+        // a plain click also selects what Auto repeats
         for (bool fill : {false, true})
         {
             ctx->ItemClick(fill ? "Fill" : "Fit");
@@ -621,13 +658,10 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             disturb();
             IM_CHECK(frames(selection, fill));
             ctx->ItemClick("Auto");
-            disturb();
-            IM_CHECK(!frames(selection, fill));
         }
-        ctx->ItemClick("Auto");
-        ctx->ItemClick("Fit");
-        disturb();
-        IM_CHECK(frames(selection, false));
+
+        // an automatic mode follows the window
+        shift_click("Fit");
         ctx->ComboClick("##FitWindow/Data window");
         disturb();
         IM_CHECK(frames(data, false));

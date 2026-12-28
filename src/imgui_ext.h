@@ -96,6 +96,15 @@ ImVec2 IconSize();
 ImVec2 IconButtonSize();
 bool   IconButton(const char *icon, bool *v = nullptr, const ImVec2 &size = ImVec2(-1, -1));
 
+/// Two touching icon buttons that together form a switch: \p second says which of them is on.
+/**
+    \param id       Distinguishes the pair; the buttons' labels are their icons followed by "##", \p id, and 0 or 1
+    \param icons    The buttons' icons
+    \param tooltips The buttons' tooltips
+    \return         Whether the user changed \p second
+*/
+bool IconSwitch(const char *id, bool &second, const char *const (&icons)[2], const char *const (&tooltips)[2]);
+
 // A button with no background or border at rest (only a hover and press highlight), sized to fit its label
 // instead of a fixed square like IconButton. `active` fills the resting state with ImGuiCol_FrameBg to show it
 // as toggled on, without affecting the return value.

@@ -393,6 +393,29 @@ bool IconButton(const char *icon, bool *v, const ImVec2 &size)
     return ret;
 }
 
+bool IconSwitch(const char *id, bool &second, const char *const (&icons)[2], const char *const (&tooltips)[2])
+{
+    const bool  before    = second;
+    ImDrawList *draw_list = ImGui::GetWindowDrawList();
+    for (bool is_second : {false, true})
+    {
+        // the buttons share the border between them, and only the pair's outer corners are rounded
+        if (is_second)
+        {
+            // SameLine() takes a negative spacing to mean the default, so we move the cursor back instead
+            ImGui::SameLine(0.f, 0.f);
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() - ImGui::GetStyle().FrameBorderSize);
+        }
+        bool on = before == is_second;
+        draw_list->PushDrawFlag(is_second ? ImDrawFlags_RoundRight : ImDrawFlags_RoundLeft, true);
+        if (ImGui::IconButton(fmt::format("{}##{}{}", icons[is_second], id, int(is_second)).c_str(), &on))
+            second = is_second;
+        draw_list->PopDrawFlag();
+        ImGui::Tooltip(tooltips[is_second]);
+    }
+    return second != before;
+}
+
 bool FlatButton(const char *label, bool active, const ImVec2 &size)
 {
     // clearing ImGuiCol_Button is not enough: the theme sets a nonzero FrameBorderSize, which Button() draws
