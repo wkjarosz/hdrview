@@ -385,6 +385,15 @@ void from_linear(float *pixels, int3 size, TransferFunction tf);
 void convert_primaries(float *pixels, int3 size, const Chromaticities &src, const Chromaticities &dst,
                        AdaptationMethod m = AdaptationMethod_Bradford);
 
+/// Converts linear sRGB to Oklab, Ottosson's perceptual color space: the lightness L, then a and b.
+float3 linear_sRGB_to_Oklab(const float3 &rgb);
+/// Inverse of linear_sRGB_to_Oklab().
+float3 Oklab_to_linear_sRGB(const float3 &Lab);
+
+/// Turns the hue of an sRGB-encoded color by \p angle radians in Oklch, which keeps its perceived lightness.
+/** Where the result is outside the sRGB gamut, we reduce its chroma until it fits. */
+float3 rotate_hue_Oklch(const float3 &sRGB, float angle);
+
 /// The image shader's tonemap step, with the colormap read through Colormap::sample() instead of a texture.
 Color4 tonemap(Color4 color, float gamma, Tonemap_ tonemap_mode, Colormap_ colormap, bool reverse_colormap);
 

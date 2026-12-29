@@ -1178,3 +1178,44 @@ void convert_primaries(float *pixels, int3 size, const Chromaticities &src_chrom
         }
     }
 }
+
+// The matrices of Ottosson's "A perceptual color space for image processing" (2020), given as columns
+static const float3x3 linear_sRGB_to_LMS{{0.4122214708f, 0.2119034982f, 0.0883024619f},
+                                         {0.5363325363f, 0.6806995451f, 0.2817188376f},
+                                         {0.0514459929f, 0.1073969566f, 0.6299787005f}};
+static const float3x3 root_LMS_to_Oklab{{0.2104542553f, 1.9779984951f, 0.0259040371f},
+                                        {0.7936177850f, -2.4285922050f, 0.7827717662f},
+                                        {-0.0040720468f, 0.4505937099f, -0.8086757660f}};
+
+float3 linear_sRGB_to_Oklab(const float3 &rgb)
+{
+    const float3 lms = mul(linear_sRGB_to_LMS, rgb);
+    return mul(root_LMS_to_Oklab, float3{std::cbrt(lms.x), std::cbrt(lms.y), std::cbrt(lms.z)});
+}
+
+float3 Oklab_to_linear_sRGB(const float3 &Lab)
+{
+    static const float3x3 Oklab_to_root_LMS = inverse(root_LMS_to_Oklab);
+    static const float3x3 LMS_to_sRGB       = inverse(linear_sRGB_to_LMS);
+
+    const float3 root = mul(Oklab_to_root_LMS, Lab);
+    return mul(LMS_to_sRGB, root * root * root);
+}
+
+float3 rotate_hue_Oklch(const float3 &sRGB, float angle)
+{
+    const float3 Lab = linear_sRGB_to_Oklab(sRGB_to_linear(sRGB));
+    const float  c = std::cos(angle), s = std::sin(angle);
+    const float2 ab{c * Lab.y - s * Lab.z, s * Lab.y + c * Lab.z};
+
+    float3 rgb;
+    for (int percent = 100; percent >= 0; percent -= 2)
+    {
+        const float scale = percent / 100.f;
+
+        rgb = Oklab_to_linear_sRGB(float3{Lab.x, ab.x * scale, ab.y * scale});
+        if (minelem(rgb) >= 0.f && maxelem(rgb) <= 1.f)
+            break;
+    }
+    return linear_to_sRGB(clamp(rgb, 0.f, 1.f));
+}

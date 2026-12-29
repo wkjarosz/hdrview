@@ -1,6 +1,7 @@
 #define IMGUI_DEFINE_MATH_OPERATORS
 #include "imgui_ext.h"
 #include "box.h"
+#include "colorspace.h"
 #include "common.h"
 #include "fonts.h"
 #include "imgui.h"
@@ -679,7 +680,7 @@ void PushRowColors(bool is_current, bool is_reference, bool reference_mod, bool 
     float4 hovered = GetStyleColorVec4(ImGuiCol_HeaderHovered);
 
     // This runs once per visible row per frame, so we cache the derived colors below and recompute them only
-    // when the theme changes: comparing three colors is much cheaper than six HSV/RGB conversions.
+    // when the theme changes: comparing three colors is much cheaper than converting them.
     static float4 cached_hovered{-1.f}, cached_header{-1.f}, cached_active{-1.f};
     static float4 hovered_c, header_c, active_c, hovered_avg, header_avg, active_avg, header_dim;
     if (hovered != cached_hovered || header != cached_header || active != cached_active)
@@ -688,11 +689,11 @@ void PushRowColors(bool is_current, bool is_reference, bool reference_mod, bool 
         cached_header  = header;
         cached_active  = active;
 
-        // "complementary" color (for reference image/channel group) is shifted by 2/3 in hue
-        constexpr float3 hsv_adjust = float3{0.67f, 0.f, -0.2f};
-        hovered_c = float4{ColorConvertHSVtoRGB(ColorConvertRGBtoHSV(hovered.xyz()) + hsv_adjust), hovered.w};
-        header_c  = float4{ColorConvertHSVtoRGB(ColorConvertRGBtoHSV(header.xyz()) + hsv_adjust), header.w};
-        active_c  = float4{ColorConvertHSVtoRGB(ColorConvertRGBtoHSV(active.xyz()) + hsv_adjust), active.w};
+        // the reference image and channel group use the same colors a third of a turn away in hue
+        constexpr float third = -2.f * IM_PI / 3.f;
+        hovered_c             = float4{rotate_hue_Oklch(hovered.xyz(), third), hovered.w};
+        header_c              = float4{rotate_hue_Oklch(header.xyz(), third), header.w};
+        active_c              = float4{rotate_hue_Oklch(active.xyz(), third), active.w};
 
         // the average between the two is used when a row is both current and reference
         hovered_avg = 0.5f * (hovered_c + hovered);
