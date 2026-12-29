@@ -663,12 +663,28 @@ void DrawResizeHandle(ImDrawList *draw_list, const float2 &at, float radius)
     draw_list->AddCircleFilled(at, radius - 1.5f, ImGui::ColorConvertFloat4ToU32(AccentColor()));
 }
 
+/// Returns the edges of the framebuffer pixels that the image shader fills for an image that covers \p rect.
+/**
+    The shader fills a pixel if its center is inside \p rect. If an edge passes within rounding error of a pixel's
+    center, the shader may or may not fill that pixel, so we leave it out. An outline then covers it instead of
+    leaving a gap beside the image.
+*/
+static Box2f covered_pixels(const ImDrawList *draw_list, const Box2f &rect)
+{
+    constexpr float tolerance = 1.f / 32.f;
+    const float     density   = draw_list->_InvFringeScale; // framebuffer pixels per unit
+    const float2    lo        = la::floor(rect.min * density + 0.5f + tolerance);
+    const float2    hi        = la::ceil(rect.max * density - 0.5f - tolerance);
+    return Box2f{lo / density, la::max(lo, hi) / density};
+}
+
 bool DrawMarquee(ImDrawList *draw_list, const Box2f &rect, float offset, float handle_radius)
 {
     constexpr float thickness = 1.f, dash = 6.f;
 
-    // half the stroke outside the rectangle on each side, and on whole pixels so that it is sharp
-    const float2 lo = la::round(rect.min) - 0.5f * thickness, hi = la::round(rect.max) + 0.5f * thickness;
+    // the center of a stroke just outside the pixels that the rectangle covers
+    const Box2f  covered = covered_pixels(draw_list, rect);
+    const float2 lo = covered.min - 0.5f * thickness, hi = covered.max + 0.5f * thickness;
     const float2 corners[] = {lo, {hi.x, lo.y}, hi, {lo.x, hi.y}};
 
     for (int i = 0; i < 4; ++i) draw_list->AddLine(corners[i], corners[(i + 1) % 4], IM_COL32_BLACK, thickness);
@@ -1157,34 +1173,39 @@ bool GlobalShortcut(const ImGuiKeyChord &chord, ImGuiInputFlags flags)
 void DrawLabeledRect(ImDrawList *draw_list, const Box2f &rect, ImU32 col, const string &text, const float2 &align,
                      bool draw_label)
 {
-    constexpr float  thickness = 3.f;
+    constexpr float thickness = 2.f;
 
-    // on whole pixels, as DrawMarquee() is, so that the two line up
-    draw_list->AddRect(la::round(rect.min), la::round(rect.max), col, 0.f, thickness, ImDrawFlags_StrokeCenterBiased);
+    // just outside the pixels that the rectangle covers, as in DrawMarquee(), so that the two line up
+    const Box2f covered = covered_pixels(draw_list, rect);
+    const Box2f outline{covered.min - thickness, covered.max + thickness};
+    draw_list->AddRect(outline.min, outline.max, col, 0.f, thickness, ImDrawFlags_StrokeInside);
 
     if (!draw_label)
         return;
 
-    constexpr float2 fudge         = float2{thickness * 0.5f - 0.5f, -(thickness * 0.5f - 0.5f)};
-    const float2     pad           = float2{0.25, 0.125} * ImGui::GetFontSize();
-    float2 shifted_align = (2.f * align - float2{1.f});
-    float2 text_size     = ImGui::CalcTextSize(text.c_str());
-    float2 tab_size      = text_size + pad * 2.f;
-    float  fade          = 1.f - smoothstep(0.5f * rect.size().x, 1.0f * rect.size().x, tab_size.x);
+    const float2 pad           = float2{0.25, 0.125} * ImGui::GetFontSize();
+    const float2 shifted_align = 2.f * align - float2{1.f};
+    const float2 text_size     = ImGui::CalcTextSize(text.c_str());
+    const float2 tab_size      = la::ceil(text_size + pad * 2.f);
+    const float  fade          = 1.f - smoothstep(0.5f * rect.size().x, 1.0f * rect.size().x, tab_size.x);
     if (fade == 0.0f)
         return;
 
+    // The tab shares the outline's sides, and touches it from above or below without overlapping it, since an overlap
+    // would show when the color is translucent.
     Box2f tab_box = {float2{0.f}, tab_size};
-    tab_box.move_min_to(
-        // move to the correct corner while accounting for the tab size
-        rect.min + align * (rect.size() - tab_size) +
-        // shift the tab outside the rectangle
-        shifted_align * (fudge + float2{0, tab_size.y}));
+    tab_box.move_min_to(outline.min + align * (outline.size() - tab_size) + float2{0.f, shifted_align.y * tab_size.y});
     draw_list->AddRectFilled(tab_box.min, tab_box.max, ImGui::GetColorU32(col, fade),
                              std::clamp(ImGui::GetStyle().TabRounding, 0.0f, tab_size.x * 0.5f - 1.0f),
                              shifted_align.y < 0.f ? ImDrawFlags_RoundTop : ImDrawFlags_RoundBottom);
-    ImGui::AddTextAligned(draw_list, tab_box.min + align * tab_box.size() - shifted_align * pad,
-                          ImGui::GetColorU32(ImGuiCol_Text, fade), text, align);
+
+    // AddText() moves text to whole units, but the tab moves by framebuffer pixels, of which a unit may have several.
+    // We center the text on those pixels ourselves, so that it stays in place on the tab.
+    const float  density = draw_list->_InvFringeScale;
+    const float2 margin  = la::round(0.5f * (tab_size - text_size) * density) / density;
+    draw_list->PushDrawFlag(ImDrawFlags_TextNoPixelSnap, true);
+    draw_list->AddText(tab_box.min + margin, ImGui::GetColorU32(ImGuiCol_Text, fade), text.c_str());
+    draw_list->PopDrawFlag();
 }
 
 void DrawCrosshairs(ImDrawList *draw_list, const float2 &pos, const string &subscript)

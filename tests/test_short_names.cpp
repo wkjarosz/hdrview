@@ -267,16 +267,30 @@ TEST_CASE("DashedPolyline ends on any geometry, and dashes half of what lies wit
 
 TEST_CASE("A selection's outline surrounds it, and lines up with the border of the same box")
 {
-    // one pixel wide or tall on screen, larger, and off the pixel grid
-    for (const Box2f &box :
-         {Box2f{float2{10.f, 20.f}, float2{110.f, 21.f}}, Box2f{float2{10.f, 20.f}, float2{11.f, 90.f}},
-          Box2f{float2{10.2f, 19.7f}, float2{110.3f, 89.8f}}})
+    struct Case
     {
+        float density; // framebuffer pixels per unit
+        Box2f box;
+        Box2f covered; // the edges of the pixels whose centers are inside the box
+    };
+    // one pixel wide or tall on screen, off the pixel grid, and with edges at pixel centers
+    for (const auto &[density, box, covered] :
+         {Case{1.f, {float2{10.f, 20.f}, float2{110.f, 21.f}}, {float2{10.f, 20.f}, float2{110.f, 21.f}}},
+          Case{1.f, {float2{10.f, 20.f}, float2{11.f, 90.f}}, {float2{10.f, 20.f}, float2{11.f, 90.f}}},
+          Case{1.f, {float2{10.2f, 19.7f}, float2{110.3f, 89.8f}}, {float2{10.f, 20.f}, float2{110.f, 90.f}}},
+          Case{1.f, {float2{10.5f, 19.499f}, float2{110.5f, 89.501f}}, {float2{11.f, 20.f}, float2{110.f, 89.f}}},
+          Case{2.f, {float2{10.2f, 19.7f}, float2{110.3f, 89.8f}}, {float2{10.f, 19.5f}, float2{110.5f, 90.f}}},
+          Case{2.f, {float2{10.25f, 19.6f}, float2{110.25f, 89.4f}}, {float2{10.5f, 19.5f}, float2{110.f, 89.5f}}}})
+    {
+        CAPTURE(density);
+        CAPTURE(box.min.x);
         test_draw::TestDrawList marquee, border;
+        marquee.list._SetPixelDensity(density);
+        border.list._SetPixelDensity(density);
         ImGui::DrawMarquee(&marquee.list, box, 3.f);
         ImGui::DrawLabeledRect(&border.list, box, IM_COL32_WHITE, "", float2{0.f}, false);
         const auto   m = test_draw::vertex_bounds(marquee.list), b = test_draw::vertex_bounds(border.list);
-        const float2 lo = la::round(box.min), hi = la::round(box.max);
+        const float2 lo = covered.min, hi = covered.max;
 
         CHECK(m.min_x == doctest::Approx(lo.x - 1.f));
         CHECK(m.min_y == doctest::Approx(lo.y - 1.f));
@@ -287,12 +301,64 @@ TEST_CASE("A selection's outline surrounds it, and lines up with the border of t
             CHECK_FALSE(
                 (v.pos.x > lo.x + 1e-3f && v.pos.x < hi.x - 1e-3f && v.pos.y > lo.y + 1e-3f && v.pos.y < hi.y - 1e-3f));
 
-        // the wider border extends equally far past every side, and covers the marquee
-        const float outside = lo.x - b.min_x;
-        CHECK(outside >= 1.f);
-        CHECK(lo.y - b.min_y == doctest::Approx(outside));
-        CHECK(b.max_x - hi.x == doctest::Approx(outside));
-        CHECK(b.max_y - hi.y == doctest::Approx(outside));
+        // the border is twice as thick, and starts at the same edge
+        CHECK(b.min_x == doctest::Approx(lo.x - 2.f));
+        CHECK(b.min_y == doctest::Approx(lo.y - 2.f));
+        CHECK(b.max_x == doctest::Approx(hi.x + 2.f));
+        CHECK(b.max_y == doctest::Approx(hi.y + 2.f));
+    }
+}
+
+TEST_CASE("A box's label meets its outline without a gap or an overlap, at every corner")
+{
+    HeadlessFrame frame;
+    ImDrawList   *list = ImGui::GetBackgroundDrawList();
+    const Box2f   box{float2{100.2f, 99.7f}, float2{300.3f, 189.8f}}; // off the pixel grid
+
+    for (const float2 &corner : {float2{0.f, 0.f}, float2{1.f, 0.f}, float2{0.f, 1.f}, float2{1.f, 1.f}})
+    {
+        CAPTURE(corner.x);
+        CAPTURE(corner.y);
+        const int first = list->VtxBuffer.Size;
+        ImGui::DrawLabeledRect(list, box, IM_COL32_WHITE, "", corner, false);
+        const int outline_size = list->VtxBuffer.Size - first, second = list->VtxBuffer.Size;
+        ImGui::DrawLabeledRect(list, box, IM_COL32_WHITE, "Label", corner, true);
+
+        // the label's vertices follow the outline's
+        const int label = second + outline_size;
+        REQUIRE(list->VtxBuffer.Size > label);
+        float2 lo{list->VtxBuffer[label].pos}, hi = lo;
+        for (int i = label; i < list->VtxBuffer.Size; ++i)
+        {
+            lo = la::min(lo, float2{list->VtxBuffer[i].pos});
+            hi = la::max(hi, float2{list->VtxBuffer[i].pos});
+        }
+
+        // the box rounds to (100, 100) and (300, 190), and its outline ends two pixels outside that
+        if (corner.x == 0.f)
+            CHECK(lo.x == doctest::Approx(98.f));
+        else
+            CHECK(hi.x == doctest::Approx(302.f));
+        if (corner.y == 0.f)
+            CHECK(hi.y == doctest::Approx(98.f));
+        else
+            CHECK(lo.y == doctest::Approx(192.f));
+    }
+
+    // when a box moves by one framebuffer pixel of a high-density display, the text moves with it
+    list->_SetPixelDensity(2.f);
+    const string text       = "Label";
+    const auto   text_start = [&](float at)
+    {
+        ImGui::DrawLabeledRect(list, Box2f{float2{at}, float2{at + 200.f}}, IM_COL32_WHITE, text, float2{0.f}, true);
+        return float2{list->VtxBuffer[list->VtxBuffer.Size - 4 * int(text.size())].pos}; // four vertices per letter
+    };
+    const float2 start = text_start(100.f);
+    for (float shift : {0.5f, 1.f})
+    {
+        const float2 moved = text_start(100.f + shift) - start;
+        CHECK(moved.x == doctest::Approx(shift));
+        CHECK(moved.y == doctest::Approx(shift));
     }
 }
 
