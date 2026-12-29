@@ -34,18 +34,19 @@
   <url type="homepage">https://github.com/wkjarosz/hdrview</url>
   <url type="bugtracker">https://github.com/wkjarosz/hdrview/issues</url>
 
+  <!-- Link to a fixed commit, so that the images of a released version stay available. -->
   <screenshots>
     <screenshot type="default">
       <caption>An HDR photograph alongside several multi-view and multi-part EXRs</caption>
-      <image>https://raw.githubusercontent.com/wkjarosz/hdrview/master/resources/screenshot-overview.jpg</image>
+      <image>https://raw.githubusercontent.com/wkjarosz/hdrview/477b21e6c86b1b633533f5deb89b56fecbacaeec/resources/screenshot-overview.jpg</image>
     </screenshot>
     <screenshot>
       <caption>Per-pixel values at high zoom, beside the Colorspace panel</caption>
-      <image>https://raw.githubusercontent.com/wkjarosz/hdrview/master/resources/screenshot-inspect.jpg</image>
+      <image>https://raw.githubusercontent.com/wkjarosz/hdrview/477b21e6c86b1b633533f5deb89b56fecbacaeec/resources/screenshot-inspect.png</image>
     </screenshot>
     <screenshot>
       <caption>The signed difference between the two views of a stereo EXR</caption>
-      <image>https://raw.githubusercontent.com/wkjarosz/hdrview/master/resources/screenshot-compare.jpg</image>
+      <image>https://raw.githubusercontent.com/wkjarosz/hdrview/477b21e6c86b1b633533f5deb89b56fecbacaeec/resources/screenshot-compare.jpg</image>
     </screenshot>
   </screenshots>
 
