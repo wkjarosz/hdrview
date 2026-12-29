@@ -585,11 +585,8 @@ Texture *Channel::get_texture()
 {
     if (texture_is_dirty || !texture)
     {
-#if defined(__EMSCRIPTEN__)
-        auto min_mode = Texture::InterpolationMode::Nearest;
-#else
-        auto min_mode = Texture::InterpolationMode::Trilinear;
-#endif
+        const auto min_mode = Texture::supports_float_mipmaps() ? Texture::InterpolationMode::Trilinear
+                                                                : Texture::InterpolationMode::Nearest;
         // manual mipmapping, since upload_tile() writes one rectangle at a time, and rebuilding the whole mip
         // chain per tile would cost far more than the tile itself
         texture = std::make_unique<Texture>(Texture::PixelFormat::R, Texture::ComponentFormat::Float32, size(),

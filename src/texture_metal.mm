@@ -312,6 +312,8 @@ void Texture::resize(const int2 &size)
     m_texture_handle       = (__bridge_retained void *)texture;
 }
 
+bool Texture::supports_float_mipmaps() { return true; }
+
 int Texture::max_size()
 {
     // MTLTextureDescriptor validation calls abort() on a texture larger than the GPU's max 2D dimension, so we
