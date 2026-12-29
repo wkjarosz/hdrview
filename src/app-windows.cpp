@@ -215,7 +215,7 @@ void HDRViewApp::draw_developer_windows()
         ImGui::SetNextWindowSize(EmToVec2(20.f, 46.f), ImGuiCond_FirstUseEver);
         if (ImGui::Begin("Debug", &m_show_debug_window))
         {
-            if (ImGui::BeginTabBar("Debug tabs", ImGuiTabBarFlags_None))
+            if (ImGui::BeginTabBar("Debug tabs", ImGuiTabBarFlags_DrawSelectedOverline))
             {
                 if (ImGui::BeginTabItem("Transfer functions"))
                 {

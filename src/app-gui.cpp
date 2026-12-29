@@ -842,9 +842,12 @@ void HDRViewApp::draw_command_palette(bool &open)
                             ImGuiCond_Appearing, ImVec2(0.5f, 0.0f));
     ImGui::SetNextWindowSize(ImVec2{EmSize(30), 0}, ImGuiCond_Always);
 
-    if (ImGui::BeginPopupModal("Command palette...", nullptr,
-                               ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoTitleBar |
-                                   ImGuiWindowFlags_NoDocking))
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
+    const bool visible = ImGui::BeginPopupModal("Command palette...", nullptr,
+                                                ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoTitleBar |
+                                                    ImGuiWindowFlags_NoDocking);
+    ImGui::PopStyleColor();
+    if (visible)
     {
         if (ImGui::IsWindowAppearing())
         {
@@ -858,7 +861,7 @@ void HDRViewApp::draw_command_palette(bool &open)
             ImCmd::SetStyleFont(ImCmdTextType_Regular, m_sans_regular);
             ImCmd::SetStyleFont(ImCmdTextType_Highlight, m_sans_bold);
             ImCmd::SetStyleFlag(ImCmdTextType_Highlight, ImCmdTextFlag_Underline, true);
-            ImCmd::SetStyleColor(ImCmdTextType_Highlight, ImGui::GetColorU32(ImGuiCol_CheckMark));
+            ImCmd::SetStyleColor(ImCmdTextType_Highlight, ImGui::GetColorU32(ImGuiCol_Text));
 
             for (auto &a : m_actions)
             {
@@ -1270,7 +1273,10 @@ void HDRViewApp::draw_about_dialog(bool &open)
         ImGui::SetNextWindowSize(ImVec2(target_width, 0.f), ImGuiCond_Always);
     }
 
-    if (ImGui::BeginPopup("About", ImGuiWindowFlags_NoSavedSettings))
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
+    const bool visible = ImGui::BeginPopup("About", ImGuiWindowFlags_NoSavedSettings);
+    ImGui::PopStyleColor();
+    if (visible)
     {
         open = false;
         ImGui::Spacing();
@@ -1361,7 +1367,7 @@ void HDRViewApp::draw_about_dialog(bool &open)
 
         ImGui::Spacing();
 
-        if (ImGui::BeginTabBar("AboutTabBar"))
+        if (ImGui::BeginTabBar("AboutTabBar", ImGuiTabBarFlags_DrawSelectedOverline))
         {
             if (ImGui::BeginTabItem("Keybindings", nullptr))
             {
