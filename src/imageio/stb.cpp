@@ -535,7 +535,7 @@ STBSaveOptions *stb_parameters_gui(bool is_hdr, bool has_quality, SaveContext &c
 
     if (begin_options_table(ctx))
     {
-        ImGui::PE::Entry("Dither", [&] { return ImGui::Checkbox("##Dither", &opts.dither); });
+        ImGui::PE::Entry("Dither", [&] { return ImGui::CompactCheckbox("##Dither", &opts.dither); });
 
         if (has_quality)
             ImGui::PE::Entry(

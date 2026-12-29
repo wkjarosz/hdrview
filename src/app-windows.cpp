@@ -599,7 +599,8 @@ void HDRViewApp::draw_statistics_window()
     ImGui::SeparatorText("Watched pixels and measurements");
 
     ImGui::PushStyleVarY(ImGuiStyleVar_FramePadding, 0.f);
-    ImGui::Checkbox("Show " ICON_MY_WATCHED_PIXEL "s and " ICON_MY_RULER "s in viewport", &m_draw_watched_pixels);
+    ImGui::CompactCheckbox("Show " ICON_MY_WATCHED_PIXEL "s and " ICON_MY_RULER "s in viewport",
+                           &m_draw_watched_pixels);
     ImGui::PopStyleVar();
     if (ImGui::PE::Begin("WatchedPixelsPE", ImGuiTableFlags_Resizable | ImGuiTableFlags_NoBordersInBodyUntilResize))
     {

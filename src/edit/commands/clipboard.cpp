@@ -175,13 +175,13 @@ public:
             ImGui::TextWrappedToWidth("The clipboard holds colors, and this channel group is gray.");
         }
 
-        if (ImGui::AccentRadioButton("Convert", m_convert))
+        if (ImGui::CompactRadioButton("Convert", m_convert))
             m_convert = true;
         ImGui::Tooltip(p->color_into_gray()
                            ? "Paste the luminance of the clipboard's colors, computed from its primaries."
                            : "Convert the clipboard's colors into this image's color space.");
         ImGui::SameLine();
-        if (ImGui::AccentRadioButton("Don't convert", !m_convert))
+        if (ImGui::CompactRadioButton("Don't convert", !m_convert))
             m_convert = false;
         ImGui::Tooltip(p->color_into_gray()
                            ? "Paste the average of red, green and blue."
@@ -385,7 +385,7 @@ public:
         ImGui::Tooltip("How long the solver may run. It stops sooner once the answer stops changing, so this "
                        "is a bound rather than a cost.");
 
-        ImGui::Checkbox("Match ratios", &m_match_ratios);
+        ImGui::CompactCheckbox("Match ratios", &m_match_ratios);
         ImGui::Tooltip("Solve on a compressed scale, so that what is matched across the border is a ratio "
                        "rather than a difference. Usually what an HDR image wants, where the two sides can be "
                        "many stops apart.");

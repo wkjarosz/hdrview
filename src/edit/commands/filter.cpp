@@ -83,11 +83,11 @@ public:
 
     void draw(EditContext &) override
     {
-        ImGui::AccentRadioButton("Gaussian", &m_kind, Kind_Gaussian);
+        ImGui::CompactRadioButton("Gaussian", &m_kind, Kind_Gaussian);
         ImGui::SameLine();
-        ImGui::AccentRadioButton("Fast Gaussian", &m_kind, Kind_FastGaussian);
+        ImGui::CompactRadioButton("Fast Gaussian", &m_kind, Kind_FastGaussian);
         ImGui::SameLine();
-        ImGui::AccentRadioButton("Box", &m_kind, Kind_Box);
+        ImGui::CompactRadioButton("Box", &m_kind, Kind_Box);
 
         if (m_kind == Kind_Box)
         {
@@ -198,7 +198,7 @@ public:
         ImGui::Tooltip("Removes lone outliers -- fireflies in a render -- without the smearing a blur "
                        "would cause. Costs the area of the disc per sample, so a large radius is slow.");
 
-        ImGui::Checkbox("Circular window", &m_disc);
+        ImGui::CompactCheckbox("Circular window", &m_disc);
         ImGui::Tooltip("A square window reaches root-two farther at its corners than along its axes, which "
                        "leaves a faint squareness in what it removes.");
     }
@@ -299,11 +299,11 @@ public:
                                    stats->summary.inf_pixels);
 
         // Fill with covers runs of non-finite samples that have no finite neighbor
-        ImGui::AccentRadioButton("Median of neighbors", &m_mode, Mode_Median);
+        ImGui::CompactRadioButton("Median of neighbors", &m_mode, Mode_Median);
         ImGui::Tooltip("Puts back something the surrounding samples agree with, so a firefly in a smooth "
                        "region leaves no trace.");
         ImGui::SameLine();
-        ImGui::AccentRadioButton("Fill with", &m_mode, Mode_Value);
+        ImGui::CompactRadioButton("Fill with", &m_mode, Mode_Value);
 
         ImGui::BeginDisabled(m_mode != Mode_Value);
         ImGui::ColorEdit4("Value", &m_value.x,
@@ -364,7 +364,7 @@ public:
                       "What lies past the edge when the slope at the last row or column is measured. "
                       "Repeat is what a tiling texture wants, so its normals tile too.");
 
-        ImGui::Checkbox("Flip green", &m_flip_y);
+        ImGui::CompactCheckbox("Flip green", &m_flip_y);
         ImGui::Tooltip("Whether the green channel points up or down the image. Which one a renderer wants "
                        "is a convention it chooses, and the two are commonly called OpenGL and DirectX.");
     }

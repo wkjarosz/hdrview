@@ -356,3 +356,40 @@ TEST_CASE("A log message's color is readable on any background on which the text
     CHECK(light.x < 0.5f);
     CHECK(light.z == 1.f);
 }
+
+TEST_CASE("Compact checkboxes and radio buttons are centered in rows as tall as a button's")
+{
+    HeadlessFrame frame;
+    bool          on     = true;
+    int           choice = 0;
+
+    // draws two buttons with the widget between them, and returns its rectangle within the row
+    const auto check_row = [](auto &&widget)
+    {
+        const float top = ImGui::GetCursorPosY();
+        ImGui::Button("before");
+        const float plain_row = ImGui::GetCursorPosY() - top;
+        const auto  row       = ImGui::GetCursorScreenPos();
+        widget();
+        const auto lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
+        CHECK(lo.x == row.x);
+        CHECK(ImGui::GetCursorPosY() - top == 2.f * plain_row);
+        CHECK(lo.y - row.y == row.y + ImGui::GetFrameHeight() - hi.y);
+        ImGui::SameLine();
+        ImGui::Button("after");
+        CHECK(ImGui::GetItemRectMin().y == row.y);
+        CHECK(ImGui::GetCursorPosY() - top == 2.f * plain_row);
+        return hi.y - lo.y;
+    };
+
+    for (float padding : {0.f, 3.f, 4.f, 8.f})
+    {
+        CAPTURE(padding);
+        ImGui::PushStyleVarY(ImGuiStyleVar_FramePadding, padding);
+        const float box = check_row([&] { ImGui::CompactCheckbox("##box", &on); });
+        CHECK(check_row([&] { ImGui::CompactRadioButton("##dot", &choice, 1); }) == box);
+        CHECK(box >= ImGui::GetFontSize());
+        CHECK((box < ImGui::GetFrameHeight()) == (padding > 0.f));
+        ImGui::PopStyleVar();
+    }
+}

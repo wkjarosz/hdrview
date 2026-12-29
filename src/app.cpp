@@ -842,13 +842,13 @@ void HDRViewApp::setup_dialogs(const vector<string> &in_files)
                 return;
 
             ImGui::TextUnformatted("Return these settings to their defaults:");
-            ImGui::Checkbox("Viewing preferences", &preferences);
+            ImGui::CompactCheckbox("Viewing preferences", &preferences);
             ImGui::Tooltip(
                 "Exposure, tonemapping, overlays, the background, each window's options, and the log's verbosity.");
-            ImGui::Checkbox("Theme", &theme);
-            ImGui::Checkbox("Window layout", &layout);
+            ImGui::CompactCheckbox("Theme", &theme);
+            ImGui::CompactCheckbox("Window layout", &layout);
             ImGui::Tooltip("The docked windows, the status bar, and the tool palette.");
-            ImGui::Checkbox("Recently opened files", &recent);
+            ImGui::CompactCheckbox("Recently opened files", &recent);
             ImGui::Spacing();
 
             auto result = ImGui::DialogButtons("Reset", "Cancel", true, preferences || theme || layout || recent);
@@ -900,7 +900,7 @@ void HDRViewApp::setup_dialogs(const vector<string> &in_files)
             if (ImGui::BeginModalDialog("Create dither image...", open, ImGui::DialogPosition::Center))
             {
                 ImGui::InputInt2("Size", &size.x);
-                ImGui::Checkbox("Tent dither", &tent);
+                ImGui::CompactCheckbox("Tent dither", &tent);
                 ImGui::DragFloatRange2("Value range", &range.min.x, &range.max.x, 0.01f, -FLT_MAX, FLT_MAX, "min: %.3f",
                                        "max: %.3f");
 

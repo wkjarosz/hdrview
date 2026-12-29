@@ -158,7 +158,7 @@ public:
     {
         ctx.icon(m_info.icon.c_str());
         // the controls go before the readout, since a narrow window clips the end of the bar
-        ImGui::Checkbox("Show in viewport", ctx.show_probes);
+        ImGui::CompactCheckbox("Show in viewport", ctx.show_probes);
         ImGui::Tooltip("Draw the measurements and the watched pixels over the image.");
         ImGui::SameLine();
         ImGui::BeginDisabled(ctx.measurements->empty());
@@ -381,7 +381,7 @@ protected:
     void draw_apply_options(ToolContext &ctx)
     {
         // turning Auto-apply on also applies a pending shape
-        const bool turned_on = ImGui::Checkbox("Auto-apply", &m_auto_apply) && m_auto_apply;
+        const bool turned_on = ImGui::CompactCheckbox("Auto-apply", &m_auto_apply) && m_auto_apply;
         ImGui::Tooltip("Lay it down as the mouse is released. Otherwise it waits, its ends draggable and its settings "
                        "and colors adjustable, until it is applied.");
         ImGui::SameLine();
@@ -553,7 +553,7 @@ public:
         ImGui::SameLine();
 
         percent_slider("##GradientOpacity", "Opacity:", m_opacity, "How much the gradient covers the image.");
-        ImGui::Checkbox("Clamp to endpoints", &m_clamp);
+        ImGui::CompactCheckbox("Clamp to endpoints", &m_clamp);
         ImGui::SameLine();
         draw_apply_options(ctx);
         return true;

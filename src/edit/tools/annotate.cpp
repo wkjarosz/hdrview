@@ -234,7 +234,7 @@ bool AnnotateTool::draw_options(ToolContext &ctx)
     draw_controls(ctx, active >= 0 ? ctx.edit.image->annotations[size_t(active)] : m_style, EmSize(18.f));
     ImGui::PopStyleVar();
     ImGui::SameLine();
-    ImGui::Checkbox("Show in viewport", ctx.show_annotations);
+    ImGui::CompactCheckbox("Show in viewport", ctx.show_annotations);
     return true;
 }
 
@@ -936,7 +936,7 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
     const float  item_spacing_x = ImGui::GetStyle().ItemSpacing.x;
 
     ImGui::PushStyleVarY(ImGuiStyleVar_FramePadding, 0.f);
-    ImGui::Checkbox("Show annotations in viewport", &*ctx.show_annotations);
+    ImGui::CompactCheckbox("Show annotations in viewport", &*ctx.show_annotations);
     ImGui::PopStyleVar();
 
     // one row of controls, for the selected annotation or, when none is selected, the style of the next one

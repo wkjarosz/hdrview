@@ -119,7 +119,7 @@ void HDRViewApp::create_tools()
         [this](ToolContext &ctx)
         {
             ctx.icon(ICON_MY_WATCHED_PIXEL);
-            ImGui::Checkbox("Show in viewport", &m_draw_watched_pixels);
+            ImGui::CompactCheckbox("Show in viewport", &m_draw_watched_pixels);
             ImGui::Tooltip("Draw the watched pixels and the measurements over the image.");
             ImGui::SameLine();
             ImGui::BeginDisabled(m_watched_pixels.empty());

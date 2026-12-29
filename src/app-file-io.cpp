@@ -546,7 +546,7 @@ void HDRViewApp::draw_save_dialog(bool &open, SaveMode mode)
         // and Save on the right
         static bool selection_only = false;
         ImGui::BeginDisabled(!m_roi.has_volume());
-        ImGui::Checkbox("Selection only", &selection_only);
+        ImGui::CompactCheckbox("Selection only", &selection_only);
         ImGui::EndDisabled();
         ImGui::Tooltip("Save only the part of the image under the selection.");
         const bool cropping = selection_only && m_roi.has_volume();

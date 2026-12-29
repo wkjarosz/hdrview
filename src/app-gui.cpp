@@ -305,7 +305,7 @@ void HDRViewApp::draw_status_bar()
     if (m_show_FPS)
     {
         ImGui::SameLine(ImGui::GetIO().DisplaySize.x - 14.f * ImGui::GetFontSize());
-        ImGui::Checkbox("Enable idling", &m_params.fpsIdling.enableIdling);
+        ImGui::CompactCheckbox("Enable idling", &m_params.fpsIdling.enableIdling);
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();
         ImGui::Text("FPS: %.1f%s", FrameRate(), m_params.fpsIdling.isIdling ? " (Idling)" : "");
@@ -544,7 +544,7 @@ void HDRViewApp::draw_menus()
         const float drag_w   = ImMax(
             0.5f * (ImGui::GetContentRegionAvail().x - 2.f * ImGui::GetFrameHeight() - 4.f * inner_sp), EmSize(4.f));
 
-        ImGui::Checkbox("##Shadow clipping", &m_clip_warnings.x);
+        ImGui::CompactCheckbox("##Shadow clipping", &m_clip_warnings.x);
         ImGui::SetItemTooltip("Zebra-stripe values below the low clip bound.");
         ImGui::SameLine(0.f, inner_sp);
         ImGui::BeginDisabled(!m_clip_warnings.x);
@@ -554,7 +554,7 @@ void HDRViewApp::draw_menus()
         ImGui::EndDisabled();
 
         ImGui::SameLine(0.f, inner_sp);
-        ImGui::Checkbox("##Highlight clipping", &m_clip_warnings.y);
+        ImGui::CompactCheckbox("##Highlight clipping", &m_clip_warnings.y);
         ImGui::SetItemTooltip("Zebra-stripe values above the high clip bound.");
         ImGui::SameLine(0.f, inner_sp);
         ImGui::BeginDisabled(!m_clip_warnings.y);

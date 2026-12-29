@@ -147,7 +147,7 @@ public:
         {
             ImGui::RightAligned right(ImGui::GetFrameHeight() + style.ItemInnerSpacing.x +
                                       ImGui::CalcTextSize("Auto aspect").x);
-            ImGui::Checkbox("Auto aspect", &m_auto_aspect);
+            ImGui::CompactCheckbox("Auto aspect", &m_auto_aspect);
             ImGui::Tooltip("Keep the width and height at the target mapping's aspect ratio (e.g. 2:1 for a lat-long, "
                            "3:4 for a cube cross).");
         }
@@ -188,12 +188,12 @@ public:
             m_rotation     = la::rotation_quat(envmap_rotation(r.x, r.y, r.z));
         }
 
-        ImGui::AccentRadioButton("EWA", &m_sampling, EnvMapSampling_EWA);
+        ImGui::CompactRadioButton("EWA", &m_sampling, EnvMapSampling_EWA);
         ImGui::Tooltip("Filter each output pixel over the elliptical region it covers in the source, using "
                        "mipmaps. Avoids aliasing without overblurring, even where the mapping stretches the image "
                        "a lot (e.g. near the poles of a lat-long).");
         ImGui::SameLine();
-        ImGui::AccentRadioButton("Point", &m_sampling, EnvMapSampling_Point);
+        ImGui::CompactRadioButton("Point", &m_sampling, EnvMapSampling_Point);
         ImGui::Tooltip("Average samples spread around each output pixel in a Gaussian. Can alias when shrinking "
                        "the image by more than the number of samples per axis.");
 

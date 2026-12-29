@@ -268,7 +268,7 @@ public:
         // a relative size may be negative
         size_fields(&m_size, &m_units, &m_locked, original, m_relative ? -65536 : 1);
 
-        if (ImGui::Checkbox("Relative", &m_relative))
+        if (ImGui::CompactCheckbox("Relative", &m_relative))
             // convert instead of resetting, so that the fields describe the same canvas
             m_size = m_relative ? m_size - original : original + m_size;
         ImGui::Tooltip("Add the amounts above to the current size instead of replacing it. Negative "
@@ -291,7 +291,7 @@ public:
                 const int i = row * 3 + col;
                 if (col)
                     ImGui::SameLine();
-                if (ImGui::AccentRadioButton(fmt::format("##anchor{}", i).c_str(), int(m_anchor) == i))
+                if (ImGui::CompactRadioButton(fmt::format("##anchor{}", i).c_str(), int(m_anchor) == i))
                     m_anchor = Image::CanvasAnchor(i);
                 ImGui::Tooltip("Where the existing pixels sit in the new canvas.");
             }

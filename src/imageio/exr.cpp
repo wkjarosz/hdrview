@@ -818,7 +818,7 @@ EXRSaveOptions *exr_parameters_gui(const ImagePtr &img, SaveContext &ctx)
             "Tiled",
             [&]
             {
-                ImGui::Checkbox("##Tiled", &s_opts.tiled);
+                ImGui::CompactCheckbox("##Tiled", &s_opts.tiled);
                 if (s_opts.tiled)
                 {
                     ImGui::SameLine();

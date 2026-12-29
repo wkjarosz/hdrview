@@ -603,7 +603,7 @@ void Image::draw_colorspace()
             [&]
             {
                 bool has_an = adopted_neutral.has_value();
-                if (ImGui::Checkbox("##hidden", &has_an))
+                if (ImGui::CompactCheckbox("##hidden", &has_an))
                 {
                     if (has_an)
                         adopted_neutral = wp;

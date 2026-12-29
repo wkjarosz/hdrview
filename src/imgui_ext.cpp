@@ -608,17 +608,50 @@ ImVec4 AccentColor()
     return accent;
 }
 
-bool AccentRadioButton(const char *label, bool active)
+/// Calls \p widget with half the vertical frame padding, centered in a row of the usual frame height.
+template <typename Widget>
+static bool CompactFrame(Widget &&widget)
+{
+    const float padding = ImGui::GetStyle().FramePadding.y, compact = ImTrunc(0.5f * padding);
+
+    // an empty item gives the line its full height and baseline before we move the cursor down
+    ImGui::AlignTextToFramePadding();
+    ImGui::Dummy({0.f, 0.f});
+    ImGui::SameLine(0.f, 0.f);
+    ImGui::SetCursorPosY(ImGui::GetCursorPosY() + padding - compact);
+
+    ImGui::PushStyleVarY(ImGuiStyleVar_FramePadding, compact);
+    const bool pressed = widget();
+    ImGui::PopStyleVar();
+    return pressed;
+}
+
+bool CompactCheckbox(const char *label, bool *v)
+{
+    return CompactFrame([&] { return ImGui::Checkbox(label, v); });
+}
+
+bool CompactCheckboxFlags(const char *label, int *flags, int flags_value)
+{
+    return CompactFrame([&] { return ImGui::CheckboxFlags(label, flags, flags_value); });
+}
+
+bool CompactCheckboxFlags(const char *label, unsigned int *flags, unsigned int flags_value)
+{
+    return CompactFrame([&] { return ImGui::CheckboxFlags(label, flags, flags_value); });
+}
+
+bool CompactRadioButton(const char *label, bool active)
 {
     ImGui::PushStyleColor(ImGuiCol_CheckMark, AccentColor());
-    const bool pressed = ImGui::RadioButton(label, active);
+    const bool pressed = CompactFrame([&] { return ImGui::RadioButton(label, active); });
     ImGui::PopStyleColor();
     return pressed;
 }
 
-bool AccentRadioButton(const char *label, int *v, int v_button)
+bool CompactRadioButton(const char *label, int *v, int v_button)
 {
-    const bool pressed = AccentRadioButton(label, *v == v_button);
+    const bool pressed = CompactRadioButton(label, *v == v_button);
     if (pressed)
         *v = v_button;
     return pressed;
@@ -1300,7 +1333,7 @@ void IconButton(const Action &a, bool include_name)
 
 void Checkbox(const Action &a)
 {
-    ImGui::Checkbox(a.names[0].c_str(), a.p_selected);
+    CompactCheckbox(a.names[0].c_str(), a.p_selected);
     if (!a.tooltip.empty() || a.chord)
     {
         string parenthesized_chord = a.chord ? fmt::format("({})", ImGui::GetKeyChordNameTranslated(a.chord)) : "";

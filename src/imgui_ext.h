@@ -324,10 +324,19 @@ bool AddDashedPolyline(ImDrawList *draw_list, const float2 *points, int count, I
 /** Themes differ in which widgets have the accent, so this is the most colorful of four widget colors. */
 ImVec4 AccentColor();
 
-/// ImGui::RadioButton() with its dot in the accent color.
+/// ImGui::Checkbox() with a smaller box, centered in a row as tall as a button.
+/**
+    Dear ImGui makes the box as tall as a button. We halve the vertical frame padding for the box alone, so its size
+    follows the font and the style, and it has the usual size where the padding is zero, as in a table row.
+*/
+bool CompactCheckbox(const char *label, bool *v);
+bool CompactCheckboxFlags(const char *label, int *flags, int flags_value);
+bool CompactCheckboxFlags(const char *label, unsigned int *flags, unsigned int flags_value);
+
+/// ImGui::RadioButton() with the size of CompactCheckbox() and its dot in the accent color.
 /** Dear ImGui draws the dot in ImGuiCol_CheckMark, which a theme may set to contrast with a checked box. */
-bool AccentRadioButton(const char *label, bool active);
-bool AccentRadioButton(const char *label, int *v, int v_button); ///< Selects by setting \p v to \p v_button
+bool CompactRadioButton(const char *label, bool active);
+bool CompactRadioButton(const char *label, int *v, int v_button); ///< Selects by setting \p v to \p v_button
 
 /// Draws the round handle that resizes a shape or the selection, in the theme's accent color.
 void DrawResizeHandle(ImDrawList *draw_list, const float2 &at, float radius);
@@ -762,26 +771,26 @@ inline bool InputInt4(const std::string &property_name, int v[4], ImGuiInputText
 
 inline bool Checkbox(const std::string &property_name, bool *v, const std::string &tooltip = {})
 {
-    return Entry(property_name, [&] { return ImGui::Checkbox("##hidden", v); }, tooltip);
+    return Entry(property_name, [&] { return ImGui::CompactCheckbox("##hidden", v); }, tooltip);
 }
 inline bool CheckboxFlags(const std::string &property_name, int *flags, int flags_value,
                           const std::string &tooltip = {})
 {
-    return Entry(property_name, [&] { return ImGui::CheckboxFlags("##hidden", flags, flags_value); }, tooltip);
+    return Entry(property_name, [&] { return ImGui::CompactCheckboxFlags("##hidden", flags, flags_value); }, tooltip);
 }
 inline bool CheckboxFlags(const std::string &property_name, unsigned int *flags, unsigned int flags_value,
                           const std::string &tooltip = {})
 {
-    return Entry(property_name, [&] { return ImGui::CheckboxFlags("##hidden", flags, flags_value); }, tooltip);
+    return Entry(property_name, [&] { return ImGui::CompactCheckboxFlags("##hidden", flags, flags_value); }, tooltip);
 }
 
 inline bool RadioButton(const std::string &property_name, bool active, const std::string &tooltip = {})
 {
-    return Entry(property_name, [&] { return ImGui::AccentRadioButton("##hidden", active); }, tooltip);
+    return Entry(property_name, [&] { return ImGui::CompactRadioButton("##hidden", active); }, tooltip);
 }
 inline bool RadioButton(const std::string &property_name, int *v, int v_button, const std::string &tooltip = {})
 {
-    return Entry(property_name, [&] { return ImGui::AccentRadioButton("##hidden", v, v_button); }, tooltip);
+    return Entry(property_name, [&] { return ImGui::CompactRadioButton("##hidden", v, v_button); }, tooltip);
 }
 
 inline bool Button(const std::string &property_name, const ImVec2 &size = ImVec2(0, 0), const std::string &tooltip = {})

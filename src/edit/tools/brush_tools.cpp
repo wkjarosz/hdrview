@@ -74,7 +74,7 @@ public:
                            "How far apart the brush stamps along a stroke, as a fraction of its size."))
             m_brush.set_spacing(v);
 
-        ImGui::Checkbox("Smoothing", &m_smoothing);
+        ImGui::CompactCheckbox("Smoothing", &m_smoothing);
         ImGui::Tooltip("Connect the mouse positions with a smooth curve rather than line segments.");
         return true;
     }
