@@ -81,16 +81,22 @@ bool tool_shortcut(ImGuiKeyChord chord, ImGuiInputFlags flags)
 
 namespace
 {
-/// Draw the foreground and background color wells as one control \p size wide, each opening an HDR color picker.
+/// Draw the foreground and background color wells, each opening an HDR color picker.
 /**
-    Each well shows its color as the viewport would, through \p tonemap. \p swap_button adds a button that swaps
-    the two colors, in the corner the wells leave free.
+    Each well shows its color as the viewport would, through \p tonemap. In a palette \p across buttons wide, the wells
+    are as large as a button and follow each other along the palette if \p across is one. Otherwise, they overlap in a
+    square as wide as the palette, with a button that swaps the two colors in a corner they leave free.
 */
-void draw_color_wells(PaintColors &colors, const std::function<float4(float4)> &tonemap, float size, bool swap_button)
+void draw_color_wells(PaintColors &colors, const std::function<float4(float4)> &tonemap, int across, bool vertical,
+                      float gap)
 {
-    // Each well is two thirds of the control wide, and they overlap by half a well, as in ImGui::StrokeFillSwatches().
-    const float  sw  = std::floor(size * 2.f / 3.f);
-    const float2 pos = ImGui::GetCursorScreenPos();
+    const bool  overlap = across > 1;
+    const float button  = ImGui::IconButtonSize().y;
+    const float size    = across * button + (across - 1) * gap; // the palette's width
+    // Overlapping wells are two thirds of the palette wide, as in ImGui::StrokeFillSwatches().
+    const float  sw   = overlap ? std::floor(size * 2.f / 3.f) : button;
+    const float2 step = overlap ? float2{size - sw} : (sw + gap) * (vertical ? float2{0.f, 1.f} : float2{1.f, 0.f});
+    const float2 pos  = ImGui::GetCursorScreenPos();
 
     auto well = [&tonemap, sw](const char *id, const char *name, float2 at, float4 &color, float &exposure)
     {
@@ -116,11 +122,11 @@ void draw_color_wells(PaintColors &colors, const std::function<float4(float4)> &
     ImGui::BeginGroup();
     // the background first, so that the foreground is drawn over its corner and gets the clicks there
     ImGui::SetNextItemAllowOverlap();
-    well("background", "Background color", pos + float2{size - sw}, colors.background, colors.background_exposure);
+    well("background", "Background color", pos + step, colors.background, colors.background_exposure);
     well("foreground", "Foreground color", pos, colors.foreground, colors.foreground_exposure);
 
-    // the swap button, in the corner the wells leave free
-    if (swap_button)
+    // the swap button, in the corner that overlapping wells leave free
+    if (overlap)
     {
         const float corner = size - sw;
         ImGui::SetCursorScreenPos(pos + float2{sw, 0.f});
@@ -143,7 +149,7 @@ void draw_color_wells(PaintColors &colors, const std::function<float4(float4)> &
     }
 
     ImGui::SetCursorScreenPos(pos);
-    ImGui::Dummy(ImVec2(size, size));
+    ImGui::Dummy(step + float2{sw});
     ImGui::EndGroup();
 }
 
@@ -307,7 +313,7 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
         const float gap = ImTrunc(ImGui::GetStyle().ItemInnerSpacing.x);
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, gap));
 
-        // The tool buttons run along the palette, one or two across. The color wells follow, as wide as the palette.
+        // The tool buttons run along the palette, one or two across. The color wells follow.
         const int across = columns;
         const int along  = (MouseMode_COUNT + across - 1) / across;
         ImGui::BeginGroup();
@@ -322,8 +328,7 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
         ImGui::EndGroup();
         if (!palette.vertical)
             ImGui::SameLine(0.f, gap);
-        // in a wide palette, a swap button fills the corner the two wells leave free
-        draw_color_wells(colors, tonemap, across * ImGui::IconButtonSize().y + (across - 1) * gap, across == 2);
+        draw_color_wells(colors, tonemap, across, palette.vertical, gap);
         ImGui::PopStyleVar();
 
         if (ImGui::BeginPopupContextWindow())

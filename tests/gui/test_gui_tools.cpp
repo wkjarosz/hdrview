@@ -159,9 +159,26 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             IM_CHECK_EQ(first.RectFull.Min.y - (w->Pos.y + w->TitleBarHeight),
                         (w->Pos.y + w->Size.y) - last.RectFull.Max.y);
             IM_CHECK_EQ(first.RectFull.Min.x - w->Pos.x, (w->Pos.x + w->Size.x) - first.RectFull.Max.x);
+
+            // in one column, the wells continue the column of tools: the same size, and the same distance apart
+            auto &vertical = hdrview()->toolbox().palette.vertical;
+            for (const bool down : {true, false})
+            {
+                vertical = down;
+                ctx->Yield(4);
+                const ImRect a    = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(0)).c_str()).RectFull;
+                const ImRect b    = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(1)).c_str()).RectFull;
+                const ImRect fore = ctx->ItemInfo(PALETTE "/foreground/##swatch").RectFull;
+                const ImRect back = ctx->ItemInfo(PALETTE "/background/##swatch").RectFull;
+                IM_CHECK(float2{fore.GetSize()} == float2{a.GetSize()});
+                IM_CHECK(float2{back.GetSize()} == float2{a.GetSize()});
+                IM_CHECK(float2{back.Min} - float2{fore.Min} == float2{b.Min} - float2{a.Min});
+            }
+            vertical = true;
+            ctx->Yield(4);
         }
 
-        // the title bar's button widens the palette to two buttons, with wells twice as large
+        // the title bar's button widens the palette to two buttons, with larger wells
         {
             const ImVec2 narrow = w->Size;
             const float  well   = ctx->ItemInfo(PALETTE "/background/##swatch").RectFull.GetWidth();
@@ -173,7 +190,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             ImGuiTestItemInfo wells  = ctx->ItemInfo(PALETTE "/background/##swatch");
             IM_CHECK_EQ(first.RectFull.Min.y, second.RectFull.Min.y);
             IM_CHECK_GT(second.RectFull.Min.x, first.RectFull.Max.x);
-            IM_CHECK_GT(wells.RectFull.GetWidth(), 1.9f * well);
+            IM_CHECK_GT(wells.RectFull.GetWidth(), well);
             // still centered in the padding, both ways
             IM_CHECK_EQ(first.RectFull.Min.y - (w->Pos.y + w->TitleBarHeight),
                         (w->Pos.y + w->Size.y) - wells.RectFull.Max.y);
@@ -215,7 +232,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
 
         // the palette fits its buttons; it is not an edge toolbar spanning the image view
         IM_CHECK_LT(w->Size.x, 0.25f * vp_size.x);
-        IM_CHECK_LT(w->Size.y, 0.5f * vp_size.y);
+        IM_CHECK_LT(w->Size.y, 0.75f * vp_size.y);
         // a vertical palette is one button wide plus padding, and the title bar must not widen it
         IM_CHECK_LT(w->Size.x, 2.f * ImGui::IconButtonSize().x);
 
