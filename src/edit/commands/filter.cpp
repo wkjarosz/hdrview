@@ -83,11 +83,11 @@ public:
 
     void draw(EditContext &) override
     {
-        ImGui::RadioButton("Gaussian", &m_kind, Kind_Gaussian);
+        ImGui::AccentRadioButton("Gaussian", &m_kind, Kind_Gaussian);
         ImGui::SameLine();
-        ImGui::RadioButton("Fast Gaussian", &m_kind, Kind_FastGaussian);
+        ImGui::AccentRadioButton("Fast Gaussian", &m_kind, Kind_FastGaussian);
         ImGui::SameLine();
-        ImGui::RadioButton("Box", &m_kind, Kind_Box);
+        ImGui::AccentRadioButton("Box", &m_kind, Kind_Box);
 
         if (m_kind == Kind_Box)
         {
@@ -299,11 +299,11 @@ public:
                                    stats->summary.inf_pixels);
 
         // Fill with covers runs of non-finite samples that have no finite neighbor
-        ImGui::RadioButton("Median of neighbors", &m_mode, Mode_Median);
+        ImGui::AccentRadioButton("Median of neighbors", &m_mode, Mode_Median);
         ImGui::Tooltip("Puts back something the surrounding samples agree with, so a firefly in a smooth "
                        "region leaves no trace.");
         ImGui::SameLine();
-        ImGui::RadioButton("Fill with", &m_mode, Mode_Value);
+        ImGui::AccentRadioButton("Fill with", &m_mode, Mode_Value);
 
         ImGui::BeginDisabled(m_mode != Mode_Value);
         ImGui::ColorEdit4("Value", &m_value.x,

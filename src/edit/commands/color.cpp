@@ -445,7 +445,7 @@ public:
         for (int i = 0; i < CurveMode_COUNT; ++i)
         {
             ImGui::SameLine();
-            ImGui::RadioButton(names[i], &m_mode, i);
+            ImGui::AccentRadioButton(names[i], &m_mode, i);
         }
         ImGui::Tooltip("RGB moves the three channels alike, which shifts saturation along with everything "
                        "else. The other two work in L*a*b*, where lightness and color are separate: one "

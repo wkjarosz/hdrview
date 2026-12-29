@@ -607,6 +607,22 @@ ImVec4 AccentColor()
     return accent;
 }
 
+bool AccentRadioButton(const char *label, bool active)
+{
+    ImGui::PushStyleColor(ImGuiCol_CheckMark, AccentColor());
+    const bool pressed = ImGui::RadioButton(label, active);
+    ImGui::PopStyleColor();
+    return pressed;
+}
+
+bool AccentRadioButton(const char *label, int *v, int v_button)
+{
+    const bool pressed = AccentRadioButton(label, *v == v_button);
+    if (pressed)
+        *v = v_button;
+    return pressed;
+}
+
 void DrawResizeHandle(ImDrawList *draw_list, const float2 &at, float radius)
 {
     draw_list->AddCircleFilled(at, radius, IM_COL32_WHITE);

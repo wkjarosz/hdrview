@@ -319,6 +319,11 @@ bool AddDashedPolyline(ImDrawList *draw_list, const float2 *points, int count, I
 /** Themes differ in which widgets have the accent, so this is the most colorful of those that commonly do. */
 ImVec4 AccentColor();
 
+/// ImGui::RadioButton() with its dot in the accent color.
+/** Dear ImGui draws the dot in ImGuiCol_CheckMark, which a theme may choose to stand out from a checked box instead. */
+bool AccentRadioButton(const char *label, bool active);
+bool AccentRadioButton(const char *label, int *v, int v_button); ///< Selects by setting \p v to \p v_button
+
 /// Draws the round handle that resizes a shape or the selection, in the theme's accent color.
 void DrawResizeHandle(ImDrawList *draw_list, const float2 &at, float radius);
 
@@ -767,11 +772,11 @@ inline bool CheckboxFlags(const std::string &property_name, unsigned int *flags,
 
 inline bool RadioButton(const std::string &property_name, bool active, const std::string &tooltip = {})
 {
-    return Entry(property_name, [&] { return ImGui::RadioButton("##hidden", active); }, tooltip);
+    return Entry(property_name, [&] { return ImGui::AccentRadioButton("##hidden", active); }, tooltip);
 }
 inline bool RadioButton(const std::string &property_name, int *v, int v_button, const std::string &tooltip = {})
 {
-    return Entry(property_name, [&] { return ImGui::RadioButton("##hidden", v, v_button); }, tooltip);
+    return Entry(property_name, [&] { return ImGui::AccentRadioButton("##hidden", v, v_button); }, tooltip);
 }
 
 inline bool Button(const std::string &property_name, const ImVec2 &size = ImVec2(0, 0), const std::string &tooltip = {})

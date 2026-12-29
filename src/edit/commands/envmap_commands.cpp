@@ -188,12 +188,12 @@ public:
             m_rotation     = la::rotation_quat(envmap_rotation(r.x, r.y, r.z));
         }
 
-        ImGui::RadioButton("EWA", &m_sampling, EnvMapSampling_EWA);
+        ImGui::AccentRadioButton("EWA", &m_sampling, EnvMapSampling_EWA);
         ImGui::Tooltip("Filter each output pixel over the elliptical region it covers in the source, using "
                        "mipmaps. Avoids aliasing without overblurring, even where the mapping stretches the image "
                        "a lot (e.g. near the poles of a lat-long).");
         ImGui::SameLine();
-        ImGui::RadioButton("Point", &m_sampling, EnvMapSampling_Point);
+        ImGui::AccentRadioButton("Point", &m_sampling, EnvMapSampling_Point);
         ImGui::Tooltip("Average samples spread around each output pixel in a Gaussian. Can alias when shrinking "
                        "the image by more than the number of samples per axis.");
 

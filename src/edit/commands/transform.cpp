@@ -291,7 +291,7 @@ public:
                 const int i = row * 3 + col;
                 if (col)
                     ImGui::SameLine();
-                if (ImGui::RadioButton(fmt::format("##anchor{}", i).c_str(), int(m_anchor) == i))
+                if (ImGui::AccentRadioButton(fmt::format("##anchor{}", i).c_str(), int(m_anchor) == i))
                     m_anchor = Image::CanvasAnchor(i);
                 ImGui::Tooltip("Where the existing pixels sit in the new canvas.");
             }

@@ -175,13 +175,13 @@ public:
             ImGui::TextWrappedToWidth("The clipboard holds colors, and this channel group is gray.");
         }
 
-        if (ImGui::RadioButton("Convert", m_convert))
+        if (ImGui::AccentRadioButton("Convert", m_convert))
             m_convert = true;
         ImGui::Tooltip(p->color_into_gray()
                            ? "Paste the luminance of the clipboard's colors, computed from its primaries."
                            : "Convert the clipboard's colors into this image's color space.");
         ImGui::SameLine();
-        if (ImGui::RadioButton("Don't convert", !m_convert))
+        if (ImGui::AccentRadioButton("Don't convert", !m_convert))
             m_convert = false;
         ImGui::Tooltip(p->color_into_gray()
                            ? "Paste the average of red, green and blue."
