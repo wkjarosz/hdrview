@@ -1211,6 +1211,31 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK(resized(start.max, int2{0}) == start);
         IM_CHECK(!resized(mid, int2{0}).has_volume());
 
+        // a drag released over the menu bar still sets the selection
+        app->set_selection(Box2i{});
+        const ImVec2 corner = ImGui::GetMainViewport()->Pos;
+        drag(ctx, pos(start.max), float2{corner.x + 200.f, corner.y + 8.f} - pos(start.max));
+        IM_CHECK(app->roi().has_volume());
+        IM_CHECK(app->roi() == app->roi_live());
+
+        // a drag that pans with Space from a handle does not resize the selection, even if Space is released first
+        app->set_selection(start);
+        const float2 handle = pos(start.max);
+        ctx->MouseMoveToPos(ImVec2(handle));
+        ctx->KeyDown(ImGuiKey_Space);
+        ctx->Yield(2);
+        ctx->MouseDown(ImGuiMouseButton_Left);
+        ctx->MouseMoveToPos(ImVec2(handle + 40.f));
+        ctx->KeyUp(ImGuiKey_Space);
+        ctx->Yield(2);
+        ctx->MouseMoveToPos(ImVec2(handle + 80.f));
+        ctx->MouseUp(ImGuiMouseButton_Left);
+        ctx->Yield(2);
+        IM_CHECK(app->roi() == start);
+        IM_CHECK(app->roi_live() == start);
+        reset_view_controls(ctx);
+        app->center();
+
         // the other two variants select the row or the column under the mouse, which a drag moves
         Tool        &tool = app->toolbox()[MouseMode_RectangularSelection];
         const OnExit rectangle{[&tool] { tool.set_variant(0); }};

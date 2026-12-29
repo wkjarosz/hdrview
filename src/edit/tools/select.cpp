@@ -26,11 +26,13 @@ public:
 
     void update(ToolContext &ctx) override
     {
-        if (!ctx.hovered)
+        if (ctx.hovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+            m_pressed = true;
+        if (!ctx.hovered && !m_pressed)
             return;
         if (m_variant == 0)
             select_rectangle(ctx);
-        else if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
+        else if (m_pressed)
         {
             // the row or column under the mouse, across the whole image
             const Box2i &window           = ctx.edit.image->data_window;
@@ -41,9 +43,15 @@ public:
             ctx.selection_live->max[axis] = at + 1;
         }
 
-        if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
+        if (m_pressed && !ImGui::IsMouseDown(ImGuiMouseButton_Left))
+        {
             *ctx.selection = *ctx.selection_live;
+            m_pressed      = false;
+        }
     }
+
+    /// Forget the press in progress, so that its release does not change the selection.
+    void finish() override { m_pressed = false; }
 
 private:
     /// A drag from a handle resizes the selection, and any other drag makes a new one.
@@ -57,7 +65,7 @@ private:
         box.points           = {float2{ctx.selection->min}, float2{ctx.selection->max}};
         const float2 pixel   = ctx.pixel_at_app_pos(io.MousePos);
         const bool   clicked = ImGui::IsMouseClicked(ImGuiMouseButton_Left);
-        if (clicked || !ImGui::IsMouseDown(ImGuiMouseButton_Left))
+        if (clicked || !m_pressed)
         {
             m_handle = ctx.selection->has_volume() ? handle_at(box, io.MousePos, ctx.view, resize_handle_radius()) : -1;
             m_press  = pixel;
@@ -65,7 +73,7 @@ private:
 
         if (clicked && m_handle < 0)
             live = Box2i{int2{0}};
-        const bool dragging = ImGui::IsMouseDragging(ImGuiMouseButton_Left);
+        const bool dragging = m_pressed && ImGui::IsMouseDragging(ImGuiMouseButton_Left);
         if (dragging && m_handle < 0)
         {
             live.make_empty();
@@ -87,6 +95,7 @@ private:
         ImGui::SetMouseCursor(resize_cursor(box, handle, ctx.view));
     }
 
+    bool   m_pressed = false; ///< Whether a press that began over the viewport is in progress
     int    m_handle = -1; ///< The handle being dragged, or else the one under the mouse, or -1
     float2 m_press{0.f};  ///< Where in the image the mouse was pressed
 };
