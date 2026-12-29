@@ -673,9 +673,7 @@ void HDRViewApp::draw_top_toolbar()
 
     ImGui::BeginGroup();
     ImGui::AlignTextToFramePadding();
-    ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 16.f / 14.f);
     ImGui::TextUnformatted(ICON_MY_EXPOSURE);
-    ImGui::PopFont();
     ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
     ImGui::SetNextItemWidth(EmSize(8));
     ImGui::SliderFloat("##ExposureSlider", &m_exposure_live, EXPOSURE_RANGE[0], EXPOSURE_RANGE[1], "Exposure: %+5.2f");
@@ -689,9 +687,7 @@ void HDRViewApp::draw_top_toolbar()
 
     ImGui::BeginGroup();
     ImGui::AlignTextToFramePadding();
-    ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 16.f / 14.f);
     ImGui::TextUnformatted(ICON_MY_OFFSET);
-    ImGui::PopFont();
     ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
     ImGui::SetNextItemWidth(EmSize(6));
     ImGui::SliderFloat("##OffsetSlider", &m_offset_live, OFFSET_RANGE[0], OFFSET_RANGE[1], "Offset: %+1.2f");

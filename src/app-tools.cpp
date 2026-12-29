@@ -67,12 +67,10 @@ ToolContext HDRViewApp::tool_context()
         cancel_autofit();
     };
     ctx.fit  = &m_fit;
-    ctx.icon = [this](const char *icon)
+    ctx.icon = [](const char *icon)
     {
         ImGui::AlignTextToFramePadding();
-        ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 16.f / 14.f);
         ImGui::TextUnformatted(icon);
-        ImGui::PopFont();
         ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
     };
     return ctx;
