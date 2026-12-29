@@ -274,7 +274,9 @@ TEST_CASE("A selection's outline surrounds it, and lines up with the border of t
         Box2f covered; // the edges of the pixels whose centers are inside the box
     };
     // one pixel wide or tall on screen, off the pixel grid, and with edges at pixel centers
-    for (const auto &[density, box, covered] :
+    // named rather than destructured: doctest's CAPTURE() captures what it is given, and a lambda captures a
+    // structured binding only under C++20
+    for (const Case &c :
          {Case{1.f, {float2{10.f, 20.f}, float2{110.f, 21.f}}, {float2{10.f, 20.f}, float2{110.f, 21.f}}},
           Case{1.f, {float2{10.f, 20.f}, float2{11.f, 90.f}}, {float2{10.f, 20.f}, float2{11.f, 90.f}}},
           Case{1.f, {float2{10.2f, 19.7f}, float2{110.3f, 89.8f}}, {float2{10.f, 20.f}, float2{110.f, 90.f}}},
@@ -282,15 +284,15 @@ TEST_CASE("A selection's outline surrounds it, and lines up with the border of t
           Case{2.f, {float2{10.2f, 19.7f}, float2{110.3f, 89.8f}}, {float2{10.f, 19.5f}, float2{110.5f, 90.f}}},
           Case{2.f, {float2{10.25f, 19.6f}, float2{110.25f, 89.4f}}, {float2{10.5f, 19.5f}, float2{110.f, 89.5f}}}})
     {
-        CAPTURE(density);
-        CAPTURE(box.min.x);
+        CAPTURE(c.density);
+        CAPTURE(c.box.min.x);
         test_draw::TestDrawList marquee, border;
-        marquee.list._SetPixelDensity(density);
-        border.list._SetPixelDensity(density);
-        ImGui::DrawMarquee(&marquee.list, box, 3.f);
-        ImGui::DrawLabeledRect(&border.list, box, IM_COL32_WHITE, "", float2{0.f}, false);
+        marquee.list._SetPixelDensity(c.density);
+        border.list._SetPixelDensity(c.density);
+        ImGui::DrawMarquee(&marquee.list, c.box, 3.f);
+        ImGui::DrawLabeledRect(&border.list, c.box, IM_COL32_WHITE, "", float2{0.f}, false);
         const auto   m = test_draw::vertex_bounds(marquee.list), b = test_draw::vertex_bounds(border.list);
-        const float2 lo = covered.min, hi = covered.max;
+        const float2 lo = c.covered.min, hi = c.covered.max;
 
         CHECK(m.min_x == doctest::Approx(lo.x - 1.f));
         CHECK(m.min_y == doctest::Approx(lo.y - 1.f));
