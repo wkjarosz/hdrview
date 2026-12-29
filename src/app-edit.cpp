@@ -820,7 +820,7 @@ void HDRViewApp::start_filter(std::shared_ptr<RunningFilter> running)
     // and closing the image cancels the filter. We keep the thread instead of detaching it, so closing the
     // window can stop it and wait; see ~RunningFilter().
     raw->worker = std::thread(
-        [this, do_the_work]
+        [do_the_work]
         {
             do_the_work();
             // the frame loop may be waiting for window events instead of running

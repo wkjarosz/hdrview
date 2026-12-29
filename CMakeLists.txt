@@ -1785,6 +1785,12 @@ elseif(CMAKE_CXX_COMPILER_ID MATCHES "Clang" OR CMAKE_CXX_COMPILER_ID MATCHES "G
     # older macOS only once reached; the compiler sees every such call, where no launch test could
     list(APPEND HDRVIEW_WARNING_OPTIONS -Werror=unguarded-availability-new)
   endif()
+  # compilers accept some newer features under -std=c++17 with only a warning, and others reject the code
+  include(CheckCXXCompilerFlag)
+  check_cxx_compiler_flag(-Werror=c++20-extensions HDRVIEW_HAS_CXX20_EXTENSIONS_WARNING)
+  if(HDRVIEW_HAS_CXX20_EXTENSIONS_WARNING)
+    list(APPEND HDRVIEW_WARNING_OPTIONS $<$<COMPILE_LANGUAGE:CXX,OBJCXX>:-Werror=c++20-extensions>)
+  endif()
 endif()
 
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/include)

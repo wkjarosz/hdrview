@@ -337,13 +337,13 @@ TEST_CASE("A blur reads the nearest edge sample beyond the image")
             for (int x = 0; x < extended.width(); ++x)
                 extended(x, y) = src(std::clamp(x - pad, 0, size.x - 1), std::clamp(y - pad, 0, size.y - 1));
 
-        for (const auto &[what, blur] : blurs)
+        for (const auto &blur : blurs)
         {
-            CAPTURE(what);
+            CAPTURE(blur.first);
             CAPTURE(size.x);
             CAPTURE(size.y);
-            const Array2Df direct = blur(src, whole(src));
-            const Array2Df inside = blur(extended, Box2i{int2{pad}, int2{pad} + size});
+            const Array2Df direct = blur.second(src, whole(src));
+            const Array2Df inside = blur.second(extended, Box2i{int2{pad}, int2{pad} + size});
             REQUIRE(direct.size() == inside.size());
             for (int i = 0; i < direct.num_elements(); ++i)
                 CHECK(direct(i) == doctest::Approx(inside(i)).epsilon(1e-5));
