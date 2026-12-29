@@ -296,6 +296,46 @@ TEST_CASE("A selection's outline surrounds it, and lines up with the border of t
     }
 }
 
+TEST_CASE("A selection's dashes stay in place on screen while its outline moves, and crawl clockwise")
+{
+    // the ends of the dashes on the top or bottom edge, between x = 20 and x = 100
+    const auto dash_ends = [](float2 lo, float2 hi, float offset, bool bottom)
+    {
+        test_draw::TestDrawList d;
+        ImGui::DrawMarquee(&d.list, Box2f{lo, hi}, offset);
+        std::vector<float> ends;
+        for (const auto &v : d.list.VtxBuffer)
+            if (v.col == IM_COL32_WHITE && std::abs(v.pos.y - (bottom ? hi.y : lo.y)) < 2.f && v.pos.x > 20.f &&
+                v.pos.x < 100.f)
+                ends.push_back(v.pos.x);
+        std::sort(ends.begin(), ends.end());
+        return ends;
+    };
+    const auto same = [](const std::vector<float> &a, const std::vector<float> &b)
+    {
+        return a.size() == b.size() &&
+               std::equal(a.begin(), a.end(), b.begin(), [](float x, float y) { return std::abs(x - y) < 0.01f; });
+    };
+
+    for (bool bottom : {false, true})
+    {
+        CAPTURE(bottom);
+        const auto ends = dash_ends({10.f, 30.f}, {110.f, 90.f}, 3.f, bottom);
+        REQUIRE(ends.size() > 20);
+        // zooming moves the other sides, and can move the corners far off the screen
+        const float2 other = bottom ? float2{17.f, 90.f} : float2{30.f, 101.f};
+        CHECK(same(dash_ends({3.f, other.x}, {131.f, other.y}, 3.f, bottom), ends));
+        const float2 far = bottom ? float2{-4321.f, 90.f} : float2{30.f, 4321.f};
+        CHECK(same(dash_ends({-54321.f, far.x}, {98765.f, far.y}, 3.f, bottom), ends));
+
+        // An offset of 2 moves the dashes 2 pixels right on the top edge, and 2 pixels left on the bottom one. Moving
+        // the outline 2 pixels down moves them left on both, which cancels the offset on the top edge only.
+        CHECK_FALSE(same(dash_ends({10.f, 30.f}, {110.f, 90.f}, 5.f, bottom), ends));
+        CHECK(same(dash_ends({10.f, 32.f}, {110.f, 92.f}, 5.f, bottom), ends) == !bottom);
+        CHECK(same(dash_ends({10.f, 28.f}, {110.f, 88.f}, 5.f, bottom), ends) == bottom);
+    }
+}
+
 TEST_CASE("A log message's color is readable on any background on which the text color is")
 {
     const ImVec4 white{1.f, 1.f, 1.f, 1.f}, black{0.f, 0.f, 0.f, 1.f}, green{0.f, 1.f, 0.f, 1.f},

@@ -638,13 +638,17 @@ bool DrawMarquee(ImDrawList *draw_list, const Box2f &rect, float offset, float h
     const float2 lo = la::round(rect.min) - 0.5f * thickness, hi = la::round(rect.max) + 0.5f * thickness;
     const float2 corners[] = {lo, {hi.x, lo.y}, hi, {lo.x, hi.y}};
 
-    // we adjust the dash so that a whole number of periods fits around the box and the pattern has no seam
-    const float perimeter = 2.f * (hi.x - lo.x + hi.y - lo.y);
-    const float periods   = std::max(1.f, std::round(perimeter / (2.f * dash)));
-
     for (int i = 0; i < 4; ++i) draw_list->AddLine(corners[i], corners[(i + 1) % 4], IM_COL32_BLACK, thickness);
-    const bool visible =
-        AddDashedPolyline(draw_list, corners, 4, IM_COL32_WHITE, true, thickness, perimeter / (2.f * periods), offset);
+
+    // The dashes depend only on x + y on screen, so they stay in place while a zoom or a drag moves the outline. They
+    // crawl along x + y on the top and right edges, and against it on the bottom and left ones, so clockwise overall.
+    const float2 top_right[]   = {corners[0], corners[1], corners[2]},
+                 bottom_left[] = {corners[2], corners[3], corners[0]};
+    const auto   start = [](const float2 &p) { return float(std::fmod(double(p.x) + double(p.y), 2.0 * dash)); };
+    bool         visible =
+        AddDashedPolyline(draw_list, top_right, 3, IM_COL32_WHITE, false, thickness, dash, offset - start(corners[0]));
+    visible |= AddDashedPolyline(draw_list, bottom_left, 3, IM_COL32_WHITE, false, thickness, dash,
+                                 offset + start(corners[2]));
 
     if (handle_radius > 0.f)
         for (int i = 0; i < 4; ++i)
