@@ -8,6 +8,8 @@
 
 #include <spdlog/spdlog.h>
 
+#include <iterator>
+
 using namespace std;
 using namespace HelloImGui;
 
@@ -434,26 +436,34 @@ static void apply_blender_light_theme()
     colors[ImGuiCol_NavWindowingHighlight] = rgb(0x5680c2);
 }
 
+namespace
+{
+struct OwnTheme
+{
+    const char *name;
+    void (*apply)();
+};
+
+/// Our own themes, in the order of their constants from Theme::LIGHT_THEME up.
+const OwnTheme own_themes[] = {
+    {"HDRView light", apply_hdrview_light_theme},
+    {"HDRView dark (blue)", [] { apply_hdrview_dark_theme(blue_accent); }},
+    {"HDRView dark (orange)", [] { apply_hdrview_dark_theme(orange_accent); }},
+    {"Modo light", apply_modo_light_theme},
+    {"Modo dark", apply_modo_dark_theme},
+    {"Blender light", apply_blender_light_theme},
+    {"Blender dark", apply_blender_dark_theme},
+};
+static_assert(std::size(own_themes) == -Theme::LIGHT_THEME);
+} // namespace
+
 const char *Theme::name(int t)
 {
     if (t >= 0 && t < ImGuiTheme::ImGuiTheme_Count)
         return ImGuiTheme::ImGuiTheme_Name((ImGuiTheme::ImGuiTheme_)t);
-    else if (t == DARK_THEME)
-        return "HDRView dark (blue)";
-    else if (t == LIGHT_THEME)
-        return "HDRView light";
-    else if (t == ORANGE_THEME)
-        return "HDRView dark (orange)";
-    else if (t == MODO_DARK_THEME)
-        return "Modo dark";
-    else if (t == MODO_LIGHT_THEME)
-        return "Modo light";
-    else if (t == BLENDER_DARK_THEME)
-        return "Blender dark";
-    else if (t == BLENDER_LIGHT_THEME)
-        return "Blender light";
-    else
-        return "Custom";
+    if (t >= LIGHT_THEME && t < 0)
+        return own_themes[t - LIGHT_THEME].name;
+    return "Custom";
 }
 
 static void apply(int theme)
@@ -472,20 +482,8 @@ static void apply(int theme)
         GetRunnerParams()->imGuiWindowParams.tweakedTheme.Theme = t;
         ImGuiTheme::ApplyTheme(t);
     }
-    else if (theme == Theme::DARK_THEME)
-        apply_hdrview_dark_theme(blue_accent);
-    else if (theme == Theme::ORANGE_THEME)
-        apply_hdrview_dark_theme(orange_accent);
-    else if (theme == Theme::MODO_DARK_THEME)
-        apply_modo_dark_theme();
-    else if (theme == Theme::MODO_LIGHT_THEME)
-        apply_modo_light_theme();
-    else if (theme == Theme::BLENDER_DARK_THEME)
-        apply_blender_dark_theme();
-    else if (theme == Theme::BLENDER_LIGHT_THEME)
-        apply_blender_light_theme();
-    else if (theme == Theme::LIGHT_THEME)
-        apply_hdrview_light_theme();
+    else if (theme >= Theme::LIGHT_THEME)
+        own_themes[theme - Theme::LIGHT_THEME].apply();
 
     // otherwise, its a custom theme, and we keep the parameters that were read from the config file
 
