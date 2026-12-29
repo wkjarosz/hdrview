@@ -126,8 +126,8 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
 
     t = IM_REGISTER_TEST(engine, "tools", "palette_is_compact_and_snaps_to_corners");
 
-    // the palette's window size and the height of its contents on every frame while recording, and the number of those
-    // frames on which the mouse was not over it
+    // While recording, we store the size of the palette's window and the height of its contents on every frame. We also
+    // count the frames on which the mouse was not over the palette.
     static bool           recording = false;
     static vector<float3> frames;
     static int            uncovered = 0;
@@ -1177,7 +1177,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK(near(resized(start.min, step), Box2i{start.min + step, start.max}));
         IM_CHECK(near(resized(int2{start.max.x, mid.y}, step), Box2i{start.min, start.max + int2{step.x, 0}}));
         IM_CHECK(near(resized(int2{mid.x, start.min.y}, -step), Box2i{start.min - int2{0, step.y}, start.max}));
-        // past the opposite corner, the selection turns inside out
+        // past the opposite corner, the selection flips
         IM_CHECK(near(resized(start.max, 2 * (start.min - start.max)), Box2i{2 * start.min - start.max, start.min}));
 
         // with Shift, a drag of one edge keeps the proportions, so the other two edges move apart by half as much each

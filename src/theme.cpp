@@ -184,8 +184,8 @@ static void apply_blender_dark_theme()
     apply_hdrview_dark_theme(blue_accent);
 
     // Blender outlines a button in the color of the panel behind it, so the outline does not show
-    ImGuiStyle &style      = ImGui::GetStyle();
-    style.FrameBorderSize  = 0.f;
+    ImGuiStyle &style     = ImGui::GetStyle();
+    style.FrameBorderSize = 0.f;
 
     ImVec4 *colors                         = style.Colors;
     colors[ImGuiCol_Text]                  = rgb(0xe6e6e6);
@@ -382,8 +382,9 @@ static void apply_modo_light_theme()
 }
 
 /// The colors of Blender's light theme.
-/** Blender draws light text on its dark text fields. We have one text color, so ours are as light as its number fields.
- */
+/**
+    Blender draws light text on its dark text fields. We have one text color, so ours are as light as its number fields.
+*/
 static void apply_blender_light_theme()
 {
     apply_hdrview_light_theme();

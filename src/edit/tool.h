@@ -73,7 +73,7 @@ struct ToolContext
 {
     EditContext  edit;             ///< The current image and the selection; see EditContext.
     Box2i       *selection = nullptr; ///< The selection, which edit.roi copies
-    Box2i *selection_live = nullptr; ///< The selection as drawn, which a drag changes before its release sets selection
+    Box2i       *selection_live = nullptr; ///< The selection as drawn, including a drag in progress
     PaintColors *colors = nullptr; ///< The foreground and background colors, shared by every tool.
     /// The ruler's measurements, which the pixel inspector lists beside its watched pixels.
     std::vector<Measurement> *measurements = nullptr;

@@ -714,8 +714,8 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
         break;
 
         case Drag::Resizing:
-            // We resize the annotation as it was at mouse-down, by the mouse's motion since then, so the handle does
-            // not jump to the mouse, and Shift keeps the original proportions.
+            // We start from the annotation as it was at mouse-down, so that Shift keeps its original proportions. We
+            // move the handle by the mouse's motion since then, so that it does not jump to the mouse.
             a            = m_drag_start;
             m_hot_handle = drag_annotation_handle(a, m_drag_handle, pixel - m_grab, xform, io.KeyShift);
             break;

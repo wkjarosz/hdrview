@@ -98,10 +98,10 @@ ImVec4 ReadableColor(const ImVec4 &color, const ImVec4 &background, const ImVec4
 
 ImVec2 IconSize();
 ImVec2 IconButtonSize();
-/// A square button that shows an icon, or a toggle that \p v says is on, filled with ImGuiCol_ButtonActive.
+/// A square button that shows an icon; with \p v, a toggle, filled with ImGuiCol_ButtonActive while it is on.
 bool   IconButton(const char *icon, bool *v = nullptr, const ImVec2 &size = ImVec2(-1, -1));
 
-/// Two touching icon buttons that together form a switch: \p second says which of them is on.
+/// Two touching icon buttons that together form a switch: \p second is whether the second one is on.
 /**
     \param id       Distinguishes the pair; the buttons' labels are their icons followed by "##", \p id, and 0 or 1
     \param icons    The buttons' icons
@@ -316,11 +316,11 @@ bool AddDashedPolyline(ImDrawList *draw_list, const float2 *points, int count, I
                        float thickness, float dash, float offset = 0.f);
 
 /// The current theme's accent color, opaque.
-/** Themes differ in which widgets have the accent, so this is the most colorful of those that commonly do. */
+/** Themes differ in which widgets have the accent, so this is the most colorful of four widget colors. */
 ImVec4 AccentColor();
 
 /// ImGui::RadioButton() with its dot in the accent color.
-/** Dear ImGui draws the dot in ImGuiCol_CheckMark, which a theme may choose to stand out from a checked box instead. */
+/** Dear ImGui draws the dot in ImGuiCol_CheckMark, which a theme may set to contrast with a checked box. */
 bool AccentRadioButton(const char *label, bool active);
 bool AccentRadioButton(const char *label, int *v, int v_button); ///< Selects by setting \p v to \p v_button
 

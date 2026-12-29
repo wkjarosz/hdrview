@@ -155,8 +155,8 @@ void draw_color_wells(PaintColors &colors, const std::function<float4(float4)> &
 
 /// The space between the edge of the palette, or of a flyout, and its buttons.
 /**
-    It is a whole number of pixels, because ImGui truncates the layout cursor to integers, so fractional padding would
-    make the bottom margin narrower than the top one.
+    It is a whole number of pixels. Dear ImGui truncates the layout cursor to integers, so fractional padding would make
+    the bottom margin narrower than the top one.
 */
 float palette_padding() { return ImTrunc(HelloImGui::EmSize(0.3f)); }
 
@@ -266,13 +266,13 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
     if (!palette.dragging)
         ImGui::SetNextWindowPos(anchor, ImGuiCond_Always, pivot);
 
-    const float pad       = palette_padding();
+    const float pad = palette_padding();
     // The size button changes palette.columns partway through the frame, so we use one value for the whole frame.
     const int  columns   = palette.columns;
     const bool collapsed = columns == 0;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, collapsed ? ImVec2(0.f, 0.f) : ImVec2(pad, pad));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.f, 1.f));
-    // Dear ImGui makes a window taller than its title bar by the rounding of its corners, less one pixel
+    // Dear ImGui adds the corner rounding, less one pixel, to the title bar's height, so we use a rounding of 1
     ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, collapsed ? 1.f : ImGui::GetStyle().WindowRounding);
 
     // opaque, since the palette is over image content of any brightness
@@ -284,7 +284,7 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
     ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
                         ImVec2(ImGui::GetStyle().FramePadding.x, 0.5f * (bar_height - ImGui::GetFontSize())));
 
-    // Dear ImGui fits a window to its previous frame's contents, which on the first collapsed frame are the buttons, so
+    // Dear ImGui fits a window to its previous frame's contents. On the first collapsed frame those are the buttons, so
     // we set the collapsed size ourselves. The title bar stays as wide as a vertical palette of one column.
     if (collapsed)
         ImGui::SetNextWindowSize(ImVec2(ImGui::IconButtonSize().x + 2.f * pad, bar_height));

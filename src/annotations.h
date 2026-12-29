@@ -95,8 +95,8 @@ struct Annotation
 
     /// The rotation of a boxed() shape about its box's center, in radians, from the image's x axis toward its y axis.
     /**
-        The points store the shape before this rotation, and so does everything here that does not say otherwise.
-        The box therefore turns with the shape, and a resize works along the box's own axes.
+        Unless noted, everything here refers to the shape before this rotation, including its points. The box turns with
+       the shape, and a resize works along the box's own axes.
     */
     float angle = 0.f;
 
@@ -175,8 +175,7 @@ std::vector<VgCommand> to_vg_commands(const std::vector<Annotation> &annotations
     A boxed shape has four corners, in the order (lo, hi.x/lo.y, hi, lo.x/hi.y), then the midpoint of the edge
     from each corner to the next, all rotated with it. Line and Arrow have their two endpoints. Text has its four
     corners, or none if it cannot be measured. A Path that is not whole has none here; path_point_at() finds its
-    anchors and handles. Drawing and hit
-    testing both use this list, so a handle is hit where it is drawn.
+    anchors and handles. Drawing and hit testing both use this list, so a handle is hit where it is drawn.
 */
 int annotation_handles(const Annotation &a, float2 out[Annotation::MaxHandles], const VgTransform &xform);
 
@@ -272,7 +271,7 @@ std::vector<float2> simplify_polyline(const std::vector<float2> &path, float tol
     A rotated shape resizes along its box's axes, and the opposite side stays fixed. With \p keep_aspect, a box keeps
     its proportions: a corner scales it about the opposite corner, and an edge about the middle of the opposite edge.
 
-    A drag past the opposite handle turns the shape inside out, which reorders its corners and renumbers its
+    A drag past the opposite handle flips the shape, which reorders its corners and renumbers its
     handles. We return the new index so that the caller can continue the drag with the same corner.
 
     Text cannot be stretched: dragging a corner of its box scales the font size by the change in the box's

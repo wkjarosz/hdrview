@@ -345,7 +345,7 @@ void HDRViewApp::handle_mouse_interaction()
     if (may_scroll && length2(scroll) > 0.f)
     {
         cancel_autofit = true;
-        // Shift selects whichever of panning and zooming scrolling does not do by itself
+        // Shift swaps panning and zooming
         const bool shift = ImGui::IsKeyDown(ImGuiMod_Shift);
         if (m_toolbox.scroll_pans != shift)
         {
@@ -355,7 +355,7 @@ void HDRViewApp::handle_mouse_interaction()
         }
         else
         {
-            // some systems, such as macOS, turn a mouse wheel sideways while Shift is held
+            // some systems, such as macOS, report a mouse wheel as horizontal scrolling while Shift is held
             const bool sideways = shift && std::abs(scroll.x) > std::abs(scroll.y);
             zoom_at_vp_pos((sideways ? scroll.x : scroll.y) / 4.f, vp_mouse_pos);
         }

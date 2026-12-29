@@ -291,7 +291,7 @@ void SpdLogWindow::set_level_color(spdlog::level::level_enum level, ImU32 color)
 }
 ImU32 SpdLogWindow::get_level_color(spdlog::level::level_enum level, ImGuiCol background)
 {
-    // a background may be translucent, over the window's
+    // the background may be translucent, so we blend it over the window's
     const ImVec4 over = GetStyleColorVec4(background), under = GetStyleColorVec4(ImGuiCol_WindowBg);
     const ImVec4 color = ColorConvertU32ToFloat4(m_level_colors.at(static_cast<size_t>(level)));
     return ColorConvertFloat4ToU32(ReadableColor(color, ImLerp(under, over, over.w), GetStyleColorVec4(ImGuiCol_Text)));
@@ -413,7 +413,7 @@ bool IconButton(const char *icon, bool *v, const ImVec2 &size)
     bool toggle = v != nullptr;
     if (toggle)
     {
-        // A press previews the color of a toggle that is on. We do not hover in ImGuiCol_ButtonHovered, since a theme
+        // A press previews the color of a toggle that is on. We do not use ImGuiCol_ButtonHovered, since a theme
         // may make it resemble that color.
         ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(*v ? ImGuiCol_ButtonActive : ImGuiCol_Button));
         ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
@@ -501,7 +501,7 @@ bool StrokeFillSwatches(const char *id, float4 &stroke, float4 &fill)
     const float  off  = sw * 0.5f;
     const ImVec2 base = ImGui::GetCursorScreenPos();
 
-    // the swatches have no text to align with the row's, whose offset would otherwise make the row taller
+    // the swatches have no text, so we clear the baseline offset, which would make the row taller
     ImGui::GetCurrentWindow()->DC.CurrLineTextBaseOffset = 0.f;
 
     ImGui::PushID(id);

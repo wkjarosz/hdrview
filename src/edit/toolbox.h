@@ -58,8 +58,8 @@ struct Toolbox
 
     /// Draw the tool palette in a corner of the viewport, if it is shown.
     /**
-        The palette has a button in its title bar that changes its number of columns, the tools, and the color wells.
-        The user can drag it to another corner.
+        The palette contains the tools, the color wells and, in its title bar, a button that changes its size. The user
+        can drag it to another corner.
 
         \param viewport_min  The viewport's top left corner, in window coordinates
         \param viewport_size The viewport's size

@@ -101,8 +101,8 @@ void RegisterTests_View(ImGuiTestEngine *engine)
         if (app->action("Clamp to LDR").enabled())
             toggles.push_back("Clamp to LDR");
 
-        // the automatic fits and fills exclude one another, so each is turned on from none, and put back as they were
-        // after; and those of a selection need one
+        // The automatic fits and fills exclude one another, so we turn each one on while the others are off, and
+        // restore them all at the end. Those of the selection are enabled only while there is one.
         constexpr int num_fits = 6;
         bool          fits[num_fits];
         for (int i = 0; i < num_fits; ++i)

@@ -436,7 +436,7 @@ TEST_CASE("A dragged handle follows the cursor, and the opposite side stays fixe
 {
     // Corners and endpoints follow both cursor coordinates; an edge midpoint follows only the one across its
     // edge and stays centered along it. A resize pivots about the side not being dragged, which stays put even
-    // when the drag carries the handle past it and turns the shape inside out. That renumbers the handles, so
+    // when the drag carries the handle past it and flips the shape. That renumbers the handles, so
     // each step continues from the index the previous step returned, as a continuing drag does.
     const auto x = scaled_transform(1.f);
 
@@ -1157,7 +1157,8 @@ TEST_CASE("A rotated shape is drawn, hit, resized and converted where its rotati
     {
         CAPTURE(annotation_shape_name(a.shape));
 
-        // rotated back, the drawing fills the box, up to the stroke, which a scribble's miters extend
+        // If we rotate the drawing back, it fills the box. It extends past the box by the stroke and a scribble's
+        // miters.
         TestDrawList d;
         draw_vector_overlay(&d.list, to_vg_commands({a}, 1.f), identity_transform(), IM_COL32_WHITE);
         REQUIRE(d.list.VtxBuffer.Size > 0);
@@ -1184,7 +1185,7 @@ TEST_CASE("A rotated shape is drawn, hit, resized and converted where its rotati
         CHECK(length(h[1] - turn(float2{hi.x, lo.y}, angle)) < 1e-3f);
         CHECK(length(h[6] - turn(float2{center.x, hi.y}, angle)) < 1e-3f);
 
-        // a resize leaves the opposite handle in place, even when the drag turns the box inside out, and a
+        // a resize leaves the opposite handle in place, even when the drag flips the box, and a
         // dragged corner follows the mouse
         for (int i = 0; i < 8; ++i)
         {
@@ -1202,8 +1203,8 @@ TEST_CASE("A rotated shape is drawn, hit, resized and converted where its rotati
             }
         }
 
-        // twice as far from the opposite handle, with the proportions kept, a handle doubles the box both ways, and a
-        // drag that is not along the diagonal keeps the proportions too
+        // With the proportions kept, moving a handle twice as far from the opposite one doubles the box's width and
+        // height. A drag that is not along the diagonal also keeps the proportions.
         for (int i = 0; i < 8; ++i)
         {
             CAPTURE(i);

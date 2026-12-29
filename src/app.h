@@ -433,8 +433,7 @@ public:
     void zoom_at_vp_pos(float amount, float2 focus_vp_pos);
     /// Multiplies the zoom factor by \p scale, keeping the image pixel under \p focus_vp_pos in place.
     void scale_at_vp_pos(float scale, float2 focus_vp_pos);
-    /// Zooms in (\p direction 1) or out (-1) to the next power of two, keeping the pixel under \p focus_vp_pos in
-    /// place.
+    /// Zooms in (\p direction 1) or out (-1) to the next power of two about \p focus_vp_pos.
     void zoom_step(int direction, float2 focus_vp_pos);
 
     /// Zoom in to the next power of two

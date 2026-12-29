@@ -1,4 +1,4 @@
-/** \file app.h
+/** \file theme.h
     \author Wojciech Jarosz
 */
 

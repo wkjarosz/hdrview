@@ -26,8 +26,8 @@ float annotation_slop();
 float path_curve_tolerance(const Annotation &a, const VgTransform &xform);
 ///@}
 
-/// The mouse cursor for dragging \p a's handle \p index, for the direction in which it resizes on screen.
-/** The end of a line moves in any direction. */
+/// The mouse cursor that shows the direction in which \p a's handle \p index resizes it on screen.
+/** The end of a line moves in any direction, so its cursor shows all of them. */
 ImGuiMouseCursor resize_cursor(const Annotation &a, int index, const VgTransform &xform);
 
 /// The pen, with which the annotate tool draws and edits the selected path.

@@ -10,7 +10,7 @@
 
 void install_trackpad_pinch()
 {
-    // GLFW does not report this event; the monitor sees it before GLFW's window does, and passes it on
+    // GLFW does not report this event; the monitor receives it before GLFW's window does, and returns it unchanged
     [NSEvent addLocalMonitorForEventsMatchingMask:NSEventMaskMagnify
                                           handler:^NSEvent *(NSEvent *event) {
                                             add_trackpad_pinch(1.f + (float)[event magnification]);

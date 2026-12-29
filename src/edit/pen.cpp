@@ -26,10 +26,11 @@ ImGuiMouseCursor resize_cursor(const Annotation &a, int index, const VgTransform
         a.shape == Annotation::Shape::Arrow)
         return ImGuiMouseCursor_ResizeAll;
 
-    // the way out of the box at each handle, in the order of annotation_handles(), then rotated and on screen
+    // the outward direction at each handle before the rotation, in the order of annotation_handles()
     static constexpr float out[Annotation::MaxHandles][2] = {{-1.f, -1.f}, {1.f, -1.f}, {1.f, 1.f}, {-1.f, 1.f},
                                                              {0.f, -1.f},  {1.f, 0.f},  {0.f, 1.f}, {-1.f, 0.f}};
     const float            c = std::cos(a.angle), s = std::sin(a.angle), x = out[index][0], y = out[index][1];
+    // that direction on screen, after the rotation
     const float2 way = xform.to_screen(a.p0() + float2{c * x - s * y, s * x + c * y}) - xform.to_screen(a.p0());
 
     // the nearest multiple of 45 degrees; opposite directions share a cursor

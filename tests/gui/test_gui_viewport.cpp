@@ -339,8 +339,8 @@ void RegisterTests_Viewport(ImGuiTestEngine *engine)
         IM_CHECK_GT(la::length(panned - unmoved), 10.f);
         IM_CHECK(approx(shift_scroll(0.5f, 20), panned, 1.f));
 
-        // When scrolling pans, the image moves the way the wheel does, at one rate for both devices, and
-        // Shift+scrolling zooms by the same amount as scrolling did.
+        // When scrolling pans, a wheel and a trackpad move the image in the scroll's direction, at the same rate.
+        // Shift+scrolling then zooms by the amount that scrolling zoomed by above.
         hdrview()->toolbox().scroll_pans = true;
         scroll(1.f, 1);
         const float2 down = hdrview()->vp_pos_at_pixel(float2{0.f, 0.f}) - unmoved;

@@ -1250,7 +1250,7 @@ int move_annotation_handle(Annotation &a, int index, float2 to, const VgTransfor
     const float2 extent = before.max - before.min;
     if (keep_aspect && extent.x > 0.f && extent.y > 0.f)
     {
-        // the signed size relative to the original, negative along an axis that the drag turned inside out
+        // the signed size relative to the original, negative along an axis that the drag flipped
         const float2 scale = (hi - lo) / extent;
         if (index < 4)
         {
