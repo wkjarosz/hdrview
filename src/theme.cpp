@@ -19,25 +19,20 @@ namespace
 /// The accent color of a dark theme, in the shades its widgets use.
 struct Accent
 {
-    ImVec4 pure;   ///< For a slider's grab and other parts that no text or icon covers
-    ImVec4 fill;   ///< Behind a check mark, a selected tab, a hovered row or a toggle that is on
-    ImVec4 dim;    ///< Behind the text of a selected row
-    ImVec4 bright; ///< Behind the text of a pressed row or a hovered tab
-    ImVec4 link;   ///< For the text of a link
+    ImVec4 pure;        ///< For a slider's grab and other parts that no text or icon covers
+    ImVec4 fill;        ///< Behind a check mark, a selected tab or a toggle that is on
+    ImVec4 bright;      ///< Behind the text of a pressed row or a hovered tab
+    ImVec4 row;         ///< Behind the text of a selected row
+    ImVec4 row_hovered; ///< Behind the text of a hovered row
+    ImVec4 link;        ///< For the text of a link
 };
 
-const Accent blue_accent{{0.24f, 0.47f, 0.81f, 1.f},
-                         {0.24f, 0.47f, 0.81f, 1.f},
-                         {0.18f, 0.34f, 0.59f, 1.f},
-                         {0.29f, 0.58f, 1.00f, 1.f},
-                         {0.30f, 0.58f, 1.00f, 1.f}};
+const Accent blue_accent{{0.24f, 0.47f, 0.81f, 1.f}, {0.24f, 0.47f, 0.81f, 1.f}, {0.29f, 0.58f, 1.00f, 1.f},
+                         {0.18f, 0.34f, 0.59f, 1.f}, {0.24f, 0.47f, 0.81f, 1.f}, {0.30f, 0.58f, 1.00f, 1.f}};
 
-// Modo's orange, #F49C1C, is too bright behind light text, so the fills are darker
-const Accent orange_accent{{0.957f, 0.612f, 0.110f, 1.f},
-                           {0.659f, 0.384f, 0.039f, 1.f},
-                           {0.494f, 0.294f, 0.051f, 1.f},
-                           {0.816f, 0.522f, 0.094f, 1.f},
-                           {0.957f, 0.612f, 0.110f, 1.f}};
+// Modo's orange, #F49C1C, is too bright behind light text, so the fills are darker. Rows match the tabs.
+const Accent orange_accent{{0.957f, 0.612f, 0.110f, 1.f}, {0.659f, 0.384f, 0.039f, 1.f}, {0.816f, 0.522f, 0.094f, 1.f},
+                           {0.659f, 0.384f, 0.039f, 1.f}, {0.816f, 0.522f, 0.094f, 1.f}, {0.957f, 0.612f, 0.110f, 1.f}};
 
 /// The color with the hexadecimal digits \p hex, as in 0xRRGGBB.
 ImVec4 rgb(unsigned hex, float alpha = 1.f)
@@ -100,8 +95,8 @@ static void apply_hdrview_dark_theme(const Accent &accent)
     colors[ImGuiCol_Button]                    = ImVec4(1.00f, 1.00f, 1.00f, 0.06f);
     colors[ImGuiCol_ButtonHovered]             = ImVec4(1.00f, 1.00f, 1.00f, 0.13f);
     colors[ImGuiCol_ButtonActive]              = accent.fill;
-    colors[ImGuiCol_Header]                    = accent.dim;
-    colors[ImGuiCol_HeaderHovered]             = accent.fill;
+    colors[ImGuiCol_Header]                    = accent.row;
+    colors[ImGuiCol_HeaderHovered]             = accent.row_hovered;
     colors[ImGuiCol_HeaderActive]              = accent.bright;
     colors[ImGuiCol_Separator]                 = ImVec4(1.00f, 1.00f, 1.00f, 0.12f);
     colors[ImGuiCol_SeparatorHovered]          = ImVec4(0.39f, 0.39f, 0.39f, 1.00f);
