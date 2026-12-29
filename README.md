@@ -18,7 +18,7 @@ Most image viewers are built to display and browse images. You can of course do 
 - Blue-noise dithering matched to the bit depth of the display or of the file being written, which keeps smooth gradients from banding.
 - A highlight rolloff for content brighter than the display: BT.2390's, to SDR white or to the display's peak, following its headroom as it changes.
 - Shadow and highlight clip warnings via zebra striping, with adjustable thresholds.
-- Continuous zoom from 1:100 to 512:1 with the scroll wheel, a zoom tool, or a trackpad pinch (macOS and web), and mirroring the view horizontally and vertically.
+- Choose between scrolling to zoom with dragging to pan or pinching to zoom with scrolling to pan.
 - Fit or fill the view with the display window, data window, or selection, once or automatically as the window changes size.
 
 A smooth gradient on an SDR display, with dithering off and on, each brightened 3× after being saved as 8-bit so the one-step bands are easier to see:
@@ -51,7 +51,7 @@ On an HDR display this means finer precision (less banding) and brighter whites 
 - A ruler for measuring distances and angles.
 - Rectangular selections, with statistics (min/max/average/std. dev., and counts of NaNs and infinities) computed over just the selection.
 - A histogram with linear, sRGB, asinh, and symlog axis scales.
-- Annotations: draw rectangles, ellipses, lines, arrows, freehand scribbles, Bézier paths, and text over an image to mark up what you are looking at. They are stored apart from the pixels, so they can be drawn over an image a renderer is still writing to, and you can rasterize them into the image when you want to.
+- Vector annotations: draw resolution-independent vector graphics over an image, including rectangles, ellipses, lines, arrows, freehand scribbles, Bézier paths, and text. Optionally rasterize them into the image when you want to.
 
 ![Per-pixel values at high zoom, beside the Colorspace panel](resources/screenshot-inspect.jpg)
 
@@ -90,7 +90,7 @@ Below, the two views of a stereo EXR are subtracted from one another and the sig
 - Sessions (`.hsess`) save the image list, view state, and any annotations; an exported session *bundle* zips the images with it, so it can be handed to someone else or opened in the web build.
 - Step through the image list like a flipbook at an adjustable frame rate.
 - A Log window with controllable severity levels and filtering.
-- Light and dark themes, including ones modeled on Blender and Modo.
+- Various GUI themes, including ones modeled on Blender and Modo.
 - Extensive keyboard shortcuts, and a VS Code/Atom/Sublime Text-style command palette (`Ctrl`/`Cmd+Shift+P`) allowing you to find any command with keyboard-based fuzzy searching:
 
 ![The command palette over an image marked up with an arrow, a caption and a freehand circle, with the Annotations panel listing them and the Log window below the viewport](resources/screenshot-command-palette.jpg)
@@ -162,7 +162,7 @@ HDRView [OPTIONS] [IMAGES...]
 | `-g`, `--gamma FLOAT` | Gamma for exposure+gamma tonemapping |
 | `--dither` / `--no-dither` | Dithering when converting to LDR (default on) |
 | `--sdr` | Force standard dynamic range output |
-| `--listen` | Accept live images from renderers over tev's protocol, from this machine only |
+| `--listen` | Act as a display server for renderers streaming pixels over tev's protocol |
 | `--ipc-port INT` | Port for `--listen` (default 14158, the same as tev's) |
 | `-v`, `--verbosity INT` | Log threshold, 0 (trace) to 6 (off); defaults to the saved threshold, or else 2 (info) |
 | `--reset-settings` | Start from the default settings, deleting the saved ones |
