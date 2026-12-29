@@ -32,7 +32,7 @@ ToolContext HDRViewApp::tool_context()
     ctx.show_probes      = &m_draw_watched_pixels;
     ctx.show_annotations = &m_draw_annotations;
     ctx.view             = viewport_transform();
-    ctx.hovered          = mouse_over_viewport() && !space_pans();
+    ctx.hovered          = mouse_over_viewport() && !space_pans() && !m_pinching;
     ctx.pixel_at_app_pos = [this](float2 p) { return pixel_at_app_pos(p); };
     ctx.app_pos_at_pixel = [this](float2 p) { return app_pos_at_pixel(p); };
     ctx.tonemap          = [this](float4 v) { return tonemap_value(v); };

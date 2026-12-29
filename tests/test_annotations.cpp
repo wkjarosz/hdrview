@@ -16,6 +16,7 @@
 #include "imgui.h"
 #include "imgui_internal.h"
 
+#include <cmath>
 #include <set>
 #include <string>
 #include <vector>
@@ -124,9 +125,12 @@ TEST_CASE("Every shape draws within its bounds()")
         const auto  b   = vertex_bounds(d.list);
         const Box2f box = a.bounds();
 
-        // A stroke straddles the path, so the drawn extent is half a width past the geometry. One more pixel
-        // of slack is tight enough that a shape drawn in the wrong place or at the wrong size fails.
-        const float slack = a.stroke_width * 0.5f + 1.f;
+        // A stroke straddles the path, so the drawn extent is half a width past the geometry. The mitered corners
+        // of the scribble extend further: its edges rise 50 over a run of 25, so a miter is sqrt(5) half widths
+        // long. One more pixel of slack is tight enough that a shape drawn in the wrong place or at the wrong
+        // size fails.
+        const float miter = shape == Annotation::Shape::Freehand ? std::sqrt(5.f) : 1.f;
+        const float slack = a.stroke_width * 0.5f * miter + 1.f;
         CHECK(b.min_x >= box.min.x - slack);
         CHECK(b.min_y >= box.min.y - slack);
         CHECK(b.max_x <= box.max.x + slack);

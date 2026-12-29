@@ -15,6 +15,8 @@
 #include "imgui_ext.h"
 #include "ipc/ipc_target.h"
 
+#include <hello_imgui/hello_imgui.h>
+
 #include <hello_imgui/dpi_aware.h>
 #include <spdlog/fmt/fmt.h>
 #include <spdlog/spdlog.h>
@@ -92,7 +94,7 @@ bool HDRViewApp::start_ipc_listening(uint16_t port)
 
             // the frame loop waits for window events when idle, so without a wake-up a tile could stay undrawn
             // until the idle timeout
-            wake_event_loop();
+            HelloImGui::RequestRefresh();
         });
 }
 

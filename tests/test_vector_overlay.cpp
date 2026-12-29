@@ -137,7 +137,7 @@ TEST_CASE("A repeated point, or a closed path's return to its start, draws as if
         program.push_back(cmd(VgCommand::Type::Stroke));
 
         TestDrawList d;
-        d.list.Flags |= ImDrawListFlags_AntiAliasedLines;
+        d.list.Flags |= ImDrawFlags_AALines;
         draw_vector_overlay(&d.list, program, identity_transform(), IM_COL32_WHITE);
         std::vector<std::pair<float, float>> vertices;
         for (const auto &v : d.list.VtxBuffer) vertices.emplace_back(v.pos.x, v.pos.y);

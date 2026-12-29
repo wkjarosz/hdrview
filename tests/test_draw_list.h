@@ -32,13 +32,25 @@ struct TestDrawList
     TestDrawList() : list(&shared)
     {
         shared.ClipRectFullscreen   = ImVec4(-8192.f, -8192.f, 8192.f, 8192.f);
-        shared.CurveTessellationTol = 1.25f;
+        shared.CurveTessellationMaxError = 1.12f;
         // no anti-aliasing, so a vertex count reflects the path and not the fringe around it
-        shared.InitialFlags = ImDrawListFlags_None;
+        shared.InitialDrawFlags = ImDrawFlags_None;
         shared.SetCircleTessellationMaxError(0.30f);
+
+        // ImDrawList looks up anti-aliased lines in the atlas texture
+        static ImFontAtlas atlas;
+        if (!atlas.TexIsBuilt)
+        {
+            atlas.AddFontDefaultBitmap();
+            ImFontAtlasBuildMain(&atlas);
+        }
+        shared.FontAtlas       = &atlas;
+        shared.TexUvLines      = atlas.Builder->TexUvLines;
+        shared.TexUvWhitePixel = atlas.TexUvWhitePixel;
 
         // what ImGui does at the top of each frame; without it the first PushClipRect has no command to amend
         list._ResetForNewFrame();
+        list._SetPixelDensity(1.f); // ImDrawList skips every stroke at the initial density of zero
         list.PushClipRectFullScreen();
     }
 };

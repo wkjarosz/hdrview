@@ -190,12 +190,6 @@ public:
         This is safe to call from any thread. \p f should be short, since it runs inline in the frame.
     */
     void post_to_main_thread(std::function<void()> f);
-
-    /// Wake the frame loop to draw a frame; safe from any thread.
-    /**
-        The runner otherwise waits for window events, which work arriving over a socket does not produce.
-    */
-    void wake_event_loop();
     //-----------------------------------------------------------------------------
 
 #if HDRVIEW_ENABLE_IPC
@@ -439,19 +433,6 @@ public:
     */
     void zoom_at_vp_pos(float amount, float2 focus_vp_pos);
 
-    /// Respond to a touch gesture the browser reported. \see install_touch_handlers() in platform_utils
-    /**
-        Scales the view by \p scale about the fingers while moving the point under \p from_app_pos to
-        \p to_app_pos, so the image follows the fingers.
-
-        \param num_touches  Fingers currently on the screen
-        \param scale        The first two fingers' separation, as a ratio of its previous value
-        \param from_app_pos Midpoint between them before this event
-        \param to_app_pos   Midpoint between them after it
-
-        This is public because Emscripten's event API takes a plain function pointer.
-    */
-    void touch_gesture(int num_touches, float scale, float2 from_app_pos, float2 to_app_pos);
     /// Zoom in to the next power of two
     void zoom_in();
     /// Zoom out to the previous power of two
@@ -867,14 +848,6 @@ private:
 
     int m_remaining_download = 0;
 
-    /// Number of fingers on the screen, tracked only under Emscripten.
-    /**
-        The GLFW port synthesizes mouse events from the first touch and ignores the others ("we don't handle
-        multitouch", Context.cpp), so during a pinch it still reports a left-drag. We disable panning while
-        this exceeds one.
-    */
-    int m_active_touches = 0;
-
     ImGuiTextFilter m_file_filter, m_channel_filter;
     vector<size_t>  m_visible_images;
 
@@ -942,6 +915,7 @@ private:
     bool2  m_clip_warnings{false, false};
     float2 m_clip_range{0.f, 1.f};
     Box2i  m_roi{int2{0}}, m_roi_live{int2{0}};
+    bool   m_pinching = false; ///< Whether two fingers move the view, so that the selected tool ignores them
 
     RolloffSettings m_rolloff_settings;
     Rolloff         m_rolloff; ///< The result of the last update_rolloff(), which the shader and tonemap_value() apply

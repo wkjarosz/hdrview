@@ -463,6 +463,136 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK(ctx->ItemExists("//##Top_2123243/##ExposureSlider"));
     };
 
+    // On a touch screen the first finger of a pinch is a press until the second one lands, so every tool must undo
+    // what that press did. A stroke that has gone on for a while stays. The brush is not drawn during the pinch.
+    t           = IM_REGISTER_TEST(engine, "tools", "a pinch leaves nothing behind from its first finger");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        auto        *app = hdrview();
+        const OnExit restore{[app]
+                             {
+                                 app->toolbox().select(MouseMode_PanZoom);
+                                 app->toolbox()[MouseMode_Annotate].set_variant(0);
+                                 app->toolbox().colors = PaintColors{};
+                                 app->toolbox().measurements.clear();
+                                 app->set_selection(Box2i{int2{0}});
+                             }};
+
+        // the number of vertices drawn over the image in the last frame
+        auto overlay = []
+        { return static_cast<ImGuiViewportP *>(ImGui::GetMainViewport())->BgFgDrawLists[0]->VtxBuffer.Size; };
+        int while_pressed = 0, while_pinching = 0;
+
+        // presses at one point and drags a little, as a finger does, then lands a second finger and spreads the two
+        auto pinch = [&](float held)
+        {
+            const float2 center{ImGui::GetMainViewport()->GetCenter()}, half{50.f, 0.f};
+            auto         finger = [](int id, float2 p, ImGuiTouchPhase phase)
+            { ImGuiTouch::AddFingerEvent(id, ImVec2(p), phase); };
+            // the fingers land on the image, whatever the last pinch did to the view
+            app->set_zoom(2.f);
+            app->center();
+            ctx->Yield(2);
+            const float zoom = app->zoom();
+
+            ctx->MouseMoveToPos(ImVec2(center - half - 10.f));
+            ctx->MouseDown(ImGuiMouseButton_Left);
+            ctx->MouseMoveToPos(ImVec2(center - half));
+            finger(1, center - half, ImGuiTouchPhase_Began);
+            ctx->SleepNoSkip(held, 1.f / 30.f);
+            ctx->Yield();
+            while_pressed = overlay();
+            finger(2, center + half, ImGuiTouchPhase_Began);
+            ctx->Yield();
+            ctx->MouseUp(ImGuiMouseButton_Left);
+            finger(1, center - 1.5f * half, ImGuiTouchPhase_Moved);
+            finger(2, center + 1.5f * half, ImGuiTouchPhase_Moved);
+            ctx->Yield(2);
+            while_pinching = overlay();
+            finger(1, center - 1.5f * half, ImGuiTouchPhase_Ended);
+            finger(2, center + 1.5f * half, ImGuiTouchPhase_Ended);
+            ctx->Yield(3);
+            IM_CHECK_GT(app->zoom(), 1.2f * zoom);
+        };
+        auto samples = [](const ImagePtr &img)
+        {
+            std::vector<float> out;
+            for (const auto &ch : img->channels)
+                for (int i = 0; i < ch.num_elements(); ++i) out.push_back(ch(i));
+            return out;
+        };
+
+        // a color no pixel of the fixture holds
+        PaintColors colors;
+        colors.foreground          = float4{0.25f, 0.5f, 1.f, 1.f};
+        colors.foreground_exposure = 3.f;
+
+        int without_tool = 0; // the overlay's vertices while pinching with the pan tool, which draws nothing
+        for (int mode = 0; mode < MouseMode_COUNT; ++mode)
+        {
+            Tool &tool = app->toolbox()[mode];
+            for (int v = 0; v < std::max(1, int(tool.variants().size())); ++v)
+            {
+                IM_CHECK(load_fixture(ctx));
+                auto img = app->current_image();
+                app->toolbox().select(mode);
+                if (!tool.variants().empty())
+                    tool.set_variant(v);
+                if (mode == MouseMode_Line || mode == MouseMode_Gradient)
+                    tool.load(json{{"auto apply", mode == MouseMode_Line}});
+                app->toolbox().colors = colors;
+                app->toolbox().measurements.clear();
+                const Box2i selection{img->data_window.min, img->data_window.max - 1};
+                app->set_selection(selection);
+                ctx->Yield(2);
+                ctx->LogInfo("%s, variant %d", mouse_mode_action_name(mode), v);
+
+                // a pending gradient stays pending
+                const float2 size{img->size()};
+                if (mode == MouseMode_Gradient)
+                    drag(ctx, app->app_pos_at_pixel(0.3f * size),
+                         app->app_pos_at_pixel(0.7f * size) - app->app_pos_at_pixel(0.3f * size));
+
+                // an edit that was undone can still be redone afterward
+                on_main_thread(ctx,
+                               [app]
+                               {
+                                   app->action("Invert").callback();
+                                   app->undo();
+                               });
+                IM_CHECK(img->history.has_redo());
+
+                const auto before = samples(img);
+                pinch(0.f);
+                IM_CHECK(samples(img) == before);
+                IM_CHECK(!img->history.has_undo());
+                IM_CHECK(img->history.has_redo());
+                IM_CHECK(img->annotations.empty());
+                IM_CHECK(app->toolbox().measurements.empty());
+                IM_CHECK(app->toolbox().colors.exposed() == colors.exposed());
+                IM_CHECK(app->roi() == selection);
+                IM_CHECK(app->roi_live() == selection);
+
+                if (mode == MouseMode_Gradient)
+                {
+                    ctx->ItemClick("//##Top_2123243/Apply");
+                    IM_CHECK_EQ(img->history.size(), 1);
+                }
+                if (mode == MouseMode_PanZoom)
+                    without_tool = while_pinching;
+                if (mode == MouseMode_Brush)
+                {
+                    IM_CHECK_GT(while_pressed, without_tool);
+                    IM_CHECK_EQ(while_pinching, without_tool);
+                    pinch(0.6f);
+                    IM_CHECK_EQ(img->history.size(), 1);
+                }
+            }
+        }
+        reset_view_controls(ctx);
+        app->center();
+    };
+
     // The pen adds an anchor per click, and a drag from an anchor pulls out its handles. Enter ends the path, and a
     // click on its first anchor closes it. We then move anchors, insert them by double-clicking the curve, and
     // delete them.

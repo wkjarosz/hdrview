@@ -245,19 +245,25 @@ void HDRViewApp::calculate_viewport()
 /// One notch of a discrete mouse wheel, in the units a precise scrolling device reports.
 static constexpr float k_units_per_notch = 10.f;
 
-/// The number of frames without wheel input after which we treat the next event as a new gesture.
-static constexpr int k_scroll_gesture_gap = 10;
-
 /// Converts a wheel delta to one scale, for any kind of device.
 /**
-    Every backend HDRView supports reports a discrete wheel as one whole unit per notch, and a precise device
+    Every desktop backend reports a discrete wheel as one whole unit per notch, and a precise device
     (a trackpad) as a stream of small fractions adding up to many units over a gesture. Only the magnitude
     distinguishes the two, so we treat a whole-numbered delta as notches and scale it to the rate of the
     fractions. We keep the classification for the length of a gesture, so a precise device that reports a
     whole unit partway through does not cause a jump.
+
+    A browser reports every device in pixels, which the web backend divides by 100, about one notch. The precise
+    devices of the desktop backends report pixels divided by 10, so on the web we multiply every delta by 10.
 */
 static float2 scroll_units(float2 wheel)
 {
+#if defined(__EMSCRIPTEN__)
+    return wheel * k_units_per_notch;
+#else
+    // the number of frames without wheel input after which we treat the next event as a new gesture
+    constexpr int k_scroll_gesture_gap = 10;
+
     static bool discrete         = true;
     static int  last_input_frame = 0;
 
@@ -273,6 +279,7 @@ static float2 scroll_units(float2 wheel)
         discrete = false;
 
     return discrete ? wheel * k_units_per_notch : wheel;
+#endif
 }
 
 std::optional<float2> HDRViewApp::preview_uv(float2 vp_pos) const
@@ -289,6 +296,31 @@ void HDRViewApp::handle_mouse_interaction()
     auto &io = ImGui::GetIO();
     if (!current_image())
         return;
+
+    // Two fingers move and scale the image with them. RectPinch() clips its rectangle to the current window, which
+    // here is Dear ImGui's fallback window, so we replace that window's clip rectangle around the call. We do not
+    // use PushClipRect(), because it marks the window as used, which shows it.
+    const ImRect viewport{app_pos_at_vp_pos(float2{0.f}), app_pos_at_vp_pos(viewport_size())};
+    ImRect      &clip_rect      = ImGui::GetCurrentWindowRead()->ClipRect;
+    const ImRect saved          = clip_rect;
+    clip_rect                   = viewport;
+    const ImGuiTouchPinch pinch = ImGuiTouch::RectPinch(ImHashStr("ViewportPinch"), viewport.Min, viewport.Max);
+    clip_rect                   = saved;
+    m_pinching                  = pinch.Active || pinch.Ended;
+    if (pinch.Active)
+    {
+        const float2 to    = vp_pos_at_app_pos(pinch.Center);
+        const float2 pixel = pixel_at_vp_pos(to - float2{pinch.CenterDelta});
+        set_zoom(pinch.ScaleDelta * m_zoom);
+        reposition_pixel_to_vp_pos(to, pixel);
+        cancel_autofit();
+    }
+    if (pinch.Started)
+    {
+        // the first finger was a press until the second one landed, so the selected tool has already responded to it
+        m_toolbox.current().cancel();
+        m_roi_live = m_roi;
+    }
 
     // the selected tool processes this frame's input
     auto update_tool = [this]
@@ -358,7 +390,7 @@ void HDRViewApp::handle_mouse_interaction()
             // the previewed image; with Alt, the drag pans the view instead.
             const float2 delta{ImGui::GetMouseDragDelta(ImGuiMouseButton_Left)};
             bool         steered = false;
-            if (m_steering_preview && !ImGui::IsKeyDown(ImGuiMod_Alt) && m_active_touches < 2)
+            if (m_steering_preview && !ImGui::IsKeyDown(ImGuiMod_Alt))
                 if (const auto from = preview_uv(vp_mouse_pos - delta), to = preview_uv(vp_mouse_pos); from && to)
                 {
                     // a tool's preview, such as a gradient's, has no command for a drag to modify
@@ -367,10 +399,7 @@ void HDRViewApp::handle_mouse_interaction()
                               p->command->drag_preview(*from, *to, previewed_window(*p, current_image()).size());
                 }
 
-            // A second finger means a pinch, while the first still produces a synthesized left-drag, so panning
-            // would conflict with the zoom. We consume the drag meanwhile; otherwise it would accumulate and pan
-            // by the whole pinch's motion when a finger lifts.
-            if (!steered && m_active_touches < 2)
+            if (!steered)
             {
                 cancel_autofit = true;
                 reposition_pixel_to_vp_pos(vp_mouse_pos + delta, pixel_at_vp_pos(vp_mouse_pos));
@@ -381,21 +410,4 @@ void HDRViewApp::handle_mouse_interaction()
 
     if (cancel_autofit)
         this->cancel_autofit();
-}
-
-void HDRViewApp::touch_gesture(int num_touches, float scale, float2 from_app_pos, float2 to_app_pos)
-{
-    m_active_touches = num_touches;
-
-    if (scale == 1.f && from_app_pos == to_app_pos)
-        return;
-
-    // We move the point under the fingers' previous midpoint to the new midpoint, and scale by the ratio of
-    // their separations, so the image stays under the fingers.
-    const float2 to    = vp_pos_at_app_pos(to_app_pos);
-    const float2 pixel = pixel_at_vp_pos(vp_pos_at_app_pos(from_app_pos));
-    set_zoom(scale * m_zoom);
-    reposition_pixel_to_vp_pos(to, pixel);
-
-    cancel_autofit();
 }

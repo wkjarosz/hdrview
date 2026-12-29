@@ -250,7 +250,7 @@ void read_clipboard_then(HDRViewApp &app, std::function<void(ClipboardRead)> use
             if (ImGui::GetCurrentContext()->WithinFrameScope)
                 return use(std::move(read));
             app.post_to_main_thread([use = std::move(use), read = std::move(read)]() mutable { use(std::move(read)); });
-            app.wake_event_loop();
+            HelloImGui::RequestRefresh();
         });
 }
 
@@ -824,7 +824,7 @@ void HDRViewApp::start_filter(std::shared_ptr<RunningFilter> running)
         {
             do_the_work();
             // the frame loop may be waiting for window events instead of running
-            wake_event_loop();
+            HelloImGui::RequestRefresh();
         });
 #endif
 }

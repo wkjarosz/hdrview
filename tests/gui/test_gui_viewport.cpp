@@ -256,28 +256,37 @@ void RegisterTests_Viewport(ImGuiTestEngine *engine)
 
                         IM_CHECK(approx(hdrview()->pixel_at_vp_pos(center), pinned, 1e-2f / hdrview()->zoom()));
                     }
+                }
 
-                    // a two-finger gesture: pinch only, pan only, and both at once
-                    for (float scale : {1.f, 1.0f / 1.03f, 1.4f, 0.5f})
-                        for (float2 travel : {float2{0.f, 0.f}, float2{53.f, -27.f}})
-                        {
-                            set_view(zoom, pan);
-                            const float2 from   = float2{101.f, 83.f};
-                            const float2 to     = from + travel;
-                            const float2 pinned = hdrview()->pixel_at_vp_pos(from);
+            // A two-finger gesture: pinch only, pan only, and both at once. Each one takes several frames, so we
+            // use one view per flip.
+            for (float scale : {1.f, 1.0f / 1.03f, 1.4f, 0.5f})
+                for (float2 travel : {float2{0.f, 0.f}, float2{53.f, -27.f}})
+                {
+                    const float zoom = 3.f;
+                    set_view(zoom, float2{37.f, -19.f});
+                    ctx->Yield(2); // the viewport claims the fingers that land after a frame that drew it
 
-                            hdrview()->touch_gesture(2, scale, hdrview()->app_pos_at_vp_pos(from),
-                                                     hdrview()->app_pos_at_vp_pos(to));
+                    const float2 from = float2{201.f, 183.f}, to = from + travel;
+                    const float2 pinned = hdrview()->pixel_at_vp_pos(from);
 
-                            const float zoomed = zoom * scale;
-                            IM_CHECK_LT(std::abs(hdrview()->zoom() - zoomed), 1e-3f * zoomed);
-                            IM_CHECK(approx(hdrview()->pixel_at_vp_pos(to), pinned, 1e-2f / zoomed));
-                        }
+                    auto fingers = [ctx](float2 center, float separation, ImGuiTouchPhase phase)
+                    {
+                        const float2 half{0.5f * separation, 0.f};
+                        ImGuiTouch::AddFingerEvent(1, hdrview()->app_pos_at_vp_pos(center - half), phase);
+                        ImGuiTouch::AddFingerEvent(2, hdrview()->app_pos_at_vp_pos(center + half), phase);
+                        ctx->Yield(2);
+                    };
+                    fingers(from, 100.f, ImGuiTouchPhase_Began);
+                    fingers(to, 100.f * scale, ImGuiTouchPhase_Moved);
+                    fingers(to, 100.f * scale, ImGuiTouchPhase_Ended);
+
+                    const float zoomed = zoom * scale;
+                    IM_CHECK_LT(std::abs(hdrview()->zoom() - zoomed), 1e-3f * zoomed);
+                    IM_CHECK(approx(hdrview()->pixel_at_vp_pos(to), pinned, 1e-2f / zoomed));
                 }
         }
 
-        // leave no fingers down: while any are, the viewport suppresses drag-panning
-        hdrview()->touch_gesture(0, 1.f, float2{0.f}, float2{0.f});
         reset_view_controls(ctx);
     };
 

@@ -11,6 +11,8 @@
 #include "image.h"
 #include "log_throttle.h"
 
+#include <hello_imgui/hello_imgui.h>
+
 #include <random>
 
 #ifdef __EMSCRIPTEN__
@@ -237,7 +239,8 @@ void HDRViewApp::draw_image_border() const
 
     if (m_roi_live.has_volume() && !reshaped_window(edit_preview()))
     {
-        Box2f crop_window{app_pos_at_pixel(float2{m_roi_live.min}), app_pos_at_pixel(float2{m_roi_live.max})};
+        Box2f crop_window =
+            Box2f{app_pos_at_pixel(float2{m_roi_live.min}), app_pos_at_pixel(float2{m_roi_live.max})}.make_valid();
         ImGui::DrawLabeledRect(draw_list, crop_window, ImGui::ColorConvertFloat4ToU32(float4{float3{0.5f}, 1.f}),
                                "Selection", {0.5f, 1.f}, true);
     }
@@ -504,6 +507,9 @@ void HDRViewApp::draw_background()
 
     if (m_play_forward || m_play_backward)
     {
+        // playback runs without user input, which would otherwise let the frame rate drop to fpsIdle
+        HelloImGui::RequestRefresh();
+
         // We keep the period in floating-point seconds, since whole milliseconds would quantize the rates to
         // 1000/n, giving 41 ms for both 23.976 and 24 fps. The clamp matches the slider's range and bounds the
         // catch-up loop below, since the settings file can hold any value.

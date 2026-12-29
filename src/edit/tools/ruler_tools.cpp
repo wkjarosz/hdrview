@@ -120,7 +120,7 @@ public:
         if (m_dragging)
         {
             m_dragging    = false;
-            m_end_pixel.x = k_invalid;
+            m_start_pixel = m_end_pixel = int2{k_invalid};
         }
     }
 
@@ -299,6 +299,7 @@ public:
         {
             m_moves_start = false;
             m_began       = true;
+            m_before      = was_waiting ? Measurement{from, to} : Measurement{int2{k_invalid}, int2{k_invalid}};
             for (bool start : {false, true})
                 if (was_waiting && ctx.mouse_near(start ? from : to))
                 {
@@ -332,6 +333,16 @@ public:
         m_start_pixel = m_end_pixel = int2{k_invalid};
     }
 
+    /// Return to the shape that was pending before the drag, if there was one.
+    void cancel() override
+    {
+        if (!m_dragging)
+            return;
+        finish();
+        m_start_pixel = m_before.start;
+        m_end_pixel   = m_before.end;
+    }
+
     /// Draw a handle at each end, in the color painted there.
     void draw(const ToolContext &ctx) const override
     {
@@ -344,8 +355,8 @@ public:
         {
             const float2 at = ctx.app_pos_at_pixel(float2(end ? to_pixel() : from_pixel()) + 0.5f);
             draw_list->AddCircleFilled(at, r, ctx.shown_color(end_color(ctx, end)));
-            draw_list->AddCircle(at, r, IM_COL32_BLACK, 0, 2.f);
-            draw_list->AddCircle(at, r, IM_COL32_WHITE, 0, 1.f);
+            draw_list->AddCircle(at, r, IM_COL32_BLACK, 0, 2.f, ImDrawFlags_StrokeCenter);
+            draw_list->AddCircle(at, r, IM_COL32_WHITE, 0, 1.f, ImDrawFlags_StrokeCenter);
         }
     }
 
@@ -414,6 +425,7 @@ private:
 
     bool m_auto_apply  = false;
     bool m_moves_start = false; ///< Whether the drag in progress moves the start, with the ruler's ends swapped
+    Measurement m_before;              ///< The ends of the shape that was pending when the drag began, or invalid ends
 };
 
 class LineTool final : public LaidTool
