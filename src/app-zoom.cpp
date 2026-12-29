@@ -270,6 +270,11 @@ void HDRViewApp::handle_mouse_interaction()
 {
     auto       &io             = ImGui::GetIO();
     const float trackpad_pinch = take_trackpad_pinch(); // every frame, so that a pinch elsewhere is discarded
+#if defined(__EMSCRIPTEN__)
+    // Safari hides the system's cursor on every key press, and a held Space repeats, so we have Dear ImGui draw the
+    // cursor while Space pans
+    io.MouseDrawCursor = space_pans() && mouse_over_viewport();
+#endif
     if (!current_image())
         return;
 
