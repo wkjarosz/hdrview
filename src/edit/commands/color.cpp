@@ -175,7 +175,7 @@ public:
 
     void draw(EditContext &) override
     {
-        ImGui::Checkbox("Monochrome", &m_monochrome);
+        ImGui::CompactCheckbox("Monochrome", &m_monochrome);
         ImGui::Tooltip("Mix one gray value from the three channels, and write it to all of them.");
 
         // A table shows the whole mix: a row of source weights per output channel, each named in its own color, and
@@ -231,7 +231,7 @@ public:
             ImGui::EndTable();
         }
 
-        ImGui::Checkbox("Normalize", &m_normalize);
+        ImGui::CompactCheckbox("Normalize", &m_normalize);
         ImGui::Tooltip("Divides each row by its own total, so the mix neither brightens nor darkens.");
     }
 
@@ -431,11 +431,11 @@ public:
         ImGui::Tooltip("Change the slope at the new 50% midpoint. At -1 everything collapses to one level; "
                        "at +1 the curve is vertical and only black and white are left.");
 
-        ImGui::Checkbox("Linear", &m_linear);
+        ImGui::CompactCheckbox("Linear", &m_linear);
         ImGui::Tooltip("Use a straight line through the midpoint instead of an s-curve. Both continue past black and "
                        "white, so HDR values keep contrast there: the line all of it, the s-curve a share.");
         ImGui::SameLine();
-        ImGui::Checkbox("Clip to SDR", &m_clip);
+        ImGui::CompactCheckbox("Clip to SDR", &m_clip);
         ImGui::Tooltip("Clip what the curve gives to [0, 1], as an SDR image holds it.");
 
         // align the label with the radio buttons beside it
@@ -445,7 +445,7 @@ public:
         for (int i = 0; i < CurveMode_COUNT; ++i)
         {
             ImGui::SameLine();
-            ImGui::RadioButton(names[i], &m_mode, i);
+            ImGui::CompactRadioButton(names[i], &m_mode, i);
         }
         ImGui::Tooltip("RGB moves the three channels alike, which shifts saturation along with everything "
                        "else. The other two work in L*a*b*, where lightness and color are separate: one "

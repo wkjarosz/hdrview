@@ -10,7 +10,7 @@
 
 #include <optional>
 
-/** \name The tools that edit an image or measure it
+/** \name The tools that edit an image, select part of it, measure it or zoom the view
     Each depends on the application only through the ToolContext passed to it.
 */
 ///@{
@@ -21,6 +21,8 @@ ToolPtr make_clone_stamp_tool();
 ToolPtr make_line_tool();
 ToolPtr make_gradient_tool();
 ToolPtr make_ruler_tool();
+ToolPtr make_select_tool();
+ToolPtr make_zoom_tool();
 ///@}
 
 /// The context for a tool's edit: the visible group, limited to the selection and \p reach.

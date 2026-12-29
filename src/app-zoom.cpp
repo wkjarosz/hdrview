@@ -1,6 +1,7 @@
 #include "app.h"
 #include "image.h"
 #include "imgui_internal.h"
+#include "platform_utils.h"
 
 #include <cmath>
 
@@ -49,47 +50,31 @@ void HDRViewApp::set_zoom(float zoom)
     m_zoom = std::isfinite(zoom) ? clamp(zoom, MIN_ZOOM, MAX_ZOOM) : 1.f;
 }
 
-void HDRViewApp::fit_display_window()
+void HDRViewApp::fit_window(const Box2f &window, bool fill)
 {
-    if (auto img = current_image())
-    {
-        set_zoom(minelem(viewport_size() / img->display_window.size()));
-        center();
-    }
+    const float2 ratios = viewport_size() / window.size();
+    set_zoom(fill ? maxelem(ratios) : minelem(ratios));
+    reposition_pixel_to_vp_pos(viewport_size() / 2.f, window.center());
 }
 
-void HDRViewApp::fit_data_window()
+void HDRViewApp::fit_view(ViewWindow window, bool fill)
 {
-    if (auto img = current_image())
-    {
-        set_zoom(minelem(viewport_size() / img->data_window.size()));
-
-        auto center_pos   = float2(viewport_size() / 2.f);
-        auto center_pixel = Box2f(img->data_window).center();
-        reposition_pixel_to_vp_pos(center_pos, center_pixel);
-    }
-}
-
-void HDRViewApp::fit_selection()
-{
-    if (current_image() && m_roi.has_volume())
-    {
-        set_zoom(minelem(viewport_size() / m_roi.size()));
-
-        auto center_pos   = float2(viewport_size() / 2.f);
-        auto center_pixel = Box2f(m_roi).center();
-        reposition_pixel_to_vp_pos(center_pos, center_pixel);
-    }
+    auto img = current_image();
+    if (!img)
+        return;
+    const Box2i box = window == ViewWindow_Display ? img->display_window
+                      : window == ViewWindow_Data  ? img->data_window
+                                                   : m_roi;
+    if (box.has_volume())
+        fit_window(Box2f{box}, fill);
 }
 
 void HDRViewApp::auto_fit_viewport()
 {
-    if (m_auto_fit_display)
-        fit_display_window();
-    if (m_auto_fit_data)
-        fit_data_window();
-    if (m_auto_fit_selection)
-        fit_selection();
+    for (bool fill : {false, true})
+        for (ViewWindow w = 0; w < ViewWindow_COUNT; ++w)
+            if (m_fit.automatic[fill][w])
+                fit_view(w, fill);
 }
 
 float HDRViewApp::zoom_level() const { return log(m_zoom * pixel_ratio()) / log(m_zoom_sensitivity); }
@@ -98,41 +83,31 @@ void HDRViewApp::set_zoom_level(float level) { set_zoom(std::pow(m_zoom_sensitiv
 
 void HDRViewApp::zoom_at_vp_pos(float amount, float2 focus_vp_pos)
 {
-    if (amount == 0.f)
-        return;
+    if (amount != 0.f)
+        scale_at_vp_pos(std::pow(m_zoom_sensitivity, amount), focus_vp_pos);
+}
 
-    auto  focused_pixel = pixel_at_vp_pos(focus_vp_pos); // save focused pixel coord before modifying zoom
-    float scale_factor  = std::pow(m_zoom_sensitivity, amount);
-    set_zoom(scale_factor * m_zoom);
-    // reposition so focused_pixel is still under focus_app_pos
+void HDRViewApp::scale_at_vp_pos(float scale, float2 focus_vp_pos)
+{
+    const float2 focused_pixel = pixel_at_vp_pos(focus_vp_pos);
+    set_zoom(scale * m_zoom);
     reposition_pixel_to_vp_pos(focus_vp_pos, focused_pixel);
 }
 
-/// An offset that prevents float error in log2() from rounding a power-of-two zoom to the wrong side.
-/** It is far too small to reach the neighboring stop. */
-static constexpr float k_zoom_step_epsilon = 1e-4f;
-
-void HDRViewApp::zoom_in()
+void HDRViewApp::zoom_step(int direction, float2 focus_vp_pos)
 {
-    // keep position at center of window fixed while zooming
-    auto center_pos   = float2(viewport_size() / 2.f);
-    auto center_pixel = pixel_at_vp_pos(center_pos);
+    // This offset prevents float error in log2() from rounding a power-of-two zoom to the wrong side. It is far too
+    // small to reach the neighboring stop.
+    constexpr float epsilon = 1e-4f;
 
-    // the next power of two strictly above the current zoom, whether or not the zoom is one itself
-    set_zoom(std::pow(2.f, std::floor(std::log2(m_zoom) + k_zoom_step_epsilon) + 1.f));
-    reposition_pixel_to_vp_pos(center_pos, center_pixel);
+    // the next power of two strictly above or below the current zoom, whether or not the zoom is one itself
+    const float level = std::log2(m_zoom);
+    const float next  = direction > 0 ? std::floor(level + epsilon) + 1.f : std::ceil(level - epsilon) - 1.f;
+    scale_at_vp_pos(std::pow(2.f, next) / m_zoom, focus_vp_pos);
 }
 
-void HDRViewApp::zoom_out()
-{
-    // keep position at center of window fixed while zooming
-    auto center_pos   = float2(viewport_size() / 2.f);
-    auto center_pixel = pixel_at_vp_pos(center_pos);
-
-    // the next power of two strictly below the current zoom, whether or not the zoom is one itself
-    set_zoom(std::pow(2.f, std::ceil(std::log2(m_zoom) - k_zoom_step_epsilon) - 1.f));
-    reposition_pixel_to_vp_pos(center_pos, center_pixel);
-}
+void HDRViewApp::zoom_in() { zoom_step(1, viewport_size() / 2.f); }
+void HDRViewApp::zoom_out() { zoom_step(-1, viewport_size() / 2.f); }
 
 void HDRViewApp::reposition_pixel_to_vp_pos(float2 position, float2 pixel)
 {
@@ -293,7 +268,13 @@ std::optional<float2> HDRViewApp::preview_uv(float2 vp_pos) const
 
 void HDRViewApp::handle_mouse_interaction()
 {
-    auto &io = ImGui::GetIO();
+    auto       &io             = ImGui::GetIO();
+    const float trackpad_pinch = take_trackpad_pinch(); // every frame, so that a pinch elsewhere is discarded
+#if defined(__EMSCRIPTEN__)
+    // Safari hides the system's cursor on every key press, and a held Space repeats, so we have Dear ImGui draw the
+    // cursor while Space pans
+    io.MouseDrawCursor = space_pans() && mouse_over_viewport();
+#endif
     if (!current_image())
         return;
 
@@ -369,11 +350,25 @@ void HDRViewApp::handle_mouse_interaction()
     if (may_scroll && length2(scroll) > 0.f)
     {
         cancel_autofit = true;
-        if (ImGui::IsKeyDown(ImGuiMod_Shift))
-            // panning
-            reposition_pixel_to_vp_pos(vp_mouse_pos + scroll * 4.f, pixel_at_vp_pos(vp_mouse_pos));
+        // Shift swaps panning and zooming
+        const bool shift = ImGui::IsKeyDown(ImGuiMod_Shift);
+        if (m_toolbox.scroll_pans != shift)
+        {
+            // a trackpad reports a tenth of the distance in pixels, so at a factor of 10 the image follows the fingers
+            const float2 by = scroll * (m_toolbox.scroll_pans ? 10.f : 4.f);
+            reposition_pixel_to_vp_pos(vp_mouse_pos + by, pixel_at_vp_pos(vp_mouse_pos));
+        }
         else
-            zoom_at_vp_pos(scroll.y / 4.f, vp_mouse_pos);
+        {
+            // some systems, such as macOS, report a mouse wheel as horizontal scrolling while Shift is held
+            const bool sideways = shift && std::abs(scroll.x) > std::abs(scroll.y);
+            zoom_at_vp_pos((sideways ? scroll.x : scroll.y) / 4.f, vp_mouse_pos);
+        }
+    }
+    if (may_scroll && trackpad_pinch != 1.f)
+    {
+        cancel_autofit = true;
+        scale_at_vp_pos(trackpad_pinch, vp_mouse_pos);
     }
 
     // under a dialog or while Space is held, ctx.hovered is false and a drag pans the view, as under the pan and

@@ -141,12 +141,14 @@ vec4 dither(vec4 color)
     return color + vec4(vec3(2.0 * tent_from_box(box_from_rank(rank)) * fsp.dither_step), 0.0);
 }
 
-float sample_channel(texture2D tex, sampler smp, vec2 uv, bool within_image)
+/// The value of \p tex at \p uv, or 0 outside the image; \p dx and \p dy are the screen-space derivatives of \p uv.
+/**
+    We pass the derivatives explicitly because the fetch happens only inside the image. A fetch in a branch has
+    undefined implicit derivatives along the image's edges, and these select the mip level.
+*/
+float sample_channel(texture2D tex, sampler smp, vec2 uv, vec2 dx, vec2 dy, bool within_image)
 {
-    // sample unconditionally: a fetch reached only on some lanes has undefined implicit derivatives, and the
-    // mip level they select feeds the trilinear minification filter
-    float value = texture(sampler2D(tex, smp), uv).r;
-    return within_image ? value : 0.0;
+    return within_image ? textureGrad(sampler2D(tex, smp), uv, dx, dy).r : 0.0;
 }
 
 @end
@@ -381,11 +383,15 @@ void main()
     bool in_img = primary_uv.x < 1.0 && primary_uv.y < 1.0 && primary_uv.x > 0.0 && primary_uv.y > 0.0;
     bool in_ref = secondary_uv.x < 1.0 && secondary_uv.y < 1.0 && secondary_uv.x > 0.0 && secondary_uv.y > 0.0;
 
+    // outside any branch, where derivatives are defined
+    vec2 primary_dx = dFdx(primary_uv), primary_dy = dFdy(primary_uv);
+    vec2 secondary_dx = dFdx(secondary_uv), secondary_dy = dFdy(secondary_uv);
+
     vec4 value = vec4(
-        sample_channel(primary_0_texture, primary_0_sampler, primary_uv, in_img),
-        sample_channel(primary_1_texture, primary_1_sampler, primary_uv, in_img),
-        sample_channel(primary_2_texture, primary_2_sampler, primary_uv, in_img),
-        sample_channel(primary_3_texture, primary_3_sampler, primary_uv, in_img));
+        sample_channel(primary_0_texture, primary_0_sampler, primary_uv, primary_dx, primary_dy, in_img),
+        sample_channel(primary_1_texture, primary_1_sampler, primary_uv, primary_dx, primary_dy, in_img),
+        sample_channel(primary_2_texture, primary_2_sampler, primary_uv, primary_dx, primary_dy, in_img),
+        sample_channel(primary_3_texture, primary_3_sampler, primary_uv, primary_dx, primary_dy, in_img));
     value = edit_preview(value, primary_uv, in_img);
 
     if (fsp.primary_luminance_chroma != 0)
@@ -396,10 +402,11 @@ void main()
 
     if (fsp.has_reference != 0)
     {
-        vec4 reference_val = vec4(sample_channel(secondary_0_texture, secondary_0_sampler, secondary_uv, in_ref),
-                                  sample_channel(secondary_1_texture, secondary_1_sampler, secondary_uv, in_ref),
-                                  sample_channel(secondary_2_texture, secondary_2_sampler, secondary_uv, in_ref),
-                                  sample_channel(secondary_3_texture, secondary_3_sampler, secondary_uv, in_ref));
+        vec4 reference_val = vec4(
+            sample_channel(secondary_0_texture, secondary_0_sampler, secondary_uv, secondary_dx, secondary_dy, in_ref),
+            sample_channel(secondary_1_texture, secondary_1_sampler, secondary_uv, secondary_dx, secondary_dy, in_ref),
+            sample_channel(secondary_2_texture, secondary_2_sampler, secondary_uv, secondary_dx, secondary_dy, in_ref),
+            sample_channel(secondary_3_texture, secondary_3_sampler, secondary_uv, secondary_dx, secondary_dy, in_ref));
 
         if (fsp.secondary_luminance_chroma != 0)
             reference_val.xyz = YC_to_RGB(reference_val.xyz, fsp.secondary_yw);

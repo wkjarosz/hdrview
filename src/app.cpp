@@ -59,6 +59,34 @@ void init_hdrview(optional<float> exposure, optional<float> gamma, optional<bool
 
 HDRViewApp *hdrview() { return g_hdrview; }
 
+/// The menu for the background's color, which a right click beside the image opens.
+static void draw_background_menu(const HDRViewApp &app, BackgroundMode &mode, float4 &color)
+{
+    const float2 mouse   = app.vp_pos_at_app_pos(ImGui::GetIO().MousePos);
+    const auto   covered = [&](const ConstImagePtr &img)
+    {
+        if (!img)
+            return false;
+        const Box2f  display{img->display_window};
+        const float2 pixel = app.pixel_at_vp_pos(mouse, display);
+        return display.contains(pixel) || Box2f{img->data_window}.contains(pixel);
+    };
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Right) && app.mouse_over_viewport() && !covered(app.current_image()) &&
+        !covered(app.reference_image()))
+        ImGui::OpenPopup("##BackgroundMenu");
+    if (!ImGui::BeginPopup("##BackgroundMenu"))
+        return;
+
+    ImGui::SeparatorText("Background");
+    for (BackgroundMode m = 0; m < BackgroundMode_COUNT; ++m)
+        if (ImGui::MenuItem(background_mode_names()[m].c_str(), nullptr, mode == m))
+            mode = m;
+    ImGui::SetNextItemWidth(EmSize(14));
+    if (ImGui::ColorEdit3("##Custom background color", &color.x, ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float))
+        mode = BackgroundMode_Custom_Color;
+    ImGui::EndPopup();
+}
+
 const char *mouse_mode_action_name(MouseMode m)
 {
     return hdrview()->toolbox()[m].info().name.c_str();
@@ -481,6 +509,9 @@ void HDRViewApp::setup_persistence_callbacks(optional<float> force_exposure, opt
         // see platform_utils
         install_navigation_guard();
 #endif
+#if defined(__APPLE__) || defined(__EMSCRIPTEN__)
+        install_trackpad_pinch();
+#endif
 
         spdlog::info("Loading user settings from '{}'", IniSettingsLocation(m_params).value_or("(disabled)"));
 
@@ -572,9 +603,7 @@ json HDRViewApp::user_settings() const
     j["background color"]        = m_bg_color.xyz();
     j["draw data window"]        = m_draw_data_window;
     j["draw display window"]     = m_draw_display_window;
-    j["auto fit data window"]    = m_auto_fit_data;
-    j["auto fit display window"] = m_auto_fit_display;
-    j["auto fit selection"]      = m_auto_fit_selection;
+    m_fit.save_settings(j);
     j["draw pixel info"]         = m_draw_pixel_info;
     j["draw pixel grid"]         = m_draw_grid;
     j["exposure"]                = m_exposure;
@@ -614,9 +643,7 @@ void HDRViewApp::apply_user_settings(const json &j)
 
     m_draw_data_window    = j.value<bool>("draw data window", m_draw_data_window);
     m_draw_display_window = j.value<bool>("draw display window", m_draw_display_window);
-    m_auto_fit_data       = j.value<bool>("auto fit data window", m_auto_fit_data);
-    m_auto_fit_display    = j.value<bool>("auto fit display window", m_auto_fit_display);
-    m_auto_fit_selection  = j.value<bool>("auto fit selection", m_auto_fit_selection);
+    m_fit.load_settings(j);
     m_draw_pixel_info     = j.value<bool>("draw pixel info", m_draw_pixel_info);
     m_draw_grid           = j.value<bool>("draw pixel grid", m_draw_grid);
     m_left_align_names    = j.value<bool>("left align names", m_left_align_names);
@@ -738,6 +765,7 @@ void HDRViewApp::setup_frame_callbacks()
         for (const auto &tool : m_toolbox.tools) action(tool->info().name).icon = tool->info().icon;
         ToolContext ctx = tool_context();
         annotate_tool(m_toolbox).frame(ctx);
+        draw_background_menu(*this, m_bg_mode, m_bg_color);
 
         // recompute toolbar height in case the font size was changed
         // this is require because HelloImGui decided to specify toolbar sizes in Ems, but we want the padding and size
@@ -843,13 +871,13 @@ void HDRViewApp::setup_dialogs(const vector<string> &in_files)
                 return;
 
             ImGui::TextUnformatted("Return these settings to their defaults:");
-            ImGui::Checkbox("Viewing preferences", &preferences);
+            ImGui::CompactCheckbox("Viewing preferences", &preferences);
             ImGui::Tooltip(
                 "Exposure, tonemapping, overlays, the background, each window's options, and the log's verbosity.");
-            ImGui::Checkbox("Theme", &theme);
-            ImGui::Checkbox("Window layout", &layout);
+            ImGui::CompactCheckbox("Theme", &theme);
+            ImGui::CompactCheckbox("Window layout", &layout);
             ImGui::Tooltip("The docked windows, the status bar, and the tool palette.");
-            ImGui::Checkbox("Recently opened files", &recent);
+            ImGui::CompactCheckbox("Recently opened files", &recent);
             ImGui::Spacing();
 
             auto result = ImGui::DialogButtons("Reset", "Cancel", true, preferences || theme || layout || recent);
@@ -901,7 +929,7 @@ void HDRViewApp::setup_dialogs(const vector<string> &in_files)
             if (ImGui::BeginModalDialog("Create dither image...", open, ImGui::DialogPosition::Center))
             {
                 ImGui::InputInt2("Size", &size.x);
-                ImGui::Checkbox("Tent dither", &tent);
+                ImGui::CompactCheckbox("Tent dither", &tent);
                 ImGui::DragFloatRange2("Value range", &range.min.x, &range.max.x, 0.01f, -FLT_MAX, FLT_MAX, "min: %.3f",
                                        "max: %.3f");
 
@@ -1202,47 +1230,49 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
         add(Action{
             {"Enable idling"}, ICON_MY_BLANK, 0, 0, []() {}, always_enabled, false, &m_params.fpsIdling.enableIdling});
 
+        // While the Highlights window is closed, the toolbar's button shows its settings instead. It therefore does
+        // not count as hidden, and showing all windows opens it only if hiding them closed it.
         auto any_window_hidden = [this]()
         {
-            for (auto &dockableWindow : m_params.dockingParams.dockableWindows)
-                if (dockableWindow.canBeClosed && !dockableWindow.isVisible)
+            for (auto &w : m_params.dockingParams.dockableWindows)
+                if (w.canBeClosed && !w.isVisible && &w != m_highlights_window)
                     return true;
             return false;
+        };
+        static bool reopen_highlights = false;
+        auto        show_windows      = [this](bool show)
+        {
+            auto &windows = m_params.dockingParams.dockableWindows;
+            // hiding windows that are already hidden keeps the earlier choice
+            if (!show && any_of(windows.begin(), windows.end(),
+                                [](const DockableWindow &w) { return w.canBeClosed && w.isVisible; }))
+                reopen_highlights = m_highlights_window && m_highlights_window->isVisible;
+            for (auto &w : windows)
+                if (w.canBeClosed && (!show || &w != m_highlights_window || reopen_highlights))
+                    w.isVisible = show;
         };
 
         add(Action{{"Show all windows"},
                    ICON_MY_SHOW_ALL_WINDOWS,
                    ImGuiKey_Tab,
                    0,
-                   [this]()
-                   {
-                       for (auto &dockableWindow : m_params.dockingParams.dockableWindows)
-                           if (dockableWindow.canBeClosed)
-                               dockableWindow.isVisible = true;
-                   },
+                   [show_windows]() { show_windows(true); },
                    any_window_hidden});
 
         add(Action{{"Hide all windows"},
                    ICON_MY_HIDE_ALL_WINDOWS,
                    ImGuiKey_Tab,
                    0,
-                   [this]()
-                   {
-                       for (auto &dockableWindow : m_params.dockingParams.dockableWindows)
-                           if (dockableWindow.canBeClosed)
-                               dockableWindow.isVisible = false;
-                   },
+                   [show_windows]() { show_windows(false); },
                    [any_window_hidden]() { return !any_window_hidden(); }});
 
         add(Action{{"Show entire GUI"},
                    ICON_MY_SHOW_ALL_WINDOWS,
                    ImGuiMod_Shift | ImGuiKey_Tab,
                    0,
-                   [this]()
+                   [this, show_windows]()
                    {
-                       for (auto &dockableWindow : m_params.dockingParams.dockableWindows)
-                           if (dockableWindow.canBeClosed)
-                               dockableWindow.isVisible = true;
+                       show_windows(true);
                        m_params.imGuiWindowParams.showMenuBar   = true;
                        m_params.imGuiWindowParams.showStatusBar = true;
                        m_params.callbacks.AddEdgeToolbar(
@@ -1260,11 +1290,9 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    ICON_MY_HIDE_GUI,
                    ImGuiMod_Shift | ImGuiKey_Tab,
                    0,
-                   [this]()
+                   [this, show_windows]()
                    {
-                       for (auto &dockableWindow : m_params.dockingParams.dockableWindows)
-                           if (dockableWindow.canBeClosed)
-                               dockableWindow.isVisible = false;
+                       show_windows(false);
                        m_params.imGuiWindowParams.showMenuBar   = false;
                        m_params.imGuiWindowParams.showStatusBar = false;
                        m_params.callbacks.edgesToolbars.erase(EdgeToolbarType::Top);
@@ -1757,8 +1785,7 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                        0,
                        [this, n]()
                        {
-                           auto img               = current_image();
-                           img->selected_group    = img->nth_visible_group_index(mod(n - 1, 10));
+                           set_current_group(m_current, current_image()->nth_visible_group_index(mod(n - 1, 10)));
                            m_scroll_to_next_frame = 0.5f;
                        },
                        [this, n]()
@@ -1911,8 +1938,9 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    ImGuiInputFlags_Repeat,
                    [this]()
                    {
-                       auto img               = current_image();
-                       img->selected_group    = img->next_visible_group_index(img->selected_group, Direction_Forward);
+                       auto img = current_image();
+                       set_current_group(m_current,
+                                         img->next_visible_group_index(img->selected_group, Direction_Forward));
                        m_scroll_to_next_frame = 1.f;
                    },
                    [this]() { return current_image() != nullptr; }});
@@ -1922,8 +1950,9 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    ImGuiInputFlags_Repeat,
                    [this]()
                    {
-                       auto img               = current_image();
-                       img->selected_group    = img->next_visible_group_index(img->selected_group, Direction_Backward);
+                       auto img = current_image();
+                       set_current_group(m_current,
+                                         img->next_visible_group_index(img->selected_group, Direction_Backward));
                        m_scroll_to_next_frame = 0.f;
                    },
                    [this]() { return current_image() != nullptr; }});
@@ -1994,60 +2023,45 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                        cancel_autofit();
                    },
                    if_img});
-        add(Action{{"Fit display window"},
-                   ICON_MY_FIT_TO_WINDOW,
-                   ImGuiKey_F,
-                   0,
-                   [this]()
-                   {
-                       fit_display_window();
-                       cancel_autofit();
-                   },
-                   if_img});
-        add(Action{{"Auto fit display window"},
-                   ICON_MY_FIT_TO_WINDOW,
-                   ImGuiMod_Shift | ImGuiKey_F,
-                   0,
-                   [this]() { m_auto_fit_selection = m_auto_fit_data = false; },
-                   if_img,
-                   false,
-                   &m_auto_fit_display});
-        add(Action{{"Fit data window"},
-                   ICON_MY_FIT_TO_WINDOW,
-                   ImGuiMod_Alt | ImGuiKey_F,
-                   0,
-                   [this]()
-                   {
-                       fit_data_window();
-                       cancel_autofit();
-                   },
-                   if_img});
-        add(Action{{"Auto fit data window"},
-                   ICON_MY_FIT_TO_WINDOW,
-                   ImGuiMod_Shift | ImGuiMod_Alt | ImGuiKey_F,
-                   0,
-                   [this]() { m_auto_fit_selection = m_auto_fit_display = false; },
-                   if_img,
-                   false,
-                   &m_auto_fit_data});
-        add(Action{{"Fit selection"},
-                   ICON_MY_FIT_TO_WINDOW,
-                   ImGuiKey_None,
-                   0,
-                   [this]()
-                   {
-                       fit_selection();
-                       cancel_autofit();
-                   },
-                   [if_img, this]() { return if_img() && m_roi.has_volume(); }});
-        add(Action{{"Auto fit selection"},
-                   ICON_MY_FIT_TO_WINDOW,
-                   ImGuiKey_None,
-                   0,
-                   [this]() { m_auto_fit_display = m_auto_fit_data = false; },
-                   [if_img, this]() { return if_img() && m_roi.has_volume(); },
-                   false,
-                   &m_auto_fit_selection});
+        // only fitting has shortcuts: F for the display window, with Alt for the data window and Shift for automatic
+        for (bool fill : {false, true})
+            for (ViewWindow w = 0; w < ViewWindow_COUNT; ++w)
+            {
+                auto enabled = [this, w]()
+                { return current_image() && (w != ViewWindow_Selection || m_roi.has_volume()); };
+                const bool          has_chord = !fill && w != ViewWindow_Selection;
+                const ImGuiKeyChord chord     = ImGuiKey_F | (w == ViewWindow_Data ? ImGuiMod_Alt : ImGuiMod_None);
+                const string        effect    = fill ? "Cover the whole viewport, cropping what extends past it."
+                                                     : "Show all of it in the viewport.";
+                add(Action{{ViewFit::action_name(false, fill, w)},
+                           ICON_MY_FIT_TO_WINDOW,
+                           has_chord ? chord : ImGuiKey_None,
+                           0,
+                           [this, w, fill]()
+                           {
+                               fit_view(w, fill);
+                               cancel_autofit();
+                           },
+                           enabled,
+                           false,
+                           nullptr,
+                           effect});
+                bool *on = &m_fit.automatic[fill][w];
+                add(Action{{ViewFit::action_name(true, fill, w)},
+                           ICON_MY_FIT_TO_WINDOW,
+                           has_chord ? ImGuiMod_Shift | chord : ImGuiKey_None,
+                           0,
+                           [this, w, fill, on]()
+                           {
+                               // the action has already flipped the flag
+                               if (*on)
+                                   m_fit.set_automatic(fill, w);
+                           },
+                           enabled,
+                           false,
+                           on,
+                           effect + " Repeat this as the image or viewport changes, until you pan or zoom."});
+            }
         // the view's flip, which leaves the image unchanged; the Edit menu's Flip image commands mirror the pixels
         add(Action{{"Mirror view horizontally", "Flip view horizontally"},
                    ICON_MY_MIRROR_VIEW_HORIZ,

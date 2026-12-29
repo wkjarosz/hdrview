@@ -169,7 +169,7 @@ void HDRViewApp::draw_ipc_gui()
     // the label differs from the "Listen for image updates" command, since the sentence continues into the
     // port field beside it
     bool toggle = listening;
-    if (ImGui::Checkbox("Listen for image updates on port:", &toggle))
+    if (ImGui::CompactCheckbox("Listen for image updates on port:", &toggle))
         set_ipc_listening(toggle);
     ImGui::Tooltip("Accept images pushed in by a renderer while it works, so a render appears here tile by "
                    "tile. Nothing outside this machine can connect. Off unless you turn it on.");

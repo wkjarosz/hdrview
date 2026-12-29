@@ -215,7 +215,7 @@ void HDRViewApp::draw_developer_windows()
         ImGui::SetNextWindowSize(EmToVec2(20.f, 46.f), ImGuiCond_FirstUseEver);
         if (ImGui::Begin("Debug", &m_show_debug_window))
         {
-            if (ImGui::BeginTabBar("Debug tabs", ImGuiTabBarFlags_None))
+            if (ImGui::BeginTabBar("Debug tabs", ImGuiTabBarFlags_DrawSelectedOverline))
             {
                 if (ImGui::BeginTabItem("Transfer functions"))
                 {
@@ -349,7 +349,7 @@ void HDRViewApp::draw_history_window()
     auto &history = img->history;
 
     ImGui::IconButton(action("Undo"));
-    ImGui::SameLine();
+    ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
     ImGui::IconButton(action("Redo"));
     ImGui::SameLine();
 
@@ -360,18 +360,20 @@ void HDRViewApp::draw_history_window()
     else
         ImGui::TextDisabled("%d step%s", history.size(), history.size() == 1 ? "" : "s");
 
-    ImGui::Separator();
-
     // the state to step to after drawing the list, since stepping mid-list would renumber the remaining rows
     int target = -1;
 
-    if (ImGui::BeginChild("##History list", ImVec2(0, 0), ImGuiChildFlags_None))
+    if (ImGui::BeginTable("HistoryList", 1, ImGui::ListTableFlags))
     {
+        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
+
         // One row per state, not per entry: state 0 is the image as opened, and state k is the image after
         // entries 0 through k-1. The cursor uses the same numbering.
         for (int state = 0; state <= history.size(); ++state)
         {
             ImGui::PushID(state);
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
 
             const bool current = state == history.current_state();
             const bool undone  = state > history.current_state();
@@ -383,7 +385,8 @@ void HDRViewApp::draw_history_window()
             const string name = state == 0 ? "Opened" : history.entry_name(state - 1);
             const string icon = state == 0 ? ICON_MY_OPEN_IMAGE : ICON_MY_HISTORY;
 
-            if (ImGui::Selectable(fmt::format("{} {}", icon, name).c_str(), current, ImGuiSelectableFlags_AllowOverlap))
+            if (ImGui::Selectable(fmt::format("{} {}", icon, name).c_str(), current,
+                                  ImGuiSelectableFlags_AllowOverlap | ImGuiSelectableFlags_SpanAllColumns))
                 target = state;
 
             // the state the file on disk holds, so the user can see which state was saved
@@ -409,8 +412,8 @@ void HDRViewApp::draw_history_window()
 
             ImGui::PopID();
         }
+        ImGui::EndTable();
     }
-    ImGui::EndChild();
 
     // Clicking a row steps there one entry at a time, since each entry can reverse only its own edit. We read
     // the cursor of the current image, whose history this window shows, while undo()/redo() step every
@@ -596,7 +599,8 @@ void HDRViewApp::draw_statistics_window()
     ImGui::SeparatorText("Watched pixels and measurements");
 
     ImGui::PushStyleVarY(ImGuiStyleVar_FramePadding, 0.f);
-    ImGui::Checkbox("Show " ICON_MY_WATCHED_PIXEL "s and " ICON_MY_RULER "s in viewport", &m_draw_watched_pixels);
+    ImGui::CompactCheckbox("Show " ICON_MY_WATCHED_PIXEL "s and " ICON_MY_RULER "s in viewport",
+                           &m_draw_watched_pixels);
     ImGui::PopStyleVar();
     if (ImGui::PE::Begin("WatchedPixelsPE", ImGuiTableFlags_Resizable | ImGuiTableFlags_NoBordersInBodyUntilResize))
     {
@@ -972,8 +976,8 @@ void HDRViewApp::draw_file_window()
     const float button_gap = ImGui::GetStyle().ItemInnerSpacing.x;
 
     bool show_button = m_file_filter.IsActive() || m_channel_filter.IsActive(); // save here to avoid flicker
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x - 3.f * button_size.x -
-                            2.f * button_gap);
+    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x - 4.f * button_size.x +
+                            ImGui::GetStyle().FrameBorderSize - 2.f * button_gap);
     ImGui::SetNextItemAllowOverlap();
     if (ImGui::InputTextWithHint("##file filter", ICON_MY_FILTER " Filter 'file pattern:channel pattern'",
                                  filter_buffer, IM_ARRAYSIZE(filter_buffer)))
@@ -1016,18 +1020,15 @@ void HDRViewApp::draw_file_window()
     }
 
     ImGui::SameLine();
-    if (ImGui::IconButton(m_short_names ? ICON_MY_SHORT_NAMES "##short names button"
-                                        : ICON_MY_FULL_NAMES "##short names button"))
-        m_short_names = !m_short_names;
-    ImGui::Tooltip(m_short_names ? "Click to show full filenames."
-                                 : "Click to show only the unique portion of each file name.");
+    ImGui::IconButton(ICON_MY_SHORT_NAMES "##short names button", &m_short_names);
+    ImGui::Tooltip("Show only the unique portion of each file name.");
 
     ImGui::SameLine(0.f, button_gap);
-    if (ImGui::IconButton(m_left_align_names ? ICON_MY_ALIGN_NAMES_LEFT "##align names button"
-                                             : ICON_MY_ALIGN_NAMES_RIGHT "##align names button"))
-        m_left_align_names = !m_left_align_names;
-    ImGui::Tooltip(m_left_align_names ? "Click to right-align file names, cutting long names off at the left."
-                                      : "Click to left-align file names, cutting long names off at the right.");
+    bool right_align = !m_left_align_names;
+    if (ImGui::IconSwitch("Align names", right_align, {ICON_MY_ALIGN_NAMES_LEFT, ICON_MY_ALIGN_NAMES_RIGHT},
+                          {"Left-align file names, cutting long names off at the right.",
+                           "Right-align file names, cutting long names off at the left."}))
+        m_left_align_names = !right_align;
 
     static const string s_view_mode_icons[] = {ICON_MY_NO_CHANNEL_GROUP, ICON_MY_LIST_VIEW, ICON_MY_TREE_VIEW};
 
@@ -1057,8 +1058,7 @@ void HDRViewApp::draw_file_window()
         ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_DrawLinesFull;
 
     static constexpr ImGuiTableFlags table_flags =
-        ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate | ImGuiTableFlags_NoSavedSettings |
-        ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersOuter | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY;
+        ImGui::ListTableFlags | ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate;
     if (ImGui::BeginTable("ImageList", 2, table_flags,
                           ImVec2(0.f, ImGui::GetContentRegionAvail().y - ImGui::IconButtonSize().y -
                                           ImGui::GetStyle().ItemSpacing.y)))

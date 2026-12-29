@@ -8,10 +8,39 @@
 
 #include <spdlog/spdlog.h>
 
+#include <iterator>
+
 using namespace std;
 using namespace HelloImGui;
 
-static void apply_hdrview_dark_theme()
+namespace
+{
+
+/// The accent color of a dark theme, in the shades its widgets use.
+struct Accent
+{
+    ImVec4 pure;        ///< For a slider's grab and other parts that no text or icon covers
+    ImVec4 fill;        ///< Behind a check mark, a selected tab or a toggle that is on
+    ImVec4 bright;      ///< Behind the text of a pressed row or a hovered tab
+    ImVec4 row;         ///< Behind the text of a selected row
+    ImVec4 row_hovered; ///< Behind the text of a hovered row
+    ImVec4 link;        ///< For the text of a link
+};
+
+const Accent blue_accent{{0.24f, 0.47f, 0.81f, 1.f}, {0.24f, 0.47f, 0.81f, 1.f}, {0.29f, 0.58f, 1.00f, 1.f},
+                         {0.18f, 0.34f, 0.59f, 1.f}, {0.24f, 0.47f, 0.81f, 1.f}, {0.30f, 0.58f, 1.00f, 1.f}};
+
+// Modo's orange, #F49C1C, is too bright behind light text, so the fills are darker. Rows match the tabs.
+const Accent orange_accent{{0.957f, 0.612f, 0.110f, 1.f}, {0.659f, 0.384f, 0.039f, 1.f}, {0.816f, 0.522f, 0.094f, 1.f},
+                           {0.659f, 0.384f, 0.039f, 1.f}, {0.816f, 0.522f, 0.094f, 1.f}, {0.957f, 0.612f, 0.110f, 1.f}};
+
+/// The color with the hexadecimal digits \p hex, as in 0xRRGGBB.
+ImVec4 rgb(unsigned hex, float alpha = 1.f)
+{ return ImVec4((hex >> 16 & 0xff) / 255.f, (hex >> 8 & 0xff) / 255.f, (hex & 0xff) / 255.f, alpha); }
+
+} // namespace
+
+static void apply_hdrview_dark_theme(const Accent &accent)
 {
     // Apply default style
     ImGuiStyle &style = ImGui::GetStyle();
@@ -29,6 +58,7 @@ static void apply_hdrview_dark_theme()
     style.WindowPadding            = ImVec2(8, 8);
     style.FrameRounding            = 3;
     style.PopupRounding            = 4;
+    style.MenuItemRounding         = style.FrameRounding;
     style.GrabRounding             = 2;
     style.ScrollbarRounding        = 4;
     style.TabRounding              = 4;
@@ -57,31 +87,32 @@ static void apply_hdrview_dark_theme()
     colors[ImGuiCol_ScrollbarBg]               = ImVec4(0.20f, 0.20f, 0.20f, 1.00f);
     colors[ImGuiCol_ScrollbarGrab]             = ImVec4(0.28f, 0.28f, 0.28f, 1.00f);
     colors[ImGuiCol_ScrollbarGrabHovered]      = ImVec4(0.39f, 0.39f, 0.39f, 1.00f);
-    colors[ImGuiCol_ScrollbarGrabActive]       = ImVec4(0.24f, 0.47f, 0.81f, 1.00f);
+    colors[ImGuiCol_ScrollbarGrabActive]       = accent.pure;
     colors[ImGuiCol_CheckMark]                 = ImVec4(1.00f, 1.00f, 1.00f, 1.00f);
+    colors[ImGuiCol_CheckboxSelectedBg]        = accent.fill;
     colors[ImGuiCol_SliderGrab]                = ImVec4(0.39f, 0.39f, 0.39f, 1.00f);
-    colors[ImGuiCol_SliderGrabActive]          = ImVec4(0.24f, 0.47f, 0.81f, 1.00f);
+    colors[ImGuiCol_SliderGrabActive]          = accent.pure;
     colors[ImGuiCol_Button]                    = ImVec4(1.00f, 1.00f, 1.00f, 0.06f);
     colors[ImGuiCol_ButtonHovered]             = ImVec4(1.00f, 1.00f, 1.00f, 0.13f);
-    colors[ImGuiCol_ButtonActive]              = ImVec4(0.24f, 0.47f, 0.81f, 1.00f);
-    colors[ImGuiCol_Header]                    = ImVec4(0.18f, 0.34f, 0.59f, 1.00f);
-    colors[ImGuiCol_HeaderHovered]             = ImVec4(0.24f, 0.47f, 0.81f, 1.00f);
-    colors[ImGuiCol_HeaderActive]              = ImVec4(0.29f, 0.58f, 1.00f, 1.00f);
+    colors[ImGuiCol_ButtonActive]              = accent.fill;
+    colors[ImGuiCol_Header]                    = accent.row;
+    colors[ImGuiCol_HeaderHovered]             = accent.row_hovered;
+    colors[ImGuiCol_HeaderActive]              = accent.bright;
     colors[ImGuiCol_Separator]                 = ImVec4(1.00f, 1.00f, 1.00f, 0.12f);
     colors[ImGuiCol_SeparatorHovered]          = ImVec4(0.39f, 0.39f, 0.39f, 1.00f);
-    colors[ImGuiCol_SeparatorActive]           = ImVec4(0.24f, 0.47f, 0.81f, 1.00f);
+    colors[ImGuiCol_SeparatorActive]           = accent.pure;
     colors[ImGuiCol_ResizeGrip]                = ImVec4(1.00f, 1.00f, 1.00f, 0.25f);
     colors[ImGuiCol_ResizeGripHovered]         = ImVec4(0.39f, 0.39f, 0.39f, 1.00f);
-    colors[ImGuiCol_ResizeGripActive]          = ImVec4(0.24f, 0.47f, 0.81f, 1.00f);
+    colors[ImGuiCol_ResizeGripActive]          = accent.pure;
     colors[ImGuiCol_InputTextCursor]           = ImVec4(1.00f, 1.00f, 1.00f, 1.00f);
-    colors[ImGuiCol_TabHovered]                = ImVec4(0.30f, 0.58f, 1.00f, 1.00f);
+    colors[ImGuiCol_TabHovered]                = accent.bright;
     colors[ImGuiCol_Tab]                       = ImVec4(0.33f, 0.33f, 0.33f, 1.00f);
-    colors[ImGuiCol_TabSelected]               = ImVec4(0.24f, 0.47f, 0.81f, 1.00f);
+    colors[ImGuiCol_TabSelected]               = accent.fill;
     colors[ImGuiCol_TabSelectedOverline]       = ImVec4(0.30f, 0.58f, 1.00f, 0.00f);
     colors[ImGuiCol_TabDimmed]                 = ImVec4(0.27f, 0.27f, 0.27f, 1.00f);
-    colors[ImGuiCol_TabDimmedSelected]         = ImVec4(0.24f, 0.47f, 0.81f, 1.00f);
+    colors[ImGuiCol_TabDimmedSelected]         = accent.fill;
     colors[ImGuiCol_TabDimmedSelectedOverline] = ImVec4(0.30f, 0.58f, 1.00f, 0.00f);
-    colors[ImGuiCol_DockingPreview]            = ImVec4(0.24f, 0.47f, 0.81f, 1.00f);
+    colors[ImGuiCol_DockingPreview]            = accent.pure;
     colors[ImGuiCol_DockingEmptyBg]            = ImVec4(0.18f, 0.18f, 0.18f, 1.00f);
     colors[ImGuiCol_PlotLines]                 = ImVec4(0.47f, 0.47f, 0.47f, 1.00f);
     colors[ImGuiCol_PlotLinesHovered]          = ImVec4(1.00f, 0.39f, 0.00f, 1.00f);
@@ -92,14 +123,112 @@ static void apply_hdrview_dark_theme()
     colors[ImGuiCol_TableBorderLight]          = ImVec4(0.24f, 0.24f, 0.24f, 1.00f);
     colors[ImGuiCol_TableRowBg]                = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
     colors[ImGuiCol_TableRowBgAlt]             = ImVec4(1.00f, 1.00f, 1.00f, 0.08f);
-    colors[ImGuiCol_TextLink]                  = ImVec4(0.30f, 0.58f, 1.00f, 1.00f);
+    colors[ImGuiCol_TextLink]                  = accent.link;
     colors[ImGuiCol_TextSelectedBg]            = ImVec4(1.00f, 1.00f, 1.00f, 0.16f);
     colors[ImGuiCol_TreeLines]                 = ImVec4(0.43f, 0.43f, 0.50f, 0.50f);
-    colors[ImGuiCol_DragDropTarget]            = ImVec4(0.24f, 0.47f, 0.81f, 1.00f);
-    colors[ImGuiCol_NavCursor]                 = ImVec4(0.24f, 0.47f, 0.81f, 1.00f);
-    colors[ImGuiCol_NavWindowingHighlight]     = ImVec4(0.24f, 0.47f, 0.81f, 1.00f);
+    colors[ImGuiCol_DragDropTarget]            = accent.pure;
+    colors[ImGuiCol_NavCursor]                 = accent.pure;
+    colors[ImGuiCol_NavWindowingHighlight]     = accent.pure;
     colors[ImGuiCol_NavWindowingDimBg]         = ImVec4(0.00f, 0.00f, 0.00f, 0.59f);
     colors[ImGuiCol_ModalWindowDimBg]          = ImVec4(0.00f, 0.00f, 0.00f, 0.59f);
+}
+
+/// The gray palette and orange accent of Momo Dark, a Blender theme based on Modo.
+static void apply_modo_dark_theme()
+{
+    apply_hdrview_dark_theme(orange_accent);
+
+    ImVec4 *colors                             = ImGui::GetStyle().Colors;
+    colors[ImGuiCol_Text]                      = rgb(0xdddddd);
+    colors[ImGuiCol_TextDisabled]              = rgb(0x8c8c8c);
+    colors[ImGuiCol_WindowBg]                  = rgb(0x3e3e3e);
+    colors[ImGuiCol_ChildBg]                   = rgb(0x323232);
+    colors[ImGuiCol_PopupBg]                   = rgb(0x484848);
+    colors[ImGuiCol_Border]                    = rgb(0x2a2a2a);
+    colors[ImGuiCol_BorderShadow]              = rgb(0xffffff, 0.02f);
+    colors[ImGuiCol_FrameBg]                   = rgb(0x2e2e2e);
+    colors[ImGuiCol_FrameBgHovered]            = rgb(0x525252);
+    colors[ImGuiCol_FrameBgActive]             = rgb(0x5c5c5c);
+    colors[ImGuiCol_TitleBg]                   = rgb(0x2a2a2a);
+    colors[ImGuiCol_TitleBgActive]             = rgb(0x2a2a2a);
+    colors[ImGuiCol_TitleBgCollapsed]          = rgb(0x2a2a2a);
+    colors[ImGuiCol_MenuBarBg]                 = rgb(0x343434);
+    colors[ImGuiCol_ScrollbarBg]               = rgb(0x3e3e3e);
+    colors[ImGuiCol_ScrollbarGrab]             = rgb(0x606060);
+    colors[ImGuiCol_ScrollbarGrabHovered]      = rgb(0x707070);
+    colors[ImGuiCol_CheckMark]                 = rgb(0x212121);
+    colors[ImGuiCol_CheckboxSelectedBg]        = orange_accent.pure;
+    colors[ImGuiCol_SliderGrab]                = rgb(0x868686);
+    colors[ImGuiCol_Button]                    = rgb(0x606060);
+    colors[ImGuiCol_ButtonHovered]             = rgb(0x707070);
+    colors[ImGuiCol_ButtonActive]              = orange_accent.pure;
+    colors[ImGuiCol_Separator]                 = rgb(0x2a2a2a);
+    colors[ImGuiCol_Tab]                       = rgb(0x2a2a2a);
+    colors[ImGuiCol_TabDimmed]                 = rgb(0x2a2a2a);
+    colors[ImGuiCol_DockingEmptyBg]            = rgb(0x323232);
+    colors[ImGuiCol_TableHeaderBg]             = rgb(0x343434);
+    colors[ImGuiCol_TableBorderStrong]         = rgb(0x2a2a2a);
+    colors[ImGuiCol_TableBorderLight]          = rgb(0x2e2e2e);
+    colors[ImGuiCol_InputTextCursor]           = ImVec4(0.443f, 0.659f, 1.000f, 1.f);
+    colors[ImGuiCol_TextSelectedBg]            = ImVec4(0.000f, 0.471f, 0.843f, 1.f);
+}
+
+/// The colors of Blender's default dark theme.
+static void apply_blender_dark_theme()
+{
+    apply_hdrview_dark_theme(blue_accent);
+
+    // Blender outlines a button in the color of the panel behind it, so the outline does not show
+    ImGuiStyle &style     = ImGui::GetStyle();
+    style.FrameBorderSize = 0.f;
+
+    ImVec4 *colors                         = style.Colors;
+    colors[ImGuiCol_Text]                  = rgb(0xe6e6e6);
+    colors[ImGuiCol_TextDisabled]          = rgb(0x989898);
+    colors[ImGuiCol_WindowBg]              = rgb(0x3d3d3d);
+    colors[ImGuiCol_ChildBg]               = rgb(0x282828);
+    colors[ImGuiCol_PopupBg]               = rgb(0x181818);
+    colors[ImGuiCol_Border]                = rgb(0x242424);
+    colors[ImGuiCol_FrameBg]               = rgb(0x1d1d1d);
+    colors[ImGuiCol_FrameBgHovered]        = rgb(0x2b2b2b);
+    colors[ImGuiCol_FrameBgActive]         = rgb(0x181818);
+    colors[ImGuiCol_TitleBg]               = rgb(0x1d1d1d);
+    colors[ImGuiCol_TitleBgActive]         = rgb(0x1d1d1d);
+    colors[ImGuiCol_TitleBgCollapsed]      = rgb(0x1d1d1d);
+    colors[ImGuiCol_MenuBarBg]             = rgb(0x181818);
+    colors[ImGuiCol_ScrollbarBg]           = rgb(0x3d3d3d);
+    colors[ImGuiCol_ScrollbarGrab]         = rgb(0x545454);
+    colors[ImGuiCol_ScrollbarGrabHovered]  = rgb(0x656565);
+    colors[ImGuiCol_ScrollbarGrabActive]   = rgb(0x797979);
+    colors[ImGuiCol_CheckboxSelectedBg]    = rgb(0x4772b3);
+    colors[ImGuiCol_SliderGrab]            = rgb(0x797979);
+    colors[ImGuiCol_SliderGrabActive]      = rgb(0x4772b3);
+    colors[ImGuiCol_Button]                = rgb(0x545454);
+    colors[ImGuiCol_ButtonHovered]         = rgb(0x656565);
+    colors[ImGuiCol_ButtonActive]          = rgb(0x4772b3);
+    colors[ImGuiCol_Header]                = rgb(0x334d80);
+    colors[ImGuiCol_HeaderHovered]         = rgb(0x4772b3);
+    colors[ImGuiCol_HeaderActive]          = rgb(0x5680c2);
+    colors[ImGuiCol_Separator]             = rgb(0x2a2a2a);
+    colors[ImGuiCol_SeparatorActive]       = rgb(0x4772b3);
+    colors[ImGuiCol_ResizeGripActive]      = rgb(0x4772b3);
+    colors[ImGuiCol_InputTextCursor]       = rgb(0x71a8ff);
+    colors[ImGuiCol_Tab]                   = rgb(0x1d1d1d);
+    colors[ImGuiCol_TabHovered]            = rgb(0x5680c2);
+    colors[ImGuiCol_TabSelected]           = rgb(0x4772b3);
+    colors[ImGuiCol_TabDimmed]             = rgb(0x1d1d1d);
+    colors[ImGuiCol_TabDimmedSelected]     = rgb(0x4772b3);
+    colors[ImGuiCol_DockingPreview]        = rgb(0x4772b3);
+    colors[ImGuiCol_DockingEmptyBg]        = rgb(0x161616);
+    colors[ImGuiCol_TableHeaderBg]         = rgb(0x303030);
+    colors[ImGuiCol_TableBorderStrong]     = rgb(0x161616);
+    colors[ImGuiCol_TableBorderLight]      = rgb(0x303030);
+    colors[ImGuiCol_TableRowBgAlt]         = rgb(0xffffff, 0.02f);
+    colors[ImGuiCol_TextLink]              = rgb(0x6fa9e6);
+    colors[ImGuiCol_TextSelectedBg]        = rgb(0x4772b3);
+    colors[ImGuiCol_DragDropTarget]        = rgb(0x4772b3);
+    colors[ImGuiCol_NavCursor]             = rgb(0x4772b3);
+    colors[ImGuiCol_NavWindowingHighlight] = rgb(0x4772b3);
 }
 
 static void apply_hdrview_light_theme()
@@ -120,6 +249,7 @@ static void apply_hdrview_light_theme()
     style.WindowPadding            = ImVec2(8, 8);
     style.FrameRounding            = 3;
     style.PopupRounding            = 4;
+    style.MenuItemRounding         = style.FrameRounding;
     style.GrabRounding             = 2;
     style.ScrollbarRounding        = 4;
     style.TabRounding              = 4;
@@ -164,12 +294,12 @@ static void apply_hdrview_light_theme()
     colors[ImGuiCol_ResizeGripHovered]         = ImVec4(0.39f, 0.39f, 0.39f, 1.00f);
     colors[ImGuiCol_ResizeGripActive]          = ImVec4(0.24f, 0.47f, 0.81f, 1.00f);
     colors[ImGuiCol_InputTextCursor]           = ImVec4(1.00f, 1.00f, 1.00f, 1.00f);
-    colors[ImGuiCol_TabHovered]                = ImVec4(1.00f, 1.00f, 1.00f, 0.16f);
+    colors[ImGuiCol_TabHovered]                = ImVec4(0.29f, 0.58f, 1.00f, 1.00f);
     colors[ImGuiCol_Tab]                       = ImVec4(0.53f, 0.53f, 0.53f, 1.00f);
-    colors[ImGuiCol_TabSelected]               = ImVec4(0.70f, 0.70f, 0.70f, 1.00f);
+    colors[ImGuiCol_TabSelected]               = ImVec4(0.34f, 0.50f, 0.76f, 1.00f);
     colors[ImGuiCol_TabSelectedOverline]       = ImVec4(0.30f, 0.58f, 1.00f, 0.00f);
     colors[ImGuiCol_TabDimmed]                 = ImVec4(0.53f, 0.53f, 0.53f, 1.00f);
-    colors[ImGuiCol_TabDimmedSelected]         = ImVec4(0.70f, 0.70f, 0.70f, 1.00f);
+    colors[ImGuiCol_TabDimmedSelected]         = ImVec4(0.34f, 0.50f, 0.76f, 1.00f);
     colors[ImGuiCol_TabDimmedSelectedOverline] = ImVec4(0.30f, 0.58f, 1.00f, 0.00f);
     colors[ImGuiCol_DockingPreview]            = ImVec4(0.24f, 0.47f, 0.81f, 1.00f);
     colors[ImGuiCol_DockingEmptyBg]            = ImVec4(0.18f, 0.18f, 0.18f, 1.00f);
@@ -192,16 +322,144 @@ static void apply_hdrview_light_theme()
     colors[ImGuiCol_ModalWindowDimBg]          = ImVec4(0.00f, 0.00f, 0.00f, 0.59f);
 }
 
+/// The blue-gray palette and orange accent of Momo Light, a Blender theme based on Modo.
+/** Momo Light draws light text on its darkest panels. We have one text color, so we leave those panels out. */
+static void apply_modo_light_theme()
+{
+    apply_hdrview_light_theme();
+
+    ImVec4 *colors                             = ImGui::GetStyle().Colors;
+    colors[ImGuiCol_Text]                      = rgb(0x212121);
+    colors[ImGuiCol_TextDisabled]              = rgb(0x212121, 0.5f);
+    colors[ImGuiCol_WindowBg]                  = rgb(0x9098a0);
+    colors[ImGuiCol_ChildBg]                   = rgb(0x8c949c);
+    colors[ImGuiCol_PopupBg]                   = rgb(0xa1aab3);
+    colors[ImGuiCol_Border]                    = rgb(0x343434, 0.6f);
+    colors[ImGuiCol_BorderShadow]              = rgb(0xffffff, 0.02f);
+    colors[ImGuiCol_FrameBg]                   = rgb(0xa1abb5);
+    colors[ImGuiCol_FrameBgHovered]            = rgb(0xc3ced9);
+    colors[ImGuiCol_FrameBgActive]             = rgb(0x899199);
+    colors[ImGuiCol_TitleBg]                   = rgb(0x737980);
+    colors[ImGuiCol_TitleBgActive]             = rgb(0x737980);
+    colors[ImGuiCol_TitleBgCollapsed]          = rgb(0x737980);
+    colors[ImGuiCol_MenuBarBg]                 = rgb(0x7c848c);
+    colors[ImGuiCol_ScrollbarGrab]             = rgb(0x606060);
+    colors[ImGuiCol_ScrollbarGrabHovered]      = rgb(0x505050);
+    colors[ImGuiCol_ScrollbarGrabActive]       = orange_accent.pure;
+    colors[ImGuiCol_CheckMark]                 = rgb(0x212121);
+    colors[ImGuiCol_CheckboxSelectedBg]        = orange_accent.pure;
+    colors[ImGuiCol_SliderGrab]                = rgb(0x606060);
+    colors[ImGuiCol_SliderGrabActive]          = orange_accent.pure;
+    colors[ImGuiCol_Button]                    = rgb(0xa1aab3);
+    colors[ImGuiCol_ButtonHovered]             = rgb(0xc3ced9);
+    colors[ImGuiCol_ButtonActive]              = orange_accent.pure;
+    colors[ImGuiCol_Header]                    = rgb(0xf49c1c, 0.75f);
+    colors[ImGuiCol_HeaderHovered]             = orange_accent.pure;
+    colors[ImGuiCol_HeaderActive]              = rgb(0xffa828);
+    colors[ImGuiCol_Separator]                 = rgb(0x737980);
+    colors[ImGuiCol_SeparatorActive]           = orange_accent.pure;
+    colors[ImGuiCol_ResizeGripActive]          = orange_accent.pure;
+    colors[ImGuiCol_InputTextCursor]           = rgb(0x212121);
+    colors[ImGuiCol_Tab]                       = rgb(0x737980);
+    colors[ImGuiCol_TabHovered]                = rgb(0xffa828);
+    colors[ImGuiCol_TabSelected]               = orange_accent.pure;
+    colors[ImGuiCol_TabDimmed]                 = rgb(0x737980);
+    colors[ImGuiCol_TabDimmedSelected]         = orange_accent.pure;
+    colors[ImGuiCol_DockingPreview]            = orange_accent.pure;
+    colors[ImGuiCol_DockingEmptyBg]            = rgb(0x737980);
+    colors[ImGuiCol_TableHeaderBg]             = rgb(0x7c848c);
+    colors[ImGuiCol_TableRowBgAlt]             = rgb(0xffffff, 0.06f);
+    colors[ImGuiCol_TextLink]                  = rgb(0x8a3c00); // the accent is too bright to read on these grays
+    colors[ImGuiCol_TextSelectedBg]            = rgb(0x6fa9e6);
+    colors[ImGuiCol_DragDropTarget]            = orange_accent.pure;
+    colors[ImGuiCol_NavCursor]                 = orange_accent.pure;
+    colors[ImGuiCol_NavWindowingHighlight]     = orange_accent.pure;
+}
+
+/// The colors of Blender's light theme.
+/**
+    Blender draws light text on its dark text fields. We have one text color, so ours are as light as its number fields.
+*/
+static void apply_blender_light_theme()
+{
+    apply_hdrview_light_theme();
+
+    ImVec4 *colors                         = ImGui::GetStyle().Colors;
+    colors[ImGuiCol_Text]                  = rgb(0x1a1a1a);
+    colors[ImGuiCol_TextDisabled]          = rgb(0x1a1a1a, 0.5f);
+    colors[ImGuiCol_WindowBg]              = rgb(0xb3b3b3);
+    colors[ImGuiCol_ChildBg]               = rgb(0x999999);
+    colors[ImGuiCol_PopupBg]               = rgb(0xc0c0c0);
+    colors[ImGuiCol_Border]                = rgb(0x4d4d4d, 0.6f);
+    colors[ImGuiCol_BorderShadow]          = rgb(0x000000, 0.f);
+    colors[ImGuiCol_FrameBg]               = rgb(0xd3d3d3);
+    colors[ImGuiCol_FrameBgHovered]        = rgb(0xe0e0e0);
+    colors[ImGuiCol_FrameBgActive]         = rgb(0xb0b0b0);
+    colors[ImGuiCol_TitleBg]               = rgb(0x999999);
+    colors[ImGuiCol_TitleBgActive]         = rgb(0x999999);
+    colors[ImGuiCol_TitleBgCollapsed]      = rgb(0x999999);
+    colors[ImGuiCol_MenuBarBg]             = rgb(0x999999);
+    colors[ImGuiCol_ScrollbarGrab]         = rgb(0x646464);
+    colors[ImGuiCol_ScrollbarGrabHovered]  = rgb(0x505050);
+    colors[ImGuiCol_ScrollbarGrabActive]   = rgb(0x303030);
+    colors[ImGuiCol_CheckMark]             = rgb(0x1a1a1a);
+    colors[ImGuiCol_CheckboxSelectedBg]    = rgb(0x5680c2);
+    colors[ImGuiCol_SliderGrab]            = rgb(0x727272);
+    colors[ImGuiCol_SliderGrabActive]      = rgb(0x5680c2);
+    colors[ImGuiCol_Button]                = rgb(0xdbdbdb);
+    colors[ImGuiCol_ButtonHovered]         = rgb(0xe8e8e8);
+    colors[ImGuiCol_ButtonActive]          = rgb(0x5680c2);
+    colors[ImGuiCol_Header]                = rgb(0x668ccc);
+    colors[ImGuiCol_HeaderHovered]         = rgb(0x5680c2);
+    colors[ImGuiCol_HeaderActive]          = rgb(0x80b1ff);
+    colors[ImGuiCol_Separator]             = rgb(0x999999);
+    colors[ImGuiCol_SeparatorActive]       = rgb(0x5680c2);
+    colors[ImGuiCol_ResizeGripActive]      = rgb(0x5680c2);
+    colors[ImGuiCol_InputTextCursor]       = rgb(0x3399e6);
+    colors[ImGuiCol_Tab]                   = rgb(0x8a8a8a);
+    colors[ImGuiCol_TabHovered]            = rgb(0x80b1ff);
+    colors[ImGuiCol_TabSelected]           = rgb(0x5680c2);
+    colors[ImGuiCol_TabDimmed]             = rgb(0x8a8a8a);
+    colors[ImGuiCol_TabDimmedSelected]     = rgb(0x5680c2);
+    colors[ImGuiCol_DockingPreview]        = rgb(0x5680c2);
+    colors[ImGuiCol_DockingEmptyBg]        = rgb(0x999999);
+    colors[ImGuiCol_TableHeaderBg]         = rgb(0xcccccc);
+    colors[ImGuiCol_TableRowBgAlt]         = rgb(0xffffff, 0.06f);
+    colors[ImGuiCol_TextLink]              = rgb(0x2a5aa0);
+    colors[ImGuiCol_TextSelectedBg]        = rgb(0x80b1ff);
+    colors[ImGuiCol_DragDropTarget]        = rgb(0x5680c2);
+    colors[ImGuiCol_NavCursor]             = rgb(0x5680c2);
+    colors[ImGuiCol_NavWindowingHighlight] = rgb(0x5680c2);
+}
+
+namespace
+{
+struct OwnTheme
+{
+    const char *name;
+    void (*apply)();
+};
+
+/// Our own themes, in the order of their constants from Theme::LIGHT_THEME up.
+const OwnTheme own_themes[] = {
+    {"HDRView light", apply_hdrview_light_theme},
+    {"HDRView dark (blue)", [] { apply_hdrview_dark_theme(blue_accent); }},
+    {"HDRView dark (orange)", [] { apply_hdrview_dark_theme(orange_accent); }},
+    {"Modo light", apply_modo_light_theme},
+    {"Modo dark", apply_modo_dark_theme},
+    {"Blender light", apply_blender_light_theme},
+    {"Blender dark", apply_blender_dark_theme},
+};
+static_assert(std::size(own_themes) == -Theme::LIGHT_THEME);
+} // namespace
+
 const char *Theme::name(int t)
 {
     if (t >= 0 && t < ImGuiTheme::ImGuiTheme_Count)
         return ImGuiTheme::ImGuiTheme_Name((ImGuiTheme::ImGuiTheme_)t);
-    else if (t == DARK_THEME)
-        return "HDRView dark";
-    else if (t == LIGHT_THEME)
-        return "HDRView light";
-    else
-        return "Custom";
+    if (t >= LIGHT_THEME && t < 0)
+        return own_themes[t - LIGHT_THEME].name;
+    return "Custom";
 }
 
 static void apply(int theme)
@@ -220,10 +478,8 @@ static void apply(int theme)
         GetRunnerParams()->imGuiWindowParams.tweakedTheme.Theme = t;
         ImGuiTheme::ApplyTheme(t);
     }
-    else if (theme == Theme::DARK_THEME)
-        apply_hdrview_dark_theme();
-    else if (theme == Theme::LIGHT_THEME)
-        apply_hdrview_light_theme();
+    else if (theme >= Theme::LIGHT_THEME)
+        own_themes[theme - Theme::LIGHT_THEME].apply();
 
     // otherwise, its a custom theme, and we keep the parameters that were read from the config file
 
@@ -277,10 +533,12 @@ void Theme::load(json j)
 
     auto name = j["theme"].get<string>();
     spdlog::info("Restoring theme: '{}'", name);
-    if (name == "HDRView dark")
-        theme = DARK_THEME;
-    else if (name == "HDRView light")
-        theme = LIGHT_THEME;
+    if (name == "HDRView dark") // another name for the blue one
+        name = Theme::name(DARK_THEME);
+    int ours = LIGHT_THEME;
+    while (ours < 0 && name != Theme::name(ours)) ++ours;
+    if (ours < 0)
+        theme = ours;
     else if (name == "Custom")
     {
         theme = CUSTOM_THEME;
@@ -342,6 +600,7 @@ void Theme::load(json j)
             read_float2("ItemInnerSpacing", style.ItemInnerSpacing);
             read_float1("IndentSpacing", style.IndentSpacing);
             read_float2("CellPadding", style.CellPadding);
+            read_float1("MenuItemRounding", style.MenuItemRounding);
             read_float1("ScrollbarSize", style.ScrollbarSize);
             read_float1("ScrollbarRounding", style.ScrollbarRounding);
             read_float1("GrabMinSize", style.GrabMinSize);
@@ -433,6 +692,7 @@ void Theme::save(json &j, float dpiWindowSizeFactor) const
     j_style["ItemInnerSpacing"]            = {style.ItemInnerSpacing.x, style.ItemInnerSpacing.y};
     j_style["IndentSpacing"]               = style.IndentSpacing;
     j_style["CellPadding"]                 = {style.CellPadding.x, style.CellPadding.y};
+    j_style["MenuItemRounding"]            = style.MenuItemRounding;
     j_style["ScrollbarSize"]               = style.ScrollbarSize;
     j_style["ScrollbarRounding"]           = style.ScrollbarRounding;
     j_style["GrabMinSize"]                 = style.GrabMinSize;

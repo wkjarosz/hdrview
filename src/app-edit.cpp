@@ -114,7 +114,7 @@ EditContext HDRViewApp::edit_context(ImagePtr img)
 
         // the view framed an image of a different size, unless a preview already framed the result
         if (extent == EditExtent_Structure)
-            fit_display_window();
+            fit_view(ViewWindow_Display, false);
     };
 
     const ImagePtr    subject_image = ctx.image;
@@ -488,14 +488,14 @@ void HDRViewApp::draw_edit_command_dialog(EditCommand &cmd, bool &open)
         // appears only while there is a selection, since without one an edit covers the whole image.
         if (info.draws_subject_selector && m_roi.has_volume())
         {
-            ImGui::Checkbox("Selection only", &m_edit_subject.selection_only);
+            ImGui::CompactCheckbox("Selection only", &m_edit_subject.selection_only);
             ImGui::Tooltip("Edit only the part of the image under the selection.");
             ImGui::SameLine();
         }
 
         if (previewable)
         {
-            ImGui::Checkbox("Preview", &preview);
+            ImGui::CompactCheckbox("Preview", &preview);
             ImGui::Tooltip("Show the edit on the current image before it is applied.");
             ImGui::SameLine();
             if (ctx.previewing)

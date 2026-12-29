@@ -1,11 +1,20 @@
-#include "platform_utils.h"
+#if defined(_WIN32)
+// Several headers below include windows.h, whose min/max macros would conflict with std::max
+#define NOMINMAX
+#endif
 
+#include "platform_utils.h"
+#include "fwd.h" // before imgui.h, whose vector conversions it defines
+
+#include <algorithm>
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <hello_imgui/hello_imgui.h>
 #include <iterator>
 #include <spdlog/spdlog.h>
 #include <string>
+#include <utility>
 #include <vector>
 
 #if !defined(__EMSCRIPTEN__)
@@ -62,6 +71,65 @@ bool host_is_safari()
     return false;
 #endif
 }
+
+static float s_trackpad_pinch = 1.f;
+
+void add_trackpad_pinch(float scale)
+{
+    // a pinch can report a zero or negative factor if the fingers close very quickly
+    s_trackpad_pinch *= std::max(scale, 0.1f);
+    HelloImGui::RequestRefresh();
+}
+
+float take_trackpad_pinch() { return std::exchange(s_trackpad_pinch, 1.f); }
+
+#if defined(__EMSCRIPTEN__)
+extern "C" EMSCRIPTEN_KEEPALIVE void hdrview_trackpad_pinch(float scale) { add_trackpad_pinch(scale); }
+
+// Chrome and Firefox report a pinch as a wheel event with ctrlKey set although Ctrl is up. Safari reports its own
+// gesture events, whose scale is relative to the start of the pinch. iOS sends those for a touch screen too, which
+// ImGuiTouch handles. We listen on the window in the capture phase, so that a pinch does not also reach the GLFW port
+// as scrolling, and we prevent the browser from zooming the page.
+EM_JS(void, hdrview_listen_for_pinches, (), {
+    var send    = function(scale) { Module.ccall('hdrview_trackpad_pinch', null, ['number'], [scale]); };
+    var options = {capture : true, passive : false};
+    var ctrl    = false;
+    window.addEventListener('keydown', function(e) { ctrl = e.ctrlKey; }, true);
+    window.addEventListener('keyup', function(e) { ctrl = e.ctrlKey; }, true);
+    window.addEventListener('blur', function() { ctrl = false; });
+    window.addEventListener(
+        'wheel',
+        function(e) {
+            if (!e.ctrlKey || ctrl)
+                return;
+            e.preventDefault();
+            e.stopPropagation();
+            send(Math.exp(-0.01 * e.deltaY));
+        },
+        options);
+
+    if (navigator.maxTouchPoints > 0)
+        return;
+    var last = 1;
+    window.addEventListener(
+        'gesturestart',
+        function(e) {
+            e.preventDefault();
+            last = 1;
+        },
+        options);
+    window.addEventListener(
+        'gesturechange',
+        function(e) {
+            e.preventDefault();
+            send(e.scale / last);
+            last = e.scale;
+        },
+        options);
+});
+
+void install_trackpad_pinch() { hdrview_listen_for_pinches(); }
+#endif
 
 const char *file_manager_name()
 {

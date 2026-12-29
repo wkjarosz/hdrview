@@ -111,11 +111,6 @@ void HDRViewApp::draw_status_bar()
         bool show_badge  = has_unseen && badge.level >= spdlog::level::warn;
         bool log_visible = m_log_window && m_log_window->isVisible;
 
-        // the leading icon identifies the log (matching the Log window's menu-bar toggle icon) and is always an
-        // active button; only the message after it has a severity color and icon
-        const string open_icon  = ICON_MY_LOG_WINDOW;
-        const ImU32  open_color = ImGui::GetColorU32(ImGuiCol_Text);
-
         const float inner_spacing = ImGui::GetStyle().ItemInnerSpacing.x;
         const float max_msg_w     = EmSize(15.f);
 
@@ -123,7 +118,7 @@ void HDRViewApp::draw_status_bar()
         ImU32  msg_color = 0;
         if (show_badge)
         {
-            msg_color = ImGui::GlobalSpdLogWindow().get_level_color(badge.level);
+            msg_color = ImGui::GlobalSpdLogWindow().get_level_color(badge.level, ImGuiCol_WindowBg);
 
             // truncated to a fixed width, not to the space remaining on the line, so the message's width depends
             // only on the badge's state
@@ -138,47 +133,40 @@ void HDRViewApp::draw_status_bar()
                                   shown.empty() ? "" : (" " + shown + ellipsis));
         }
 
-        // laid out and drawn manually, since the leading icon and the message have different colors within one
-        // clickable region
-        const ImVec2 open_size = ImGui::CalcTextSize(open_icon.c_str());
-        const ImVec2 msg_size  = show_badge ? ImGui::CalcTextSize(message.c_str()) : ImVec2(0.f, 0.f);
-        const ImVec2 btn_size(open_size.x + (show_badge ? inner_spacing + msg_size.x : 0.f) +
-                                  2 * ImGui::GetStyle().FramePadding.x,
-                              ImGui::GetFrameHeight());
+        // The status bar is shorter than a frame, and so is the toggle. The message after it is a second button.
+        const float  pad = 2.f * ImGui::GetStyle().FramePadding.x;
+        const ImVec2 toggle_size(ImGui::CalcTextSize(ICON_MY_LOG_WINDOW).x + pad, ImGui::GetFrameHeight());
 
         // reserve room for the widest case (an icon-prefixed count plus a full-width message), so the content
         // after it stays at the same x as the badge's state changes
         badge_x    = ImGui::GetCursorPosX();
-        reserved_w = open_size.x + inner_spacing + ImGui::CalcTextSize(ICON_MY_LOG_LEVEL_ERROR " 999").x + max_msg_w +
-                     2 * ImGui::GetStyle().FramePadding.x;
+        reserved_w =
+            toggle_size.x + inner_spacing + ImGui::CalcTextSize(ICON_MY_LOG_LEVEL_ERROR " 999").x + max_msg_w + pad;
 
-        bool clicked = ImGui::FlatButton("##log_badge", log_visible, btn_size);
-
-        ImVec2       btn_min = ImGui::GetItemRectMin();
-        const float2 left    = {btn_min.x + ImGui::GetStyle().FramePadding.x,
-                                (btn_min.y + ImGui::GetItemRectMax().y) * 0.5f};
-        ImGui::AddTextAligned(ImGui::GetWindowDrawList(), left, open_color, open_icon, {0.f, 0.5f});
+        const string unseen = fmt::format("{} unseen log message{}.", badge.count, badge.count > 1 ? "s" : "");
+        bool         show   = log_visible;
+        bool         open   = ImGui::IconButton(ICON_MY_LOG_WINDOW "##log_badge", &show, toggle_size) && show;
+        ImGui::Tooltip(fmt::format("{} Click to {} the Log window.", has_unseen ? unseen : "No new log messages.",
+                                   log_visible ? "hide" : "show")
+                           .c_str());
         if (show_badge)
-            ImGui::AddTextAligned(ImGui::GetWindowDrawList(), left + float2{open_size.x + inner_spacing, 0.f},
-                                  msg_color, message, {0.f, 0.5f});
-
-        ImGui::Tooltip(has_unseen ? fmt::format("{} unseen log message{}. Click to view in the Log window.",
-                                                badge.count, badge.count > 1 ? "s" : "")
-                                        .c_str()
-                                  : "No new log messages. Click to open the Log window.");
-
-        if (clicked && m_log_window)
         {
-            if (log_visible)
-                m_log_window->isVisible = false;
-            else
-            {
-                m_log_window->isVisible              = true;
-                m_log_window->focusWindowAtNextFrame = true;
-                if (has_unseen)
-                    ImGui::GlobalSpdLogWindow().scroll_to(badge.seq);
-            }
+            ImGui::SameLine(0.f, inner_spacing);
+            ImGui::PushStyleColor(ImGuiCol_Text, msg_color);
+            open |= ImGui::FlatButton((message + "###log_message").c_str(), false, ImVec2(0.f, toggle_size.y));
+            ImGui::PopStyleColor();
+            ImGui::Tooltip((unseen + " Click to view in the Log window.").c_str());
         }
+
+        if (open && m_log_window)
+        {
+            m_log_window->isVisible              = true;
+            m_log_window->focusWindowAtNextFrame = true;
+            if (has_unseen)
+                ImGui::GlobalSpdLogWindow().scroll_to(badge.seq);
+        }
+        else if (!show && m_log_window)
+            m_log_window->isVisible = false;
 
         ImGui::SameLine(badge_x + reserved_w);
     }
@@ -317,7 +305,7 @@ void HDRViewApp::draw_status_bar()
     if (m_show_FPS)
     {
         ImGui::SameLine(ImGui::GetIO().DisplaySize.x - 14.f * ImGui::GetFontSize());
-        ImGui::Checkbox("Enable idling", &m_params.fpsIdling.enableIdling);
+        ImGui::CompactCheckbox("Enable idling", &m_params.fpsIdling.enableIdling);
         ImGui::SameLine();
         ImGui::AlignTextToFramePadding();
         ImGui::Text("FPS: %.1f%s", FrameRate(), m_params.fpsIdling.isIdling ? " (Idling)" : "");
@@ -502,12 +490,16 @@ void HDRViewApp::draw_menus()
         MenuItem(action("Zoom out"));
         MenuItem(action("Center"));
         MenuItem(action("100%"));
-        MenuItem(action("Fit display window"));
-        MenuItem(action("Auto fit display window"));
-        MenuItem(action("Fit data window"));
-        MenuItem(action("Auto fit data window"));
-        MenuItem(action("Fit selection"));
-        MenuItem(action("Auto fit selection"));
+        for (bool fill : {false, true})
+            if (ImGui::BeginMenu(fill ? "Fill" : "Fit"))
+            {
+                for (ViewWindow w = 0; w < ViewWindow_COUNT; ++w)
+                {
+                    MenuItem(action(ViewFit::action_name(false, fill, w)));
+                    MenuItem(action(ViewFit::action_name(true, fill, w)));
+                }
+                ImGui::EndMenu();
+            }
         MenuItem(action("Mirror view horizontally"));
         MenuItem(action("Mirror view vertically"));
 
@@ -552,7 +544,7 @@ void HDRViewApp::draw_menus()
         const float drag_w   = ImMax(
             0.5f * (ImGui::GetContentRegionAvail().x - 2.f * ImGui::GetFrameHeight() - 4.f * inner_sp), EmSize(4.f));
 
-        ImGui::Checkbox("##Shadow clipping", &m_clip_warnings.x);
+        ImGui::CompactCheckbox("##Shadow clipping", &m_clip_warnings.x);
         ImGui::SetItemTooltip("Zebra-stripe values below the low clip bound.");
         ImGui::SameLine(0.f, inner_sp);
         ImGui::BeginDisabled(!m_clip_warnings.x);
@@ -562,7 +554,7 @@ void HDRViewApp::draw_menus()
         ImGui::EndDisabled();
 
         ImGui::SameLine(0.f, inner_sp);
-        ImGui::Checkbox("##Highlight clipping", &m_clip_warnings.y);
+        ImGui::CompactCheckbox("##Highlight clipping", &m_clip_warnings.y);
         ImGui::SetItemTooltip("Zebra-stripe values above the high clip bound.");
         ImGui::SameLine(0.f, inner_sp);
         ImGui::BeginDisabled(!m_clip_warnings.y);
@@ -681,9 +673,7 @@ void HDRViewApp::draw_top_toolbar()
 
     ImGui::BeginGroup();
     ImGui::AlignTextToFramePadding();
-    ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 16.f / 14.f);
     ImGui::TextUnformatted(ICON_MY_EXPOSURE);
-    ImGui::PopFont();
     ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
     ImGui::SetNextItemWidth(EmSize(8));
     ImGui::SliderFloat("##ExposureSlider", &m_exposure_live, EXPOSURE_RANGE[0], EXPOSURE_RANGE[1], "Exposure: %+5.2f");
@@ -697,9 +687,7 @@ void HDRViewApp::draw_top_toolbar()
 
     ImGui::BeginGroup();
     ImGui::AlignTextToFramePadding();
-    ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 16.f / 14.f);
     ImGui::TextUnformatted(ICON_MY_OFFSET);
-    ImGui::PopFont();
     ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
     ImGui::SetNextItemWidth(EmSize(6));
     ImGui::SliderFloat("##OffsetSlider", &m_offset_live, OFFSET_RANGE[0], OFFSET_RANGE[1], "Offset: %+1.2f");
@@ -794,17 +782,15 @@ void HDRViewApp::draw_top_toolbar()
         {
             for (int n = 0; n < (int)std::size(m_colormaps); n++)
             {
-                const bool is_selected = (m_colormap_index == n);
+                const bool  is_selected = (m_colormap_index == n);
+                const float width       = ImGui::GetContentRegionAvail().x;
                 if (ImGui::Selectable((string("##") + Colormap::name(m_colormaps[n])).c_str(), is_selected, 0,
                                       ImVec2(0, ImGui::GetFrameHeight())))
                     m_colormap_index = n;
                 ImGui::SameLine(0.f, 0.f);
 
-                ImPlot::ColormapButton(
-                    Colormap::name(m_colormaps[n]),
-                    ImVec2(tonemap_width - ImGui::IconButtonSize().x - ImGui::GetStyle().ItemInnerSpacing.x,
-                           ImGui::GetFrameHeight()),
-                    m_colormaps[n]);
+                ImPlot::ColormapButton(Colormap::name(m_colormaps[n]), ImVec2(width, ImGui::GetFrameHeight()),
+                                       m_colormaps[n]);
 
                 // Set the initial focus when opening the combo (scrolling + keyboard navigation focus)
                 if (is_selected)
@@ -847,7 +833,8 @@ void HDRViewApp::draw_command_palette(bool &open)
     if (open)
         ImGui::OpenPopup("Command palette...");
 
-    static int last_used = 0;
+    static int  last_used   = 0;
+    static bool can_go_back = false; // as of the previous frame, since the help row comes before the palette
 
     auto viewport = ImGui::GetMainViewport();
 
@@ -856,9 +843,15 @@ void HDRViewApp::draw_command_palette(bool &open)
                             ImGuiCond_Appearing, ImVec2(0.5f, 0.0f));
     ImGui::SetNextWindowSize(ImVec2{EmSize(30), 0}, ImGuiCond_Always);
 
-    if (ImGui::BeginPopupModal("Command palette...", nullptr,
-                               ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoTitleBar |
-                                   ImGuiWindowFlags_NoDocking))
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
+    // half the usual padding, since the list of commands has its own
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, 0.5f * float2{ImGui::GetStyle().WindowPadding});
+    const bool visible = ImGui::BeginPopupModal("Command palette...", nullptr,
+                                                ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoTitleBar |
+                                                    ImGuiWindowFlags_NoDocking);
+    ImGui::PopStyleVar();
+    ImGui::PopStyleColor();
+    if (visible)
     {
         if (ImGui::IsWindowAppearing())
         {
@@ -869,10 +862,11 @@ void HDRViewApp::draw_command_palette(bool &open)
                 ImCmd::DestroyContext();
             }
             ImCmd::CreateContext();
+            can_go_back = false;
             ImCmd::SetStyleFont(ImCmdTextType_Regular, m_sans_regular);
             ImCmd::SetStyleFont(ImCmdTextType_Highlight, m_sans_bold);
             ImCmd::SetStyleFlag(ImCmdTextType_Highlight, ImCmdTextFlag_Underline, true);
-            ImCmd::SetStyleColor(ImCmdTextType_Highlight, ImGui::GetColorU32(ImGuiCol_CheckMark));
+            ImCmd::SetStyleColor(ImCmdTextType_Highlight, ImGui::GetColorU32(ImGuiCol_Text));
 
             for (auto &a : m_actions)
             {
@@ -942,22 +936,25 @@ void HDRViewApp::draw_command_palette(bool &open)
             // set background color. This is a two-step command, or three-step if custom color is chosen
             static int  set_background_last_used = 0;
             static bool first_frame_bg           = true;
+            // the picker edits a copy, so leaving the step without applying it changes nothing
+            static float4 picked_bg_color;
             ImCmd::AddCommand(
                 {{"Set background color", "background", "bg color", "change background"},
                  []()
                  {
-                     ImCmd::Prompt(
-                         vector<string>{"0: black", "1: white", "2: dark checker", "3: light checker", "4: custom..."});
+                     vector<string> options;
+                     for (const auto &name : background_mode_names())
+                         options.push_back(fmt::format("{}: {}", options.size(), name));
+                     ImCmd::Prompt(options);
                      ImCmd::SetNextCommandPaletteSearchBoxFocused();
                  },
                  [this](int selected_option)
                  {
-                     if (selected_option == 4)
+                     if (selected_option == BackgroundMode_Custom_Color)
                      {
                          // Custom color - show color picker widget
-                         first_frame_bg = true;
-                         // Save current color for cancel
-                         static float4 previous_bg_color;
+                         first_frame_bg  = true;
+                         picked_bg_color = m_bg_color;
 
                          ImCmd::PromptWidget(
                              [this]() -> bool
@@ -970,8 +967,6 @@ void HDRViewApp::draw_command_palette(bool &open)
                                  // the picker)
                                  if (first_frame_bg)
                                  {
-                                     // Save current color for cancel
-                                     previous_bg_color = m_bg_color;
                                      // The picker has: SV square, Hue bar, then R,G,B inputs
                                      // Skip to the R input (typically offset 0 or 2 depending on whether square/hue are
                                      // focusable)
@@ -990,26 +985,12 @@ void HDRViewApp::draw_command_palette(bool &open)
                                  float picker_width = available - spacing - (square_sz * 3);
 
                                  ImGui::SetNextItemWidth(picker_width);
-                                 ImGui::ColorPicker4("##Custom background color", (float *)&m_bg_color,
+                                 ImGui::ColorPicker4("##Custom background color", (float *)&picked_bg_color,
                                                      ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float |
                                                          ImGuiColorEditFlags_NoAlpha,
-                                                     (float *)&previous_bg_color);
+                                                     (float *)&m_bg_color);
 
-                                 //  ImGui::Spacing();
-                                 bool applied = false;
-
-                                 // Also allow Enter key to apply
-                                 if (ImGui::IsKeyPressed(ImGuiKey_Enter) && !ImGui::IsItemActive())
-                                     applied = true;
-
-                                 // Cancel restores previous color
-                                 if (ImGui::IsKeyPressed(ImGuiKey_Escape))
-                                 {
-                                     m_bg_color = previous_bg_color;
-                                     applied    = true; // Close the widget
-                                 }
-
-                                 return applied;
+                                 return ImGui::IsKeyPressed(ImGuiKey_Enter) && !ImGui::IsItemActive();
                              },
                              "Use the color picker or type RGB values. Press Enter to apply or Escape to cancel.");
                      }
@@ -1023,7 +1004,8 @@ void HDRViewApp::draw_command_palette(bool &open)
                  [this]()
                  {
                      // Only called when custom color is accepted
-                     m_bg_mode = BackgroundMode_Custom_Color;
+                     m_bg_mode  = BackgroundMode_Custom_Color;
+                     m_bg_color = picked_bg_color;
                      spdlog::info("Background color set to: ({:.3f}, {:.3f}, {:.3f})", m_bg_color.x, m_bg_color.y,
                                   m_bg_color.z);
                  },
@@ -1061,9 +1043,6 @@ void HDRViewApp::draw_command_palette(bool &open)
                                                "Port", &port, 0, 0,
                                                ImGuiInputTextFlags_CharsDecimal | ImGuiInputTextFlags_EnterReturnsTrue);
 
-                                           if (ImGui::IsKeyPressed(ImGuiKey_Escape))
-                                               return true; // dismissed; the port is unchanged
-
                                            if (!entered)
                                                return false;
 
@@ -1089,10 +1068,8 @@ void HDRViewApp::draw_command_palette(bool &open)
                                []()
                                {
                                    vector<string> theme_names;
-                                   theme_names.push_back(Theme::name(Theme::LIGHT_THEME));
-                                   theme_names.push_back(Theme::name(Theme::DARK_THEME));
-                                   for (int i = 0; i < ImGuiTheme::ImGuiTheme_Count; ++i)
-                                       theme_names.push_back(ImGuiTheme::ImGuiTheme_Name((ImGuiTheme::ImGuiTheme_)(i)));
+                                   for (int t = Theme::LIGHT_THEME; t < ImGuiTheme::ImGuiTheme_Count; ++t)
+                                       theme_names.push_back(Theme::name(t));
 
                                    ImCmd::Prompt(theme_names);
                                    ImCmd::SetNextCommandPaletteSearchBoxFocused();
@@ -1206,18 +1183,37 @@ void HDRViewApp::draw_command_palette(bool &open)
 
         bool prev_clicked = false, next_clicked = false, use_clicked = false, esc_clicked = false;
 
-        if (ImGui::BeginTable("PaletteHelp", 3, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_ContextMenuInBody))
+        // Backspace goes back unless there is text for it to delete. We check this before the palette's text field
+        // processes the key, and ignore key repeats, so holding the key to clear a field does not go back.
+        const auto *text_field = ImGui::GetInputTextState(ImGui::GetActiveID());
+        bool back_clicked      = ImGui::IsKeyPressed(ImGuiKey_Backspace, false) && !(text_field && text_field->TextLen);
+
+        if (ImGui::BeginTable("PaletteHelp", can_go_back ? 4 : 3,
+                              ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_ContextMenuInBody))
         {
+            if (can_go_back)
+                ImGui::TableSetupColumn("navigate", ImGuiTableColumnFlags_WidthFixed);
             ImGui::TableNextColumn();
             prev_clicked = ImGui::Button(ICON_MY_ARROW_UP);
             ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
             next_clicked = ImGui::Button(ICON_MY_ARROW_DOWN);
-            ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
-            ImGui::Text("to navigate");
+            // the button that goes back takes this label's space
+            if (!can_go_back)
+            {
+                ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
+                ImGui::Text("to navigate");
+            }
 
             ImGui::TableNextColumn();
             ImGui::AlignCursor(HelloImGui::EmSize(5.f), 0.5f);
             use_clicked = ImGui::Button(ICON_MY_KEY_RETURN " to use", HelloImGui::EmToVec2(5.f, 0.f));
+
+            if (can_go_back)
+            {
+                ImGui::TableNextColumn();
+                ImGui::AlignCursor(HelloImGui::EmSize(7.f), 0.5f);
+                back_clicked |= ImGui::Button(ICON_MY_KEY_BACKSPACE " to go back", HelloImGui::EmToVec2(7.f, 0.f));
+            }
 
             ImGui::TableNextColumn();
             ImGui::AlignCursor(HelloImGui::EmSize(7.f), 1.f);
@@ -1236,7 +1232,10 @@ void HDRViewApp::draw_command_palette(bool &open)
                 ImCmd::FocusNextItem();
             else if (ImGui::IsKeyPressed(ImGuiKey_Enter) || use_clicked)
                 ImCmd::Submit();
+            else if (back_clicked)
+                ImCmd::GoBack();
         }
+        can_go_back = ImCmd::CanGoBack();
 
         ImCmd::EndCommandPalette();
 
@@ -1286,7 +1285,10 @@ void HDRViewApp::draw_about_dialog(bool &open)
         ImGui::SetNextWindowSize(ImVec2(target_width, 0.f), ImGuiCond_Always);
     }
 
-    if (ImGui::BeginPopup("About", ImGuiWindowFlags_NoSavedSettings))
+    ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
+    const bool visible = ImGui::BeginPopup("About", ImGuiWindowFlags_NoSavedSettings);
+    ImGui::PopStyleColor();
+    if (visible)
     {
         open = false;
         ImGui::Spacing();
@@ -1377,7 +1379,7 @@ void HDRViewApp::draw_about_dialog(bool &open)
 
         ImGui::Spacing();
 
-        if (ImGui::BeginTabBar("AboutTabBar"))
+        if (ImGui::BeginTabBar("AboutTabBar", ImGuiTabBarFlags_DrawSelectedOverline))
         {
             if (ImGui::BeginTabItem("Keybindings", nullptr))
             {
@@ -1401,9 +1403,13 @@ void HDRViewApp::draw_about_dialog(bool &open)
 
                 ImGui::TextUnformatted("Many commands and their keyboard shortcuts are also listed in the menu bar.");
 
+                const bool pans = m_toolbox.scroll_pans;
                 ImGui::TextUnformatted(
-                    "Additonally, left-click+drag will pan the image view, and scrolling the mouse/pinching "
-                    "will zoom in and out.");
+                    fmt::format("Additionally, left-click+drag or {} will pan the image view, and {}{} "
+                                "will zoom in and out. The zoom tool's options can swap the two kinds "
+                                "of scrolling.",
+                                pans ? "scrolling" : "Shift+scrolling", pans ? "Shift+scrolling" : "scrolling",
+                                k_reads_trackpad_pinch ? " or pinching" : ""));
 
                 ImGui::Spacing();
                 ImGui::PopTextWrapPos();

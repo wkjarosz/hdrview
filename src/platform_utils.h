@@ -9,6 +9,23 @@ const char *file_manager_name();
 const char *reveal_in_file_manager_text();
 void        show_in_file_manager(const char *filename);
 
+/** \name Pinches on a trackpad, which GLFW does not report
+    We read them on macOS and in the browser. A touch screen's pinches come from ImGuiTouch instead.
+*/
+///@{
+#if defined(__APPLE__) || defined(__EMSCRIPTEN__)
+constexpr bool k_reads_trackpad_pinch = true;
+/// Listen for pinches, and pass each one to add_trackpad_pinch(); call once, after the window exists.
+void install_trackpad_pinch();
+#else
+constexpr bool k_reads_trackpad_pinch = false;
+#endif
+/// Record that the fingers spread by the factor \p scale; main thread only.
+void add_trackpad_pinch(float scale);
+/// The factor by which the fingers have spread since the last call, or 1.
+float take_trackpad_pinch();
+///@}
+
 /// What init_file_dialogs() returned, and always an empty string in the web build, which has no native dialogs.
 const std::string &file_dialog_problem();
 

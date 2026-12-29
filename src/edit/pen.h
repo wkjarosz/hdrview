@@ -9,17 +9,26 @@
 #include "annotations.h"
 #include "fwd.h"
 
+#include <imgui.h>
+
 #include <vector>
 
 /** \name How near the mouse has to be, in screen pixels
-    annotation_handle_radius() is half the side of a handle's square. A click within annotation_slop() of an
+    resize_handle_radius() is the radius of the round handles that resize a shape or the selection, in whole
+    pixels.
+    annotation_handle_radius() is half the side of a path anchor's square. A click within annotation_slop() of an
     annotation picks it. path_curve_tolerance() adds half the stroke width, so it measures from the stroke's edge.
 */
 ///@{
+float resize_handle_radius();
 float annotation_handle_radius();
 float annotation_slop();
 float path_curve_tolerance(const Annotation &a, const VgTransform &xform);
 ///@}
+
+/// The mouse cursor that shows the direction in which \p a's handle \p index resizes it on screen.
+/** The end of a line moves in any direction, so its cursor shows all of them. */
+ImGuiMouseCursor resize_cursor(const Annotation &a, int index, const VgTransform &xform);
 
 /// The pen, with which the annotate tool draws and edits the selected path.
 /**
@@ -36,6 +45,7 @@ struct PathPen
     int  anchor  = -1;    ///< The selected anchor, whose handles are drawn and which Delete removes, or -1
     int  point   = -1;    ///< The point a drag is moving, as an index into the path's points
     bool pulling = false; ///< Whether that drag pulls out both handles of an anchor
+    float2 grab{0.f};       ///< From the mouse to that point when the drag began, in image pixels
 
     /// What a click would do where the mouse is.
     enum class Click
@@ -82,7 +92,7 @@ struct PathPen
         DragEnded, ///< Ended that drag
         Discarded  ///< Removed the selected path, which had too few anchors to draw
     };
-    /// Handle the mouse and keys for annotation \p selected of \p img, if it is a path.
+    /// Handle the mouse and keys for annotation \p selected of \p img, if it is a path edited by its anchors.
     /**
         An edit that completes in one click goes into the image's history under its name. \p pixel is the mouse
         position in the image. \p dragging is true while a drag that returned DragBegan is in progress. When a

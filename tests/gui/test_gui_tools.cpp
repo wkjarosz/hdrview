@@ -3,7 +3,7 @@
 
     These tests select the tools one at a time from the Tools menu and the floating tool palette, and check what
     each does over a drag. They also check that the palette stays a compact box inside the image viewport, snaps
-    to the nearest corner when dropped, and can be widened to two buttons and hidden.
+    to the nearest corner when dropped, and can be widened to two buttons, collapsed and hidden.
 */
 
 #include "app.h"
@@ -11,14 +11,18 @@
 #include "fonts.h"
 #include "test_gui_registry.h"
 #include "test_gui_support.h"
+#include "theme.h"
 
 #include "imgui_internal.h"
 #include "imgui_test_engine/imgui_te_context.h"
 #include "imgui_test_engine/imgui_te_engine.h"
 
+#include <hello_imgui/hello_imgui_theme.h>
+
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <utility>
 #include <vector>
 
 using std::string;
@@ -56,13 +60,14 @@ static void show_palette(ImGuiTestContext *ctx)
     ctx->SetRef("##MainMenuBar");
     if (!*hdrview()->action("Show tool palette").p_selected)
         ctx->MenuClick("Windows/Show tool palette");
+    hdrview()->toolbox().palette.columns = 1;
 
     ctx->SetRef("");
     ctx->Yield(4);
     IM_CHECK(palette_shown(ctx));
 }
 
-/// A point on the palette's title bar clear of the widen button at its start.
+/// A point on the palette's title bar clear of the size button at its start.
 static float2 palette_grab_point(ImGuiTestContext *ctx)
 {
     ImGuiWindow *w = ctx->WindowInfo(palette_window_ref).Window;
@@ -119,7 +124,22 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         assert_only("Pan and zoom");
     };
 
-    t           = IM_REGISTER_TEST(engine, "tools", "palette_is_compact_and_snaps_to_corners");
+    t = IM_REGISTER_TEST(engine, "tools", "palette_is_compact_and_snaps_to_corners");
+
+    // While recording, we store the size of the palette's window and the height of its contents on every frame. We also
+    // count the frames on which the mouse was not over the palette.
+    static bool           recording = false;
+    static vector<float3> frames;
+    static int            uncovered = 0;
+    recording  = false;
+    t->GuiFunc = [](ImGuiTestContext *)
+    {
+        if (ImGuiWindow *w = ImGui::FindWindowByName("##ToolPalette"); w && recording)
+        {
+            frames.push_back({w->Size.x, w->Size.y, w->DC.CursorMaxPos.y - w->Pos.y});
+            uncovered += ImGui::GetCurrentContext()->HoveredWindow != w;
+        }
+    };
     t->TestFunc = [](ImGuiTestContext *ctx)
     {
         show_palette(ctx);
@@ -139,14 +159,30 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             IM_CHECK_EQ(first.RectFull.Min.y - (w->Pos.y + w->TitleBarHeight),
                         (w->Pos.y + w->Size.y) - last.RectFull.Max.y);
             IM_CHECK_EQ(first.RectFull.Min.x - w->Pos.x, (w->Pos.x + w->Size.x) - first.RectFull.Max.x);
+
+            // in one column, the wells continue the column of tools: the same size, and the same distance apart
+            auto &vertical = hdrview()->toolbox().palette.vertical;
+            for (const bool down : {true, false})
+            {
+                vertical = down;
+                ctx->Yield(4);
+                const ImRect a    = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(0)).c_str()).RectFull;
+                const ImRect b    = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(1)).c_str()).RectFull;
+                const ImRect fore = ctx->ItemInfo(PALETTE "/foreground/##swatch").RectFull;
+                const ImRect back = ctx->ItemInfo(PALETTE "/background/##swatch").RectFull;
+                IM_CHECK(float2{fore.GetSize()} == float2{a.GetSize()});
+                IM_CHECK(float2{back.GetSize()} == float2{a.GetSize()});
+                IM_CHECK(float2{back.Min} - float2{fore.Min} == float2{b.Min} - float2{a.Min});
+            }
+            vertical = true;
+            ctx->Yield(4);
         }
 
-        // the title bar's button widens the palette to two buttons, with wells twice as large, and narrows it again
-        // without collapsing it
+        // the title bar's button widens the palette to two buttons, with larger wells
         {
             const ImVec2 narrow = w->Size;
             const float  well   = ctx->ItemInfo(PALETTE "/background/##swatch").RectFull.GetWidth();
-            ctx->ItemClick(PALETTE "/#WIDEN");
+            ctx->ItemClick(PALETTE "/#SIZE");
             ctx->Yield(4);
             IM_CHECK(palette_shown(ctx));
             ImGuiTestItemInfo first  = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(0)).c_str());
@@ -154,7 +190,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             ImGuiTestItemInfo wells  = ctx->ItemInfo(PALETTE "/background/##swatch");
             IM_CHECK_EQ(first.RectFull.Min.y, second.RectFull.Min.y);
             IM_CHECK_GT(second.RectFull.Min.x, first.RectFull.Max.x);
-            IM_CHECK_GT(wells.RectFull.GetWidth(), 1.9f * well);
+            IM_CHECK_GT(wells.RectFull.GetWidth(), well);
             // still centered in the padding, both ways
             IM_CHECK_EQ(first.RectFull.Min.y - (w->Pos.y + w->TitleBarHeight),
                         (w->Pos.y + w->Size.y) - wells.RectFull.Max.y);
@@ -170,15 +206,33 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             IM_CHECK(colors.exposed(true) == fg);
             colors = before;
 
-            ctx->ItemClick(PALETTE "/#WIDEN");
+            // the next click leaves only the title bar, and every frame until then shows the wide palette unchanged
+            frames.clear();
+            recording = true;
+            ctx->ItemClick(PALETTE "/#SIZE");
             ctx->Yield(4);
+            recording = false;
+            IM_CHECK(!palette_shown(ctx));
+            IM_CHECK_EQ(w->Size.x, narrow.x);
+            IM_CHECK_EQ(w->Size.y, w->TitleBarHeight);
+            for (const float3 &frame : frames) IM_CHECK(frame == frames.front() || frame.y == w->TitleBarHeight);
+
+            // one more returns to one column, and the palette stays under the mouse throughout
+            ctx->MouseMove(PALETTE "/#SIZE");
+            uncovered = 0;
+            recording = true;
+            ctx->MouseClick();
+            ctx->Yield(4);
+            recording = false;
+            IM_CHECK_EQ(uncovered, 0);
+            IM_CHECK(palette_shown(ctx));
             IM_CHECK_EQ(w->Size.x, narrow.x);
             IM_CHECK_EQ(w->Size.y, narrow.y);
         }
 
         // the palette fits its buttons; it is not an edge toolbar spanning the image view
         IM_CHECK_LT(w->Size.x, 0.25f * vp_size.x);
-        IM_CHECK_LT(w->Size.y, 0.5f * vp_size.y);
+        IM_CHECK_LT(w->Size.y, 0.75f * vp_size.y);
         // a vertical palette is one button wide plus padding, and the title bar must not widen it
         IM_CHECK_LT(w->Size.x, 2.f * ImGui::IconButtonSize().x);
 
@@ -463,6 +517,255 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         IM_CHECK(ctx->ItemExists("//##Top_2123243/##ExposureSlider"));
     };
 
+    // The zoom tool: a click steps in or out about the mouse, a scrubby drag zooms about where it began, and otherwise
+    // a drag encloses the region that then fills the viewport.
+    t           = IM_REGISTER_TEST(engine, "tools", "the zoom tool zooms by clicks, scrubbing and regions");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        auto        *app = hdrview();
+        const OnExit restore{[app, ctx]
+                             {
+                                 app->toolbox()[MouseMode_Zoom].load(json{{"scrubby", true}});
+                                 app->toolbox().select(MouseMode_PanZoom);
+                                 reset_view_controls(ctx);
+                                 app->center();
+                             }};
+        IM_CHECK(load_fixture(ctx));
+        Tool &tool = app->toolbox()[MouseMode_Zoom];
+        app->toolbox().select(MouseMode_Zoom);
+
+        // clear of the center, so that zooming about the center instead would move the pixel under the mouse
+        ctx->MouseMoveToPos(ImVec2(app->app_pos_at_vp_pos(app->viewport_size() * float2{0.4f, 0.6f})));
+        const float2 at{ImGui::GetIO().MousePos}; // where the pointer landed, which Dear ImGui rounds
+        for (bool scrubby : {true, false})
+        {
+            tool.load(json{{"scrubby", scrubby}});
+            app->set_zoom(3.f);
+            app->center();
+            ctx->MouseMoveToPos(ImVec2(at));
+            const float2 pinned = app->pixel_at_app_pos(at);
+            ctx->MouseClick(ImGuiMouseButton_Left);
+            ctx->Yield(2);
+            IM_CHECK_EQ(app->zoom(), 4.f);
+            IM_CHECK(approx(app->pixel_at_app_pos(at), pinned, 1e-2f));
+            ctx->KeyDown(ImGuiMod_Alt);
+            ctx->MouseClick(ImGuiMouseButton_Left);
+            ctx->KeyUp(ImGuiMod_Alt);
+            ctx->Yield(2);
+            IM_CHECK_EQ(app->zoom(), 2.f);
+            IM_CHECK(approx(app->pixel_at_app_pos(at), pinned, 1e-2f));
+        }
+
+        const std::string scrub  = "//##Top_2123243/" + std::string(ICON_MY_SCRUB) + "##Drag0";
+        const std::string region = "//##Top_2123243/" + std::string(ICON_MY_SELECT) + "##Drag1";
+        // the two halves of the switch meet, sharing at most a border
+        const float gap = ctx->ItemInfo(region.c_str()).RectFull.Min.x - ctx->ItemInfo(scrub.c_str()).RectFull.Max.x;
+        IM_CHECK_LE(gap, 0.f);
+        IM_CHECK_GE(gap, -2.f);
+        ctx->ItemClick(scrub.c_str());
+        for (float direction : {1.f, -1.f})
+        {
+            app->set_zoom(3.f);
+            const float2 pinned = app->pixel_at_app_pos(at);
+            ctx->MouseMoveToPos(ImVec2(at));
+            ctx->MouseDown(ImGuiMouseButton_Left);
+            for (float x : {20.f, 60.f, 100.f}) ctx->MouseMoveToPos(ImVec2(at + float2{direction * x, 0.f}));
+            ctx->MouseUp(ImGuiMouseButton_Left);
+            ctx->Yield(2);
+            IM_CHECK_GT(direction * std::log2(app->zoom() / 3.f), 0.5f);
+            IM_CHECK(approx(app->pixel_at_app_pos(at), pinned, 1e-2f));
+        }
+
+        // The region's center moves to the viewport's, and its tighter side fills the viewport, in every flip. Escape
+        // abandons a region.
+        ctx->ItemClick(region.c_str());
+        FlipState flip;
+        for (int f = 0; f < 4; ++f)
+        {
+            flip.set(f);
+            app->set_zoom(2.f);
+            app->center();
+            const float2 by{60.f, 90.f};
+            const float2 middle = app->pixel_at_app_pos(at + 0.5f * by);
+
+            ctx->MouseMoveToPos(ImVec2(at));
+            ctx->MouseDown(ImGuiMouseButton_Left);
+            ctx->MouseMoveToPos(ImVec2(at + by));
+            ctx->KeyPress(ImGuiKey_Escape);
+            ctx->MouseUp(ImGuiMouseButton_Left);
+            ctx->Yield(2);
+            IM_CHECK_EQ(app->zoom(), 2.f);
+
+            drag(ctx, at, by);
+            const float2 vp = app->viewport_size();
+            IM_CHECK(approx(app->pixel_at_vp_pos(0.5f * vp), middle, 0.5f));
+            IM_CHECK_LT(std::abs(app->zoom() / (2.f * std::min(vp.x / by.x, vp.y / by.y)) - 1.f), 0.02f);
+        }
+    };
+
+    // Fit shows all of a window and Fill covers the viewport with it, both centered, from the options bar and from the
+    // View menu. Auto repeats one of them after the view changes, until the user zooms.
+    t           = IM_REGISTER_TEST(engine, "tools", "fit and fill frame each window, once or automatically");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        auto *app = hdrview();
+        IM_CHECK(load_fixture(ctx));
+        const OnExit restore{[app, ctx]
+                             {
+                                 for (bool fill : {false, true})
+                                     for (ViewWindow w = 0; w < ViewWindow_COUNT; ++w)
+                                         *app->action(ViewFit::action_name(true, fill, w)).p_selected = false;
+                                 ctx->SetRef("//##Top_2123243");
+                                 ctx->ComboClick("##FitWindow/Display window");
+                                 ctx->SetRef("");
+                                 app->toolbox().select(MouseMode_PanZoom);
+                                 reset_view_controls(ctx);
+                             }};
+        // three windows with different sizes, shapes and centers
+        auto        img  = app->current_image();
+        const Box2i data = img->data_window;
+        on_main_thread(ctx,
+                       [img, data] { img->display_window = Box2i{data.min - int2{8, 2}, data.max + int2{30, 5}}; });
+        const Box2i selection{data.min + 1, data.min + int2{3, 9}};
+        app->set_selection(selection);
+        app->toolbox().select(MouseMode_Zoom);
+        ctx->Yield(2);
+
+        // whether the view centers a window and shows all of it, or covers the viewport with it, as tightly as it can
+        auto frames = [app](const Box2i &box, bool fill)
+        {
+            const float2 size = float2(box.size()) * app->zoom() / app->viewport_size();
+            return std::abs((fill ? la::minelem(size) : la::maxelem(size)) - 1.f) < 1e-3f &&
+                   approx(app->pixel_at_vp_pos(0.5f * app->viewport_size()), Box2f{box}.center(), 1e-2f);
+        };
+        auto disturb = [app, ctx]
+        {
+            app->set_zoom(1.5f);
+            app->reposition_pixel_to_vp_pos(float2{0.f}, float2{0.f});
+            ctx->Yield(2);
+        };
+
+        ctx->SetRef("//##Top_2123243");
+        const Box2i windows[] = {img->display_window, data, selection};
+        const char *names[]   = {"Display window", "Data window", "Selection"};
+        for (ViewWindow w = 0; w < ViewWindow_COUNT; ++w)
+        {
+            ctx->ComboClick((std::string("##FitWindow/") + names[w]).c_str());
+            for (bool fill : {false, true})
+            {
+                ctx->LogInfo("%s", ViewFit::action_name(false, fill, w).c_str());
+                disturb();
+                ctx->ItemClick(fill ? "Fill" : "Fit");
+                ctx->Yield(2);
+                IM_CHECK(frames(windows[w], fill));
+                disturb(); // a single fit does not repeat
+                IM_CHECK(!frames(windows[w], fill));
+
+                on_main_thread(ctx, [app, w, fill] { app->action(ViewFit::action_name(false, fill, w)).callback(); });
+                IM_CHECK(frames(windows[w], fill));
+            }
+        }
+
+        // Shift+click turns Auto on for a button, and off again; a plain click also turns it off
+        auto shift_click = [ctx](const char *button)
+        {
+            ctx->KeyDown(ImGuiMod_Shift);
+            ctx->ItemClick(button);
+            ctx->KeyUp(ImGuiMod_Shift);
+        };
+        for (bool fill : {false, true})
+            for (bool plain : {false, true})
+            {
+                const char *button = fill ? "Fill" : "Fit";
+                shift_click(fill ? "Fit" : "Fill"); // the other one, which this one replaces
+                shift_click(button);
+                disturb();
+                IM_CHECK(frames(selection, fill));
+                if (plain)
+                    ctx->ItemClick(button);
+                else
+                    shift_click(button);
+                disturb();
+                IM_CHECK(!frames(selection, fill));
+
+                // the Auto button repeats the last button used
+                ctx->ItemClick("Auto");
+                disturb();
+                IM_CHECK(frames(selection, fill));
+                ctx->ItemClick("Auto");
+                disturb();
+                IM_CHECK(!frames(selection, fill));
+            }
+
+        // a plain click also selects what Auto repeats
+        for (bool fill : {false, true})
+        {
+            ctx->ItemClick(fill ? "Fill" : "Fit");
+            ctx->ItemClick("Auto");
+            disturb();
+            IM_CHECK(frames(selection, fill));
+            ctx->ItemClick("Auto");
+        }
+
+        // an automatic mode follows the window
+        shift_click("Fit");
+        ctx->ComboClick("##FitWindow/Data window");
+        disturb();
+        IM_CHECK(frames(data, false));
+
+        // a click with the tool zooms, which turns Auto off
+        ctx->MouseMoveToPos(ImVec2(app->app_pos_at_vp_pos(0.5f * app->viewport_size())));
+        ctx->MouseClick(ImGuiMouseButton_Left);
+        ctx->Yield(2);
+        IM_CHECK(!*app->action(ViewFit::action_name(true, false, ViewWindow_Data)).p_selected);
+        IM_CHECK(!frames(data, false));
+    };
+
+    // Dear ImGui reports layout mistakes, such as moving the cursor past the last item, only where a theme's spacing
+    // exposes them, so we draw every tool's options and the panels in every theme.
+    t           = IM_REGISTER_TEST(engine, "tools", "no theme makes Dear ImGui report an error");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        auto *app = hdrview();
+        IM_CHECK(load_fixture(ctx));
+
+        static std::string errors, where;
+        errors.clear();
+        ImGuiContext    &g       = *ImGui::GetCurrentContext();
+        const ImGuiStyle style   = ImGui::GetStyle();
+        const char      *shown[] = {"Show Annotations window", "Show History window", "Show Log window"};
+        bool             were_shown[3];
+        for (int i = 0; i < 3; ++i) were_shown[i] = std::exchange(*app->action(shown[i]).p_selected, true);
+        const OnExit restore{[&, callback = g.ErrorCallback]
+                             {
+                                 g.ErrorCallback = callback;
+                                 for (int i = 0; i < 3; ++i) *app->action(shown[i]).p_selected = were_shown[i];
+                                 on_main_thread(ctx, [&style] { ImGui::GetStyle() = style; });
+                                 app->toolbox().select(MouseMode_PanZoom);
+                             }};
+        g.ErrorCallback = [](ImGuiContext *c, void *, const char *message)
+        {
+            if (errors.size() < 1000)
+                errors +=
+                    where + ", window " + (c->CurrentWindow ? c->CurrentWindow->Name : "") + ": " + message + "\n";
+        };
+
+        for (int theme = Theme::LIGHT_THEME; theme < ImGuiTheme::ImGuiTheme_Count; ++theme)
+        {
+            on_main_thread(ctx, [theme] { Theme{}.set(theme); });
+            for (int mode = 0; mode < MouseMode_COUNT; ++mode)
+            {
+                app->toolbox().select(mode);
+                where = std::string(Theme::name(theme)) + ", " + mouse_mode_action_name(mode);
+                ctx->Yield(2);
+                // the options fit the height of their bar, which would otherwise scroll
+                if (ImGui::FindWindowByName("##Top_2123243")->ScrollMax.y > 0.f)
+                    errors += where + ": the options bar scrolls\n";
+            }
+        }
+        IM_CHECK_STR_EQ(errors.c_str(), "");
+    };
+
     // On a touch screen the first finger of a pinch is a press until the second one lands, so every tool must undo
     // what that press did. A stroke that has gone on for a while stays. The brush is not drawn during the pinch.
     t           = IM_REGISTER_TEST(engine, "tools", "a pinch leaves nothing behind from its first finger");
@@ -531,6 +834,11 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         for (int mode = 0; mode < MouseMode_COUNT; ++mode)
         {
             Tool &tool = app->toolbox()[mode];
+            const OnExit first_variant{[&tool]
+                                       {
+                                           if (!tool.variants().empty())
+                                               tool.set_variant(0);
+                                       }};
             for (int v = 0; v < std::max(1, int(tool.variants().size())); ++v)
             {
                 IM_CHECK(load_fixture(ctx));
@@ -542,7 +850,10 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                     tool.load(json{{"auto apply", mode == MouseMode_Line}});
                 app->toolbox().colors = colors;
                 app->toolbox().measurements.clear();
-                const Box2i selection{img->data_window.min, img->data_window.max - 1};
+                // the two modes whose drawing we compare have no selection, since its crawling dashes vary in number
+                const bool  counted = mode == MouseMode_PanZoom || mode == MouseMode_Brush;
+                const Box2i selection =
+                    counted ? Box2i{int2{0}} : Box2i{img->data_window.min, img->data_window.max - 1};
                 app->set_selection(selection);
                 ctx->Yield(2);
                 ctx->LogInfo("%s, variant %d", mouse_mode_action_name(mode), v);
@@ -719,11 +1030,26 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         ctx->Yield(2);
         IM_CHECK(app->action("Simplify path").enabled());
 
-        // on an ended path, a drag moves an anchor along with its handles
-        const float2 moved{0.5f, 0.75f};
-        drag(ctx, pos(b), pos(moved) - pos(b));
-        IM_CHECK(near(path().points[4], moved));
-        IM_CHECK(near(path().points[5], moved + b_out - b));
+        // on an ended path, a click beside an anchor's center selects the anchor without moving it
+        const float2 moved{0.5f, 0.75f}, beside{3.f, 3.f};
+        const auto   points = path().points;
+        const int    edits  = img->history.size();
+        ctx->MouseMoveToPos(ImVec2(pos(b) + beside));
+        ctx->MouseDown(ImGuiMouseButton_Left);
+        ctx->MouseMoveToPos(ImVec2(pos(b) + beside + 1.f)); // less than Dear ImGui's drag threshold
+        ctx->Yield(2);
+        ctx->MouseUp(ImGuiMouseButton_Left);
+        ctx->Yield(2);
+        IM_CHECK(app->action("Delete anchor").enabled());
+        IM_CHECK(path().points == points);
+        IM_CHECK_EQ(img->history.size(), edits);
+
+        // a drag from there moves the anchor by the mouse's motion, along with its handles
+        const float2 motion = pos(moved) - pos(b);
+        drag(ctx, pos(b) + beside, motion);
+        const float2 went = app->app_pos_at_pixel(path().points[4]) - app->app_pos_at_pixel(points[4]);
+        IM_CHECK_LT(length(went - motion), 1.5f);
+        IM_CHECK_LT(length(path().points[5] - path().points[4] - (points[5] - points[4])), 1e-2f);
 
         // With Alt, a drag from a corner anchor pulls out both handles symmetrically. Dragging one handle with Alt
         // leaves the other in place, and dragging it without Alt rotates the other to stay in line. "Make anchor a
@@ -817,5 +1143,168 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         for (const char *name : {"Simplify path", "Close path", "Open path", "Delete annotation", "Delete anchor",
                                  "Duplicate annotation", "Lock annotation", "Hide annotation", "Rasterize annotation"})
             IM_CHECK(!app->action(name).enabled());
+    };
+
+    // While the selection tool is selected, a drag of the selection's handles resizes it
+    t           = IM_REGISTER_TEST(engine, "tools", "the selection resizes by its handles");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        auto *app = hdrview();
+        IM_CHECK(load_fixture(ctx));
+        const OnExit restore{[app]
+                             {
+                                 app->set_selection(Box2i{});
+                                 app->toolbox().select(MouseMode_PanZoom);
+                             }};
+        app->toolbox().select(MouseMode_RectangularSelection);
+
+        const int2  size = app->current_image()->size(), step = size / 8;
+        const Box2i start{size / 4, size / 2};
+        const auto  pos     = [app](int2 p) { return app->app_pos_at_pixel(float2{p}); };
+        const auto  resized = [&](int2 from, int2 by, ImGuiKeyChord mods = 0)
+        {
+            app->set_selection(start);
+            ctx->Yield(2);
+            // from beside the handle's center, which must not add to the motion
+            drag(ctx, pos(from) + 2.f, pos(from + by) - pos(from), mods);
+            return app->roi();
+        };
+        const auto near = [](Box2i a, Box2i b)
+        { return la::maxelem(la::abs(a.min - b.min)) <= 1 && la::maxelem(la::abs(a.max - b.max)) <= 1; };
+
+        const int2 mid = (start.min + start.max) / 2;
+        IM_CHECK(near(resized(start.max, step), Box2i{start.min, start.max + step}));
+        IM_CHECK(near(resized(start.min, step), Box2i{start.min + step, start.max}));
+        IM_CHECK(near(resized(int2{start.max.x, mid.y}, step), Box2i{start.min, start.max + int2{step.x, 0}}));
+        IM_CHECK(near(resized(int2{mid.x, start.min.y}, -step), Box2i{start.min - int2{0, step.y}, start.max}));
+        // past the opposite corner, the selection flips
+        IM_CHECK(near(resized(start.max, 2 * (start.min - start.max)), Box2i{2 * start.min - start.max, start.min}));
+
+        // with Shift, a drag of one edge keeps the proportions, so the other two edges move apart by half as much each
+        const int2 grown = start.size() / 2;
+        IM_CHECK(near(resized(int2{start.max.x, mid.y}, int2{grown.x, 0}, ImGuiMod_Shift),
+                      Box2i{start.min - int2{0, grown.y / 2}, start.max + int2{grown.x, grown.y / 2}}));
+
+        // a click on a handle leaves the selection as it was, and a click elsewhere clears it
+        IM_CHECK(resized(start.max, int2{0}) == start);
+        IM_CHECK(!resized(mid, int2{0}).has_volume());
+
+        // a drag released over the menu bar still sets the selection
+        app->set_selection(Box2i{});
+        const ImVec2 corner = ImGui::GetMainViewport()->Pos;
+        drag(ctx, pos(start.max), float2{corner.x + 200.f, corner.y + 8.f} - pos(start.max));
+        IM_CHECK(app->roi().has_volume());
+        IM_CHECK(app->roi() == app->roi_live());
+
+        // a drag that pans with Space from a handle does not resize the selection, even if Space is released first
+        app->set_selection(start);
+        const float2 handle = pos(start.max);
+        ctx->MouseMoveToPos(ImVec2(handle));
+        ctx->KeyDown(ImGuiKey_Space);
+        ctx->Yield(2);
+        ctx->MouseDown(ImGuiMouseButton_Left);
+        ctx->MouseMoveToPos(ImVec2(handle + 40.f));
+        ctx->KeyUp(ImGuiKey_Space);
+        ctx->Yield(2);
+        ctx->MouseMoveToPos(ImVec2(handle + 80.f));
+        ctx->MouseUp(ImGuiMouseButton_Left);
+        ctx->Yield(2);
+        IM_CHECK(app->roi() == start);
+        IM_CHECK(app->roi_live() == start);
+        reset_view_controls(ctx);
+        app->center();
+
+        // the other two variants select the row or the column under the mouse, which a drag moves
+        Tool        &tool = app->toolbox()[MouseMode_RectangularSelection];
+        const OnExit rectangle{[&tool] { tool.set_variant(0); }};
+        const Box2i  window = app->current_image()->data_window;
+        for (int axis : {1, 0})
+        {
+            tool.set_variant(axis ? 1 : 2);
+            ctx->MouseMoveToPos(ImVec2(app->app_pos_at_pixel(float2(mid) + 0.5f)));
+            ctx->MouseClick(ImGuiMouseButton_Left);
+            ctx->Yield(2);
+            Box2i expected     = window;
+            expected.min[axis] = mid[axis];
+            expected.max[axis] = mid[axis] + 1;
+            IM_CHECK(app->roi() == expected);
+            drag(ctx, app->app_pos_at_pixel(float2(mid) + 0.5f), pos(step) - pos(int2{0}));
+            expected.min[axis] += step[axis];
+            expected.max[axis] += step[axis];
+            IM_CHECK(near(app->roi(), expected));
+        }
+    };
+
+    // With Ctrl, dragging a handle of a shape rotates it. A shape converts to a path, whose points the pen edits, and
+    // a path back to a shape, whose box resizes it.
+    t           = IM_REGISTER_TEST(engine, "tools", "a shape rotates by its handles, and converts to a path and back");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        auto *app = hdrview();
+        IM_CHECK(load_fixture(ctx));
+        auto         img = app->current_image();
+        const OnExit restore{[app, img]
+                             {
+                                 img->annotations.clear();
+                                 app->toolbox().select(MouseMode_PanZoom);
+                             }};
+
+        const float2 size{img->size()}, lo = 0.3f * size, hi{0.7f * size.x, 0.5f * size.y}, center = 0.5f * (lo + hi);
+        auto         pos = [app](float2 p) { return app->app_pos_at_pixel(p); };
+        Annotation   box;
+        box.points       = {lo, hi};
+        img->annotations = {box};
+        app->toolbox().select(MouseMode_Annotate);
+        ctx->Yield(2);
+        const auto shape = [&img]() -> const Annotation & { return img->annotations[0]; };
+
+        // a click on its edge selects it
+        ctx->MouseMoveToPos(ImVec2(pos(float2{center.x + 0.25f * (hi.x - lo.x), lo.y})));
+        ctx->MouseClick(ImGuiMouseButton_Left);
+        ctx->Yield(2);
+
+        // the corner moves through a quarter turn less 5 degrees, which Shift snaps to a quarter turn
+        const float  by = float(M_PI) * 17.f / 36.f;
+        const float2 d  = lo - center;
+        const float2 to =
+            center + float2{std::cos(by) * d.x - std::sin(by) * d.y, std::sin(by) * d.x + std::cos(by) * d.y};
+        drag(ctx, pos(lo), pos(to) - pos(lo), ImGuiMod_Ctrl);
+        IM_CHECK_LT(std::abs(shape().angle - by), 0.06f);
+        IM_CHECK(shape().points == box.points);
+        IM_CHECK_STR_EQ(img->history.undo_name().c_str(), "Edit rectangle");
+        on_main_thread(ctx, [app] { app->undo(); });
+        IM_CHECK_EQ(shape().angle, 0.f);
+        drag(ctx, pos(lo), pos(to) - pos(lo), ImGuiMod_Ctrl | ImGuiMod_Shift);
+        IM_CHECK_LT(std::abs(shape().angle - 0.5f * float(M_PI)), 1e-5f);
+
+        // the rotated rectangle's first corner, as a path's first anchor
+        on_main_thread(ctx, [app] { app->action("Convert annotation to path").callback(); });
+        IM_CHECK(shape().has_anchors());
+        IM_CHECK_LT(length(shape().points[1] - (center + float2{-d.y, d.x})), 1e-2f);
+        IM_CHECK(!app->action("Convert annotation to path").enabled());
+
+        // the buttons in the annotation's row convert it back and forth
+        bool        &panel = *app->action("Show Annotations window").p_selected;
+        const OnExit restore_panel{[&panel, was = panel] { panel = was; }};
+        panel = true;
+        ctx->Yield(4);
+        ctx->WindowFocus("//Annotations");
+        ctx->Yield(2);
+
+        // as a shape, a drag of the box's right edge stretches the path away from its left edge
+        ctx->ItemClick("//Annotations/**/" ICON_MY_SHAPE_WHOLE);
+        ctx->Yield(2);
+        IM_CHECK(shape().whole);
+        IM_CHECK_STR_EQ(img->history.undo_name().c_str(), "Convert path to shape");
+        IM_CHECK(!app->action("Close path").enabled());
+        const Box2f  was = shape().bounds();
+        const float2 right{was.max.x, was.center().y}, stretch{0.1f * size.x, 0.f};
+        // from beside the handle's center, which must not add to the motion
+        drag(ctx, pos(right) + 3.f, pos(right + stretch) - pos(right));
+        IM_CHECK_LT(length(pos(shape().bounds().max) - pos(was.max + stretch)), 1.5f);
+        IM_CHECK_LT(length(shape().bounds().min - was.min), 1e-2f);
+        ctx->ItemClick("//Annotations/**/" ICON_MY_SHAPE_PATH);
+        ctx->Yield(2);
+        IM_CHECK(shape().has_anchors());
     };
 }

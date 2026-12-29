@@ -885,6 +885,39 @@ TEST_CASE("A color survives the trip through L*a*b* and back")
     CHECK(normalize_Lab(float3{0.f, 0.f, 0.f}).x == doctest::Approx(0.f).epsilon(1e-4));
 }
 
+TEST_CASE("turning the hue in Oklch keeps the lightness, and the color in gamut")
+{
+    // red's and white's coordinates as published for CSS Color 4
+    const auto near = [](const float3 &a, const float3 &b, float tol) { return maxelem(abs(a - b)) < tol; };
+    CHECK(near(linear_sRGB_to_Oklab({1.f, 0.f, 0.f}), {0.62796f, 0.22486f, 0.12585f}, 1e-4f));
+    CHECK(near(linear_sRGB_to_Oklab({1.f, 1.f, 1.f}), {1.f, 0.f, 0.f}, 1e-4f));
+
+    const float third = 2.f * 3.14159265f / 3.f;
+    for (const float3 &color : {float3{0.18f, 0.34f, 0.59f}, float3{0.49f, 0.29f, 0.05f}, float3{0.96f, 0.61f, 0.11f},
+                                float3{0.36f, 0.36f, 0.36f}, float3{0.f, 0.f, 1.f}})
+    {
+        CAPTURE(color.x);
+        CAPTURE(color.y);
+        CAPTURE(color.z);
+        const float3 linear = sRGB_to_linear(color);
+        CHECK(near(Oklab_to_linear_sRGB(linear_sRGB_to_Oklab(linear)), linear, 1e-4f));
+
+        const float3 turned = rotate_hue_Oklch(color, third);
+        const float3 before = linear_sRGB_to_Oklab(linear), after = linear_sRGB_to_Oklab(sRGB_to_linear(turned));
+        CHECK(minelem(turned) >= 0.f);
+        CHECK(maxelem(turned) <= 1.f);
+        CHECK(std::abs(after.x - before.x) < 2e-3f);
+
+        // the angle between the two in the ab plane; a gray has no hue to turn
+        const float cosine = (before.y * after.y + before.z * after.z);
+        const float sine   = (before.y * after.z - before.z * after.y);
+        if (before.y * before.y + before.z * before.z > 1e-4f)
+            CHECK(std::atan2(sine, cosine) == doctest::Approx(third).epsilon(0.01));
+        else
+            CHECK(near(turned, color, 1e-3f));
+    }
+}
+
 TEST_CASE("Saving wide-gamut content through an HDR transfer function stays finite")
 {
     // BT.2020 green is outside Rec.709, so as_interleaved()'s conversion to sRGB primaries makes it

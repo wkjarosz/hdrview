@@ -131,21 +131,31 @@ inline const char *target_name(Target_ t)
     }
 }
 
+using ViewWindow = int;
+/// The part of the image that a fit or fill command shows; see view_fit.h.
+enum ViewWindow_ : ViewWindow
+{
+    ViewWindow_Display = 0,
+    ViewWindow_Data,
+    ViewWindow_Selection,
+
+    ViewWindow_COUNT
+};
+
 using MouseMode = int;
 /// The tools the mouse can be in, in the order the Tools menu and the tool palette list them; see edit/tool.h.
 enum MouseMode_ : MouseMode
 {
     MouseMode_PanZoom = 0,
+    MouseMode_Zoom,
     MouseMode_RectangularSelection,
-    // tools that do not change pixels
+    MouseMode_Eyedropper,
     MouseMode_ColorInspector,
     MouseMode_Ruler,
-    MouseMode_Annotate,
-    MouseMode_Eyedropper,
-    // tools that edit pixels
     MouseMode_Brush,
     MouseMode_CloneStamp,
     MouseMode_Eraser,
+    MouseMode_Annotate,
     MouseMode_Line,
     MouseMode_Gradient,
 

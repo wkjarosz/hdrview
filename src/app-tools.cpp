@@ -18,6 +18,7 @@
 #include "fonts.h"
 #include "image.h"
 #include "imgui_ext.h"
+#include "platform_utils.h"
 
 #include <hello_imgui/hello_imgui.h>
 
@@ -27,22 +28,49 @@ ToolContext HDRViewApp::tool_context()
 {
     ToolContext ctx;
     ctx.edit             = edit_context(current_image());
+    ctx.selection        = &m_roi;
+    ctx.selection_live   = &m_roi_live;
     ctx.colors           = &m_toolbox.colors;
     ctx.measurements     = &m_toolbox.measurements;
     ctx.show_probes      = &m_draw_watched_pixels;
     ctx.show_annotations = &m_draw_annotations;
     ctx.view             = viewport_transform();
+    ctx.scroll_pans      = &m_toolbox.scroll_pans;
     ctx.hovered          = mouse_over_viewport() && !space_pans() && !m_pinching;
     ctx.pixel_at_app_pos = [this](float2 p) { return pixel_at_app_pos(p); };
     ctx.app_pos_at_pixel = [this](float2 p) { return app_pos_at_pixel(p); };
     ctx.tonemap          = [this](float4 v) { return tonemap_value(v); };
     ctx.preview          = [this](const EditPreview &p) { post_edit_preview(p); };
-    ctx.icon             = [this](const char *icon)
+    ctx.zoom_by          = [this](float scale, float2 at)
+    {
+        scale_at_vp_pos(scale, vp_pos_at_app_pos(at));
+        cancel_autofit();
+    };
+    ctx.zoom_step = [this](int direction, float2 at)
+    {
+        zoom_step(direction, vp_pos_at_app_pos(at));
+        cancel_autofit();
+    };
+    ctx.zoom_to = [this](const Box2f &region)
+    {
+        fit_window(Box2f{pixel_at_app_pos(region.min), pixel_at_app_pos(region.max)}.make_valid());
+        cancel_autofit();
+    };
+    ctx.zoom_to_100 = [this]
+    {
+        set_zoom_level(0.f);
+        cancel_autofit();
+    };
+    ctx.fit_view = [this](ViewWindow window, bool fill)
+    {
+        fit_view(window, fill);
+        cancel_autofit();
+    };
+    ctx.fit  = &m_fit;
+    ctx.icon = [](const char *icon)
     {
         ImGui::AlignTextToFramePadding();
-        ImGui::PushFont(m_sans_bold, ImGui::GetStyle().FontSizeBase * 16.f / 14.f);
         ImGui::TextUnformatted(icon);
-        ImGui::PopFont();
         ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
     };
     return ctx;
@@ -51,31 +79,15 @@ ToolContext HDRViewApp::tool_context()
 void HDRViewApp::create_tools()
 {
     m_toolbox.tools.resize(MouseMode_COUNT);
+    m_toolbox.scroll_pans = host_is_apple();
 
     m_toolbox.tools[MouseMode_PanZoom] = make_unique<LambdaTool>(
         Tool::Info{"Pan and zoom", ICON_MY_PAN_ZOOM_TOOL, ImGuiKey_P, "Pan around or zoom into the image."}, nullptr,
         nullptr);
 
-    m_toolbox.tools[MouseMode_RectangularSelection] = make_unique<LambdaTool>(
-        Tool::Info{"Rectangular select", ICON_MY_SELECT, ImGuiKey_M, "Make a selection in the shape of a rectangle."},
-        [this](ToolContext &ctx)
-        {
-            if (!ctx.hovered)
-                return;
-            auto &io = ImGui::GetIO();
-            // set m_roi based on dragged region
-            if (ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-                m_roi_live = Box2i{int2{0}};
-            else if (ImGui::IsMouseDragging(ImGuiMouseButton_Left))
-            {
-                m_roi_live.make_empty();
-                m_roi_live.enclose(pixel_index_at_app_pos(io.MouseClickedPos[0]));
-                m_roi_live.enclose(pixel_index_at_app_pos(io.MousePos));
-            }
-            else if (ImGui::IsMouseReleased(ImGuiMouseButton_Left))
-                m_roi = m_roi_live;
-        },
-        nullptr);
+    m_toolbox.tools[MouseMode_Zoom] = make_zoom_tool();
+
+    m_toolbox.tools[MouseMode_RectangularSelection] = make_select_tool();
 
     m_toolbox.tools[MouseMode_ColorInspector] = make_unique<LambdaTool>(
         Tool::Info{"Pixel/color inspector", ICON_MY_WATCHED_PIXEL, ImGuiKey_I,
@@ -107,7 +119,7 @@ void HDRViewApp::create_tools()
         [this](ToolContext &ctx)
         {
             ctx.icon(ICON_MY_WATCHED_PIXEL);
-            ImGui::Checkbox("Show in viewport", &m_draw_watched_pixels);
+            ImGui::CompactCheckbox("Show in viewport", &m_draw_watched_pixels);
             ImGui::Tooltip("Draw the watched pixels and the measurements over the image.");
             ImGui::SameLine();
             ImGui::BeginDisabled(m_watched_pixels.empty());

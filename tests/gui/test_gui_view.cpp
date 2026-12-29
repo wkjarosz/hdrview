@@ -2,13 +2,22 @@
     \author Wojciech Jarosz
 
     View-menu actions (zoom, the toggles, the exposure and gamma steps, the tonemap reset) and the toolbar's
-    exposure slider.
+    exposure slider, the status bar's log button, hiding all windows, and the background's menu.
 */
 
 #include "app.h"
+#include "fonts.h"
 #include "image.h"
+#include "imgui_ext.h"
 #include "test_gui_registry.h"
+#include "theme.h"
 
+#include <hello_imgui/hello_imgui.h>
+#include <hello_imgui/hello_imgui_theme.h>
+#include <spdlog/spdlog.h>
+
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -76,19 +85,28 @@ void RegisterTests_View(ImGuiTestEngine *engine)
         IM_CHECK_RETV(load_fixture(ctx), );
         auto *app = hdrview();
 
-        std::vector<std::string> toggles{"Auto fit display window", "Auto fit data window",
-                                         "Auto fit selection",      "Mirror view horizontally",
-                                         "Mirror view vertically",  "Draw pixel grid",
-                                         "Draw pixel values",       "Draw data window",
-                                         "Draw display window",     "Dither"};
+        std::vector<std::string> toggles{"Auto fit display window",
+                                         "Auto fit data window",
+                                         "Auto fit selection",
+                                         "Auto fill display window",
+                                         "Auto fill data window",
+                                         "Auto fill selection",
+                                         "Mirror view horizontally",
+                                         "Mirror view vertically",
+                                         "Draw pixel grid",
+                                         "Draw pixel values",
+                                         "Draw data window",
+                                         "Draw display window",
+                                         "Dither"};
         // offered, and enabled, only on a display that supports HDR
         if (app->action("Clamp to LDR").enabled())
             toggles.push_back("Clamp to LDR");
 
-        // the fits exclude one another, so each is turned on from none, and put back as they were after; and
-        // fitting a selection needs one
-        bool fits[3];
-        for (int i = 0; i < 3; ++i)
+        // The automatic fits and fills exclude one another, so we turn each one on while the others are off, and
+        // restore them all at the end. Those of the selection are enabled only while there is one.
+        constexpr int num_fits = 6;
+        bool          fits[num_fits];
+        for (int i = 0; i < num_fits; ++i)
         {
             fits[i]                             = *app->action(toggles[i]).p_selected;
             *app->action(toggles[i]).p_selected = false;
@@ -101,7 +119,7 @@ void RegisterTests_View(ImGuiTestEngine *engine)
                        {
                            reset_view_controls(ctx);
                            hdrview()->tonemap() = Tonemap_Gamma;
-                           for (int i = 0; i < 3; ++i) *app->action(toggles[i]).p_selected = fits[i];
+                           for (int i = 0; i < num_fits; ++i) *app->action(toggles[i]).p_selected = fits[i];
                        }};
 
         struct State
@@ -135,9 +153,11 @@ void RegisterTests_View(ImGuiTestEngine *engine)
             State       flipped = before;
             flipped.on[i]       = !flipped.on[i];
 
-            ctx->MenuClick(("View/" + toggles[i]).c_str());
+            const char       *submenu = i >= num_fits ? "" : i < num_fits / 2 ? "Fit/" : "Fill/";
+            const std::string item    = "View/" + std::string(submenu) + toggles[i];
+            ctx->MenuClick(item.c_str());
             check(flipped);
-            ctx->MenuClick(("View/" + toggles[i]).c_str());
+            ctx->MenuClick(item.c_str());
             check(before);
         }
 
@@ -185,5 +205,288 @@ void RegisterTests_View(ImGuiTestEngine *engine)
         ctx->SetRef("##Top_2123243");
         ctx->ItemInputValue("##ExposureSlider", target_exposure);
         IM_CHECK_EQ(hdrview()->exposure(), target_exposure);
+    };
+
+    // Every theme loads from its saved name and has some color to use as its accent.
+    t           = IM_REGISTER_TEST(engine, "view", "every theme loads by its name and has an accent color");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        std::string errors;
+        on_main_thread(ctx,
+                       [&errors]
+                       {
+                           const ImGuiStyle style      = ImGui::GetStyle();
+                           const auto       check_name = [&errors](const std::string &name, const json &j, int theme)
+                           {
+                               Theme loaded;
+                               loaded.load(j);
+                               if (!(loaded == theme))
+                                   errors += name + " loads as " + loaded.name() + "\n";
+                           };
+                           for (int theme = Theme::LIGHT_THEME; theme < ImGuiTheme::ImGuiTheme_Count; ++theme)
+                           {
+                               Theme saved;
+                               saved.set(theme);
+                               json j;
+                               saved.save(j);
+                               check_name(saved.name(), j, theme);
+                               const ImVec4 c = ImGui::AccentColor();
+                               if (std::max({c.x, c.y, c.z}) - std::min({c.x, c.y, c.z}) < 0.05f)
+                                   errors += std::string(saved.name()) + " has a gray accent\n";
+                           }
+                           // the blue theme also loads by its shorter name
+                           check_name("HDRView dark", json{{"theme", "HDRView dark"}}, Theme::DARK_THEME);
+                           ImGui::GetStyle() = style;
+                       });
+        IM_CHECK_STR_EQ(errors.c_str(), "");
+    };
+
+    // The status bar's log button shows and hides the Log window, and an unseen warning beside it opens the window
+    t           = IM_REGISTER_TEST(engine, "view", "the status bar shows and hides the log");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        auto        *params  = HelloImGui::GetRunnerParams();
+        auto        *log     = params->dockingParams.dockableWindowOfName("Log");
+        bool        &bar     = params->imGuiWindowParams.showStatusBar;
+        const bool   had_bar = bar, had_log = log->isVisible;
+        const OnExit restore{[&]
+                             {
+                                 bar            = had_bar;
+                                 log->isVisible = had_log;
+                             }};
+        bar            = true;
+        log->isVisible = false;
+        ctx->Yield(3);
+
+        const char *button = "//StatusBar/" ICON_MY_LOG_WINDOW "##log_badge";
+        ctx->ItemClick(button);
+        ctx->Yield(2);
+        IM_CHECK(log->isVisible);
+        ctx->ItemClick(button);
+        ctx->Yield(2);
+        IM_CHECK(!log->isVisible);
+
+        // the tests do not attach the window's sink to the logger
+        ImGui::GlobalSpdLogWindow().sink()->log(
+            spdlog::details::log_msg("", spdlog::level::warn, "A warning from the status bar test"));
+        ctx->Yield(3);
+        ctx->ItemClick("//StatusBar/###log_message");
+        ctx->Yield(3);
+        IM_CHECK(log->isVisible);
+        IM_CHECK(!ctx->ItemExists("//StatusBar/###log_message"));
+    };
+
+    // Tab hides and shows the windows. The Highlights window reopens only if hiding closed it, since otherwise the
+    // toolbar's button shows its settings.
+    t           = IM_REGISTER_TEST(engine, "view", "hiding and showing all windows leaves a closed Highlights closed");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        auto             &windows    = HelloImGui::GetRunnerParams()->dockingParams.dockableWindows;
+        auto             *highlights = HelloImGui::GetRunnerParams()->dockingParams.dockableWindowOfName("Highlights");
+        std::vector<bool> before;
+        for (const auto &w : windows) before.push_back(w.isVisible);
+        const OnExit restore{[&]
+                             {
+                                 for (size_t i = 0; i < windows.size(); ++i) windows[i].isVisible = before[i];
+                             }};
+        const auto   others_are = [&](bool visible)
+        {
+            return std::all_of(windows.begin(), windows.end(), [&](const HelloImGui::DockableWindow &w)
+                               { return !w.canBeClosed || &w == highlights || w.isVisible == visible; });
+        };
+
+        for (ImGuiKeyChord key : {ImGuiKeyChord(ImGuiKey_Tab), ImGuiMod_Shift | ImGuiKey_Tab})
+            for (bool open : {false, true})
+            {
+                for (auto &w : windows) w.isVisible = true;
+                highlights->isVisible = open;
+                ctx->Yield(3);
+                ctx->KeyPress(key);
+                ctx->Yield(3);
+                IM_CHECK(others_are(false));
+                IM_CHECK(!highlights->isVisible);
+                ctx->KeyPress(key);
+                ctx->Yield(3);
+                IM_CHECK(others_are(true));
+                IM_CHECK_EQ(highlights->isVisible, open);
+            }
+    };
+
+    // A right click beside the image opens the background's menu, except on an annotation, which has its own
+    t           = IM_REGISTER_TEST(engine, "view", "a right click on the background changes its color");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        IM_CHECK_RETV(load_fixture(ctx), );
+        auto                *app   = hdrview();
+        const auto           img   = app->current_image();
+        const float2         size  = app->viewport_size();
+        const float2         empty = app->app_pos_at_vp_pos(size - 30.f);
+        const BackgroundMode mode  = app->background_mode();
+        const float          red   = app->background_color().x;
+
+        const auto right_click = [&](float2 at)
+        {
+            ctx->MouseMoveToPos(ImVec2(at));
+            ctx->MouseClick(ImGuiMouseButton_Right);
+            ctx->Yield(2);
+        };
+        const auto is_open = [&](const char *item)
+        { return ctx->ItemExists((std::string("//$FOCUSED/") + item).c_str()); };
+
+        right_click(app->app_pos_at_pixel(float2(img->display_window.min) + 1.f));
+        IM_CHECK(!is_open("Light checker"));
+
+        right_click(empty);
+        ctx->ItemClick("//$FOCUSED/Light checker");
+        ctx->Yield(2);
+        IM_CHECK_EQ(app->background_mode(), int(BackgroundMode_Light_Checker));
+
+        right_click(empty);
+        ctx->ItemInputValue("//$FOCUSED/##Custom background color/##X", 0.75f);
+        ctx->Yield(2);
+        IM_CHECK_EQ(app->background_mode(), int(BackgroundMode_Custom_Color));
+        IM_CHECK_EQ(app->background_color().x, 0.75f);
+        ctx->ItemInputValue("//$FOCUSED/##Custom background color/##X", red);
+        const char *const names[] = {"Black", "White", "Dark checker", "Light checker", "Custom color"};
+        ctx->ItemClick((std::string("//$FOCUSED/") + names[mode]).c_str());
+        ctx->Yield(2);
+        IM_CHECK_EQ(app->background_mode(), mode);
+
+        auto        &tool = app->toolbox().mode;
+        const OnExit restore{[&tool, before = tool] { tool = before; }};
+        tool = MouseMode_Annotate;
+        Annotation line;
+        line.shape  = Annotation::Shape::Line;
+        line.points = {app->pixel_at_app_pos(empty - 20.f), app->pixel_at_app_pos(empty + 20.f)};
+        img->annotations.push_back(line);
+        ctx->Yield(2);
+        right_click(empty);
+        IM_CHECK(!is_open("Light checker"));
+        IM_CHECK(ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup));
+        ctx->KeyPress(ImGuiKey_Escape);
+        ctx->Yield(2);
+    };
+
+    // Filtering the options of a two-step command finds the option typed. The second theme is the default, so the
+    // tests that follow start from it.
+    t           = IM_REGISTER_TEST(engine, "view", "the command palette filters a command's options");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        for (int theme : {Theme::MODO_LIGHT_THEME, Theme::DARK_THEME})
+        {
+            const auto accent_and_background = []
+            {
+                return std::array{ImGui::GetStyle().Colors[ImGuiCol_ButtonActive],
+                                  ImGui::GetStyle().Colors[ImGuiCol_WindowBg]};
+            };
+            std::array<ImVec4, 2> expected;
+            on_main_thread(ctx,
+                           [&]
+                           {
+                               const ImGuiStyle style = ImGui::GetStyle();
+                               Theme            t;
+                               t.set(theme);
+                               expected          = accent_and_background();
+                               ImGui::GetStyle() = style;
+                           });
+
+            ctx->SetRef("##MainMenuBar");
+            ctx->MenuClick("Windows/Command palette...");
+            ctx->SetRef("");
+            for (const char *text : {"Set theme", Theme::name(theme)})
+            {
+                ctx->KeyChars(text);
+                ctx->Yield(2);
+                ctx->KeyPress(ImGuiKey_Enter);
+                ctx->Yield(3);
+            }
+            wait_until(ctx, [] { return !*hdrview()->action("Command palette...").p_selected; });
+
+            const auto found = accent_and_background();
+            for (size_t i = 0; i < found.size(); ++i) IM_CHECK(float4(found[i]) == float4(expected[i]));
+        }
+    };
+
+    // Backspace returns from a command's prompt to the filter text and highlighted item it was started from, and
+    // Escape dismisses the palette from any step
+    t           = IM_REGISTER_TEST(engine, "view", "the command palette goes back a step");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        const auto press = [ctx](ImGuiKey key)
+        {
+            ctx->KeyPress(key);
+            ctx->Yield(3);
+        };
+        const auto type = [ctx](const char *text)
+        {
+            ctx->KeyChars(text);
+            ctx->Yield(3);
+        };
+        const auto is_open = [] { return *hdrview()->action("Command palette...").p_selected; };
+        const auto open    = [ctx]
+        {
+            ctx->SetRef("##MainMenuBar");
+            ctx->MenuClick("Windows/Command palette...");
+            ctx->SetRef("");
+            ctx->Yield(3);
+        };
+        const auto filter    = [ctx] { return std::string(ctx->UiContext->InputTextState.TextA.Data); };
+        const auto prompting = [ctx]
+        { return ctx->ItemExists("//Command palette.../**/" ICON_MY_KEY_BACKSPACE " to go back"); };
+
+        // from a filtered list
+        open();
+        type("Set theme");
+        IM_CHECK(!prompting());
+        press(ImGuiKey_Enter);
+        IM_CHECK(prompting());
+        type("ab");
+        press(ImGuiKey_Backspace);
+        press(ImGuiKey_Backspace);
+        IM_CHECK(prompting()); // these two deleted the text
+        press(ImGuiKey_Backspace);
+        IM_CHECK(!prompting());
+        IM_CHECK_STR_EQ(filter().c_str(), "Set theme");
+
+        // the default theme, so that running the command changes nothing but its place at the top of the list
+        press(ImGuiKey_Enter);
+        type(Theme::name(Theme::DARK_THEME));
+        press(ImGuiKey_Enter);
+        IM_CHECK(!is_open());
+
+        // From an item reached with the arrow keys: running another command twice leaves its state alone and puts it
+        // above "Set theme", the only one of the two that prompts.
+        for (int i = 0; i < 2; ++i)
+        {
+            open();
+            type("Show Log window");
+            press(ImGuiKey_Enter);
+            IM_CHECK(!is_open());
+        }
+        open();
+        press(ImGuiKey_DownArrow);
+        press(ImGuiKey_Enter);
+        IM_CHECK(prompting());
+        press(ImGuiKey_DownArrow);
+        press(ImGuiKey_Backspace);
+        IM_CHECK(!prompting());
+        press(ImGuiKey_Enter);
+        IM_CHECK(prompting());
+        press(ImGuiKey_Escape);
+        IM_CHECK(!is_open());
+
+#if HDRVIEW_ENABLE_IPC
+        // a number field starts with its value selected, so the first press clears it
+        open();
+        type("Set image update port");
+        press(ImGuiKey_Enter);
+        press(ImGuiKey_Backspace);
+        IM_CHECK(prompting());
+        press(ImGuiKey_Backspace);
+        IM_CHECK(!prompting());
+        IM_CHECK_STR_EQ(filter().c_str(), "Set image update port");
+        press(ImGuiKey_Escape);
+        IM_CHECK(!is_open());
+#endif
     };
 }

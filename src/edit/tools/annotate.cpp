@@ -24,7 +24,7 @@
 using namespace std;
 using namespace HelloImGui;
 
-/// The icon the panel and the shape picker show for \p shape.
+/// The icon the shape picker shows for \p shape.
 static const char *annotation_shape_icon(Annotation::Shape shape)
 {
     switch (shape)
@@ -39,6 +39,10 @@ static const char *annotation_shape_icon(Annotation::Shape shape)
     default: return ICON_MY_ANNOTATE;
     }
 }
+
+/// The icon the panel shows for \p a.
+static const char *annotation_icon(const Annotation &a)
+{ return a.whole ? ICON_MY_SHAPE_WHOLE : annotation_shape_icon(a.shape); }
 
 AnnotateTool::AnnotateTool() :
     Tool(Info{"Annotate", ICON_MY_SHAPE_RECT, ImGuiKey_A, "Draw shapes and text over the image."})
@@ -75,7 +79,7 @@ AnnotateTool::AnnotateTool() :
     {
         const Annotation &a = list[size_t(i)];
         const int         k = m_pen.anchor;
-        return a.shape == Annotation::Shape::Path && k >= 0 && k < path_anchor_count(a) ? k * 3 + 1 : -1;
+        return a.has_anchors() && k >= 0 && k < path_anchor_count(a) ? k * 3 + 1 : -1;
     };
     const auto can_spare_anchor = [anchor](const std::vector<Annotation> &list, int i)
     { return anchor(list, i) >= 0 && path_anchor_count(list[size_t(i)]) > 2; };
@@ -114,7 +118,7 @@ AnnotateTool::AnnotateTool() :
     // remove a quarter of the spans, at least one, choosing the anchors whose removal adds the least error
     add(
         "Simplify path", ICON_MY_SHAPE_PATH,
-        [](const auto &list, int i) { return path_anchor_count(list[size_t(i)]) > 2; },
+        [](const auto &list, int i) { return list[size_t(i)].has_anchors() && path_anchor_count(list[size_t(i)]) > 2; },
         [](auto &list, int i, ToolContext &)
         {
             const int spans = path_span_count(list[size_t(i)]);
@@ -132,8 +136,8 @@ AnnotateTool::AnnotateTool() :
     const Toggle toggles[] = {
         {"Smooth scribble", ICON_MY_SMOOTH, "Unsmooth scribble", ICON_MY_POLYLINE,
          [](const Annotation &a) { return a.shape == Annotation::Shape::Freehand; }, &Annotation::smooth},
-        {"Close path", ICON_MY_LINK, "Open path", ICON_MY_UNLINK,
-         [](const Annotation &a) { return a.shape == Annotation::Shape::Path; }, &Annotation::closed},
+        {"Close path", ICON_MY_LINK, "Open path", ICON_MY_UNLINK, [](const Annotation &a) { return a.has_anchors(); },
+         &Annotation::closed},
         {"Lock annotation", ICON_MY_LOCK, "Unlock annotation", ICON_MY_LOCK_OPEN,
          [](const Annotation &) { return true; }, &Annotation::locked, true},
         {"Show annotation", ICON_MY_VISIBILITY, "Hide annotation", ICON_MY_VISIBILITY_OFF,
@@ -155,8 +159,16 @@ AnnotateTool::AnnotateTool() :
 
     add(
         "Convert annotation to path", ICON_MY_SHAPE_PATH,
-        [](const auto &list, int i) { return becomes_path(list[size_t(i)].shape); },
+        [](const auto &list, int i) { return becomes_path(list[size_t(i)]); },
         [](auto &list, int i, ToolContext &) { list[size_t(i)] = to_path(list[size_t(i)]); });
+    add(
+        "Convert path to shape", ICON_MY_SHAPE_WHOLE,
+        [](const auto &list, int i) { return list[size_t(i)].has_anchors(); },
+        [this](auto &list, int i, ToolContext &)
+        {
+            list[size_t(i)].whole = true;
+            m_pen                 = {};
+        });
     add(
         "Duplicate annotation", ICON_MY_DUPLICATE, [](const auto &, int) { return true; },
         [this](auto &list, int i, ToolContext &ctx)
@@ -222,7 +234,7 @@ bool AnnotateTool::draw_options(ToolContext &ctx)
     draw_controls(ctx, active >= 0 ? ctx.edit.image->annotations[size_t(active)] : m_style, EmSize(18.f));
     ImGui::PopStyleVar();
     ImGui::SameLine();
-    ImGui::Checkbox("Show in viewport", ctx.show_annotations);
+    ImGui::CompactCheckbox("Show in viewport", ctx.show_annotations);
     return true;
 }
 
@@ -243,6 +255,12 @@ void AnnotateTool::update(ToolContext &ctx)
         handle_mouse(ctx);
 }
 
+/// The step that Shift snaps an annotation's angle to: 15 degrees.
+static constexpr float k_rotation_step = float(M_PI) / 12.f;
+
+/// Whether a drag of one of \p a's handles would rotate it instead of resizing it.
+static bool rotates(const Annotation &a) { return a.boxed() && ImGui::GetIO().KeyCtrl; }
+
 void AnnotateTool::draw(const ToolContext &ctx) const
 {
     auto               draw_list = ImGui::GetBackgroundDrawList();
@@ -262,13 +280,15 @@ void AnnotateTool::draw(const ToolContext &ctx) const
 
     // We highlight the handle or path point that a click would grab, or the one being dragged, and show the move
     // cursor over it.
-    const bool drags_point = m_drag == Drag::Resizing || (m_drag == Drag::PathPoint && !m_pen.drawing);
+    const bool drags_point = m_drag == Drag::PathPoint && !m_pen.drawing;
     int        hot_handle = -1, hot_point = -1;
     if (editable >= 0)
     {
         const auto &a = img->annotations[size_t(editable)];
-        hot_handle    = m_drag == Drag::Resizing ? m_drag_handle : idle ? handle_at(a, mouse, xform, radius) : -1;
-        hot_point     = m_drag == Drag::PathPoint && !m_pen.drawing ? m_pen.point : target.point;
+        hot_handle    = m_drag == Drag::Resizing || m_drag == Drag::Rotating ? m_hot_handle
+                        : idle ? handle_at(a, mouse, xform, resize_handle_radius())
+                               : -1;
+        hot_point     = drags_point ? m_pen.point : target.point;
     }
 
     // We draw the active annotation's handles over everything, so the user can grab them even where another
@@ -288,11 +308,12 @@ void AnnotateTool::draw(const ToolContext &ctx) const
 
         float2    handles[Annotation::MaxHandles];
         const int count = annotation_handles(a, handles, xform);
-        for (int i = 0; i < count; ++i) square(xform.to_screen(handles[i]), i == hot_handle, false);
+        for (int i = 0; i < count; ++i)
+            ImGui::DrawResizeHandle(draw_list, xform.to_screen(handles[i]), resize_handle_radius());
 
         // For a path, we draw its anchors, highlight the selected one, and draw its handles with their lines.
         // While the path is being drawn, we also preview the span the next click would add.
-        const int n = path_anchor_count(a);
+        const int n = a.has_anchors() ? path_anchor_count(a) : 0;
         if (const int k = m_pen.anchor; k >= 0 && k < n)
             for (int index : {k * 3, k * 3 + 2})
             {
@@ -330,16 +351,25 @@ void AnnotateTool::draw(const ToolContext &ctx) const
     }
 
     // The viewport draws the tool's icon by the mouse. Beside it, we draw a mark for what a click with the pen
-    // would do. Over a point that a drag would move, we set the move cursor instead.
-    if (const char *mark = idle ? PathPen::mark(target.click) : nullptr)
+    // would do, or a rotation icon where a drag would rotate, since Dear ImGui has no cursor for that. Over a point
+    // that a drag would move, we set the move cursor instead.
+    const bool turns =
+        m_drag == Drag::Rotating || (idle && hot_handle >= 0 && rotates(img->annotations[size_t(editable)]));
+    const char *mark = turns ? ICON_MY_ROTATE_CW : idle ? PathPen::mark(target.click) : nullptr;
+    if (mark)
     {
-        const float2 beside = mouse + float2{31.f, 7.f};
         ImGui::PushFont((ImFont *)xform.font_for("sans-bold"), ImGui::GetStyle().FontSizeBase * 18.f / 14.f);
+        // The tool's icon is centered 18 pixels right of and below the mouse. The pen's marks are small enough for its
+        // upper right corner, and the rotation icon goes to its right.
+        const float  widths = ImGui::CalcTextSize(m_info.icon.c_str()).x + ImGui::CalcTextSize(mark).x;
+        const float2 beside = mouse + (turns ? float2{18.f + 0.5f * widths + 4.f, 18.f} : float2{31.f, 7.f});
         ImGui::AddTextAligned(draw_list, beside + float2{1.f}, IM_COL32_BLACK, mark, {0.5f, 0.5f});
         ImGui::AddTextAligned(draw_list, beside, IM_COL32_WHITE, mark, {0.5f, 0.5f});
         ImGui::PopFont();
     }
-    else if (drags_point || (idle && (hot_handle >= 0 || PathPen::moves(target.click))))
+    else if (hot_handle >= 0)
+        ImGui::SetMouseCursor(resize_cursor(img->annotations[size_t(editable)], hot_handle, xform));
+    else if (drags_point || (idle && PathPen::moves(target.click)))
         ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeAll);
 }
 
@@ -371,7 +401,7 @@ void AnnotateTool::history_stepped(const ImagePtr &img, const std::vector<Annota
     // If the active path was being drawn, drawing continues with one anchor more or fewer. Otherwise we reset
     // the pen, since `m_pen.anchor` may be out of range after the undo or redo.
     const int  i    = active(img);
-    const bool path = i >= 0 && img->annotations[size_t(i)].shape == Annotation::Shape::Path;
+    const bool path = i >= 0 && img->annotations[size_t(i)].has_anchors();
     m_pen           = {path && m_pen.drawing};
 }
 
@@ -465,12 +495,13 @@ void AnnotateTool::draw_menu(ToolContext &ctx)
     Annotation &a    = list[size_t(i)];
     auto       &menu = m_menu;
 
-    ImGui::TextDisabled("%s %s", annotation_shape_icon(a.shape), a.display_label().c_str());
+    ImGui::TextDisabled("%s %s", annotation_icon(a), a.display_label().c_str());
     ImGui::Separator();
 
     // Each item runs a command, which the command palette also lists while it applies. Running one may change
     // the list, so we copy the annotation's state before drawing any item.
     const Annotation::Shape shape  = a.shape;
+    const bool              has_anchors = a.has_anchors(), convertible = becomes_path(a);
     const bool              smooth = a.smooth, closed = a.closed, locked = a.locked, visible = a.visible;
     const auto              item = [this, &ctx](const char *name, const char *label, bool checked = false)
     {
@@ -485,7 +516,7 @@ void AnnotateTool::draw_menu(ToolContext &ctx)
         item(smooth ? "Unsmooth scribble" : "Smooth scribble", "Smooth", smooth);
         ImGui::Separator();
     }
-    else if (shape == Annotation::Shape::Path)
+    else if (has_anchors)
     {
         // on an anchor, its commands; on the curve, an insert at the click, which is not a command because it
         // needs the click position
@@ -510,8 +541,10 @@ void AnnotateTool::draw_menu(ToolContext &ctx)
         ImGui::Separator();
     }
 
-    if (becomes_path(shape))
+    if (convertible)
         item("Convert annotation to path", "Convert to path");
+    else if (has_anchors)
+        item("Convert path to shape", "Convert to shape");
     item("Rasterize annotation", "Rasterize");
     item("Duplicate annotation", "Duplicate");
     item("Bring annotation to front", "Bring to front");
@@ -567,6 +600,8 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
             set_active(i, ctx.edit.image);
             const Annotation &a = list[size_t(i)];
             m_menu              = {true};
+            if (!a.has_anchors())
+                return;
             if (const int hit = path_point_at(a, io.MousePos, xform, radius, -1); hit >= 0)
                 m_pen.anchor = (m_menu.point = hit) / 3;
             else
@@ -609,10 +644,11 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
         // We test the active annotation's handles first, because they are drawn over everything and often
         // overlap a neighboring annotation.
         if (active >= 0)
-            if (const int h = handle_at(list[size_t(active)], io.MousePos, xform, radius); h >= 0)
+            if (const int h = handle_at(list[size_t(active)], io.MousePos, xform, resize_handle_radius()); h >= 0)
             {
-                m_drag        = Drag::Resizing;
-                m_drag_handle = h;
+                m_drag        = rotates(list[size_t(active)]) ? Drag::Rotating : Drag::Resizing;
+                m_drag_handle = m_hot_handle = h;
+                m_grab        = pixel;
                 m_drag_start  = list[size_t(active)];
                 return;
             }
@@ -678,10 +714,22 @@ void AnnotateTool::handle_mouse(ToolContext &ctx)
         break;
 
         case Drag::Resizing:
-            // Dragging a corner past the opposite one renumbers the handles. move_annotation_handle()
-            // returns the new index, so the drag stays on the corner under the cursor.
-            m_drag_handle = move_annotation_handle(a, m_drag_handle, pixel, xform);
+            // We start from the annotation as it was at mouse-down, so that Shift keeps its original proportions. We
+            // move the handle by the mouse's motion since then, so that it does not jump to the mouse.
+            a            = m_drag_start;
+            m_hot_handle = drag_annotation_handle(a, m_drag_handle, pixel - m_grab, xform, io.KeyShift);
             break;
+
+        case Drag::Rotating:
+        {
+            // the angle the mouse has turned about the center since the drag began
+            const float2 center = m_drag_start.bounds().center(), from = m_grab - center, to = pixel - center;
+            float        angle = m_drag_start.angle + std::atan2(from.x * to.y - from.y * to.x, dot(from, to));
+            if (io.KeyShift)
+                angle = std::round(angle / k_rotation_step) * k_rotation_step;
+            a.angle = std::remainder(angle, 2.f * float(M_PI));
+        }
+        break;
 
         default: break;
         }
@@ -812,7 +860,6 @@ static bool size_drag(const char *id, float &value, bool &relative, float speed,
                                          : "Screen pixels: the same size however far the view is zoomed.");
 
     const ImVec2 field_lo = ImGui::GetItemRectMin(), field_hi = ImGui::GetItemRectMax();
-    const ImVec2 resume = ImGui::GetCursorScreenPos();
 
     // We draw the button as BeginCombo draws its arrow: a button-colored box over the end of the frame,
     // rounded on the right, with a full-size arrow inset by the frame padding.
@@ -840,8 +887,9 @@ static bool size_drag(const char *id, float &value, bool &relative, float speed,
                                  nullptr, nullptr, ImVec2(0.5f, 0.5f));
     }
 
-    // We placed the menu button by hand, so we restore the cursor to where the field left it.
-    ImGui::SetCursorScreenPos(resume);
+    // We placed the menu button by hand, so we report the whole field's size to the layout.
+    ImGui::SetCursorScreenPos(field_lo);
+    ImGui::Dummy(ImVec2(field_hi.x - field_lo.x, field_hi.y - field_lo.y));
 
     if (clicked)
         ImGui::OpenPopup("##units");
@@ -888,7 +936,7 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
     const float  item_spacing_x = ImGui::GetStyle().ItemSpacing.x;
 
     ImGui::PushStyleVarY(ImGuiStyleVar_FramePadding, 0.f);
-    ImGui::Checkbox("Show annotations in viewport", &*ctx.show_annotations);
+    ImGui::CompactCheckbox("Show annotations in viewport", &*ctx.show_annotations);
     ImGui::PopStyleVar();
 
     // one row of controls, for the selected annotation or, when none is selected, the style of the next one
@@ -910,13 +958,7 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
     // the row positions, to find the row under the cursor during a drag
     float first_row_top = 0.f, row_height = 0.f;
 
-    // We use the same table style as the Images panel's list: an outer border, striped rows, and rows that span
-    // the full width. A child window would inset the rows by its padding.
-    static constexpr ImGuiTableFlags table_flags = ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_SizingFixedFit |
-                                                   ImGuiTableFlags_BordersOuter | ImGuiTableFlags_RowBg |
-                                                   ImGuiTableFlags_ScrollY;
-
-    if (ImGui::BeginTable("AnnotationList", 1, table_flags))
+    if (ImGui::BeginTable("AnnotationList", 1, ImGui::ListTableFlags))
     {
         ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
 
@@ -931,7 +973,7 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
         float side = ImGui::GetTextLineHeight();
         for (const char *icon : {ICON_MY_VISIBILITY, ICON_MY_VISIBILITY_OFF, ICON_MY_LOCK, ICON_MY_LOCK_OPEN,
                                  ICON_MY_SMOOTH, ICON_MY_POLYLINE, ICON_MY_FONT, ICON_MY_TRASH_CAN, ICON_MY_BRUSH,
-                                 ICON_MY_SHAPE_PATH, ICON_MY_LINK, ICON_MY_UNLINK})
+                                 ICON_MY_SHAPE_PATH, ICON_MY_SHAPE_WHOLE, ICON_MY_LINK, ICON_MY_UNLINK})
             side = std::max(side, ImGui::CalcTextSize(icon).x);
         const ImVec2 icon_sz{side, side};
 
@@ -968,8 +1010,8 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
 
             const float row_x = ImGui::GetCursorPosX();
             const float row_w = ImGui::GetContentRegionAvail().x;
-            // trailing buttons: convert to path if the shape allows it, rasterize, and delete
-            const bool  convertible = becomes_path(a.shape);
+            // trailing buttons: convert to a path or back to a shape if possible, rasterize, and delete
+            const bool  convertible = becomes_path(a) || a.has_anchors();
             const float ending      = (convertible ? 3.f : 2.f) * icon_sz.x;
 
             // We draw the selectable first, spanning the row, and the other widgets over it, so the
@@ -1032,7 +1074,7 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
                                 "Draw this scribble as a curve through its points."))
                     m_style.smooth = a.smooth;
             }
-            else if (a.shape == Annotation::Shape::Path)
+            else if (a.has_anchors())
                 flat_toggle(ICON_MY_LINK, ICON_MY_UNLINK, a.closed, "Join this path's last anchor to its first.");
             else if (a.shape == Annotation::Shape::Text)
             {
@@ -1053,7 +1095,7 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
             {
                 // Only the name becomes a text field, and the icons stay in place, so the row layout does
                 // not change during a rename.
-                ImGui::TextUnformatted(annotation_shape_icon(a.shape));
+                ImGui::TextUnformatted(annotation_icon(a));
                 ImGui::SameLine();
 
                 // We focus the field when it appears, so the user can type at once. Once focused, it is the
@@ -1103,9 +1145,8 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
             else
             {
                 const float name_w = row_x + row_w - ending - ImGui::GetCursorPosX() -
-                                     ImGui::CalcTextSize(annotation_shape_icon(a.shape)).x - ImGui::CalcTextSize(" ").x;
-                ImGui::TextUnformatted(
-                    fmt::format("{} {}", annotation_shape_icon(a.shape), row_name(a, name_w)).c_str());
+                                     ImGui::CalcTextSize(annotation_icon(a)).x - ImGui::CalcTextSize(" ").x;
+                ImGui::TextUnformatted(fmt::format("{} {}", annotation_icon(a), row_name(a, name_w)).c_str());
 
                 // Double-clicking the row renames it in place.
                 if (renamed_here)
@@ -1121,12 +1162,14 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
             ImGui::BeginDisabled(a.locked);
             if (convertible)
             {
-                if (ImGui::FlatButton(ICON_MY_SHAPE_PATH, false, icon_sz))
+                const bool to_shape = a.has_anchors();
+                if (ImGui::FlatButton(to_shape ? ICON_MY_SHAPE_WHOLE : ICON_MY_SHAPE_PATH, false, icon_sz))
                 {
-                    a = to_path(a);
                     set_active(i, ctx.edit.image);
+                    command(to_shape ? "Convert path to shape" : "Convert annotation to path").run(ctx);
                 }
-                ImGui::SetItemTooltip("Make this a path, whose anchors and handles the annotate tool edits.");
+                ImGui::SetItemTooltip("%s", to_shape ? "Make this a resizable and rotatable shape."
+                                                     : "Make this a path with editable anchors and handles.");
                 ImGui::SameLine();
             }
             ImGui::BeginDisabled(!can_edit(img));

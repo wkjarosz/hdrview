@@ -59,7 +59,8 @@ public:
     void set_level(spdlog::level::level_enum level);
 
     void  set_level_color(spdlog::level::level_enum level, ImU32 color);
-    ImU32 get_level_color(spdlog::level::level_enum level);
+    /// The color of \p level's messages, adjusted to be readable on the style color \p background.
+    ImU32 get_level_color(spdlog::level::level_enum level, ImGuiCol background = ImGuiCol_FrameBg);
 
     /// snapshot of the highest-severity activity logged since the last mark_log_seen()
     BadgeState badge_state() { return m_ringbuffer_sink->badge_state(); }
@@ -92,12 +93,30 @@ void SetLogVerbosity(spdlog::level::level_enum level);
 // icon representing a given spdlog level, from the app's active icon set
 const char *LogLevelIcon(spdlog::level::level_enum level);
 
+/// \p color, or if its contrast with \p background is below 2.25 to 1, a mix with \p text that reaches that.
+ImVec4 ReadableColor(const ImVec4 &color, const ImVec4 &background, const ImVec4 &text);
+
+/// The flags of every table that is a panel's list: an outer border, striped rows, and scrolling inside the border.
+constexpr ImGuiTableFlags ListTableFlags = ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_SizingFixedFit |
+                                           ImGuiTableFlags_BordersOuter | ImGuiTableFlags_RowBg |
+                                           ImGuiTableFlags_ScrollY;
+
 ImVec2 IconSize();
 ImVec2 IconButtonSize();
+/// A square button that shows an icon; with \p v, a toggle, filled with ImGuiCol_ButtonActive while it is on.
 bool   IconButton(const char *icon, bool *v = nullptr, const ImVec2 &size = ImVec2(-1, -1));
 
+/// Two touching icon buttons that together form a switch: \p second is whether the second one is on.
+/**
+    \param id       Distinguishes the pair; the buttons' labels are their icons followed by "##", \p id, and 0 or 1
+    \param icons    The buttons' icons
+    \param tooltips The buttons' tooltips
+    \return         Whether the user changed \p second
+*/
+bool IconSwitch(const char *id, bool &second, const char *const (&icons)[2], const char *const (&tooltips)[2]);
+
 // A button with no background or border at rest (only a hover and press highlight), sized to fit its label
-// instead of a fixed square like IconButton. `active` fills the resting state with ImGuiCol_FrameBg to show it
+// instead of a fixed square like IconButton. `active` fills the resting state with ImGuiCol_ButtonActive to show it
 // as toggled on, without affecting the return value.
 bool FlatButton(const char *label, bool active = false, const ImVec2 &size = ImVec2(0, 0));
 
@@ -257,19 +276,6 @@ inline bool BeginComboButton(const char *id, const char *preview_icon, ImGuiComb
     return ret;
 }
 
-inline bool ToggleButton(const char *label, bool *active, const ImVec2 &size = ImVec2(0, 0))
-{
-    ImGui::PushStyleColor(ImGuiCol_Button, *active ? GetColorU32(ImGuiCol_ButtonActive) : GetColorU32(ImGuiCol_Button));
-    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, GetColorU32(ImGuiCol_FrameBgHovered));
-    ImGui::PushStyleColor(ImGuiCol_ButtonActive, GetColorU32(ImGuiCol_FrameBgActive));
-
-    bool ret;
-    if ((ret = ImGui::Button(label, size)))
-        *active = !*active;
-    ImGui::PopStyleColor(3);
-    return ret;
-}
-
 inline void Text(const std::string &text) { return Text("%s", text.c_str()); }
 
 inline void TextUnformatted(const std::string &text) { return TextUnformatted(text.c_str()); }
@@ -304,14 +310,44 @@ void AddTextAligned(ImDrawList *draw_list, float2 pos, ImU32 color, const std::s
 /**
     Dashes and the gaps between them are \p dash long, and the pattern continues around the corners. The loop
     over each edge counts whole dashes across its clipped part, so the work is bounded by the box's size over
-    \p dash for any coordinates. We skip the edges that end at a point that is not finite.
+    \p dash for any coordinates. We skip the edges that end at a point that is not finite. \p offset moves the
+    pattern along the line.
 */
 std::vector<std::pair<float2, float2>> DashedPolyline(const float2 *points, int count, bool closed, float dash,
-                                                      float2 clip_min, float2 clip_max);
+                                                      float2 clip_min, float2 clip_max, float offset = 0.f);
 
-/// Strokes DashedPolyline()'s dashes, clipped to the draw list's current clip rectangle.
-void AddDashedPolyline(ImDrawList *draw_list, const float2 *points, int count, ImU32 color, bool closed,
-                       float thickness, float dash);
+/// Strokes the dashes of DashedPolyline() that lie in the draw list's clip rectangle; returns whether any do.
+bool AddDashedPolyline(ImDrawList *draw_list, const float2 *points, int count, ImU32 color, bool closed,
+                       float thickness, float dash, float offset = 0.f);
+
+/// The current theme's accent color, opaque.
+/** Themes differ in which widgets have the accent, so this is the most colorful of four widget colors. */
+ImVec4 AccentColor();
+
+/// ImGui::Checkbox() with a smaller box, centered in a row as tall as a button.
+/**
+    Dear ImGui makes the box as tall as a button. We halve the vertical frame padding for the box alone, so its size
+    follows the font and the style, and it has the usual size where the padding is zero, as in a table row.
+*/
+bool CompactCheckbox(const char *label, bool *v);
+bool CompactCheckboxFlags(const char *label, int *flags, int flags_value);
+bool CompactCheckboxFlags(const char *label, unsigned int *flags, unsigned int flags_value);
+
+/// ImGui::RadioButton() with the size of CompactCheckbox() and its dot in the accent color.
+/** Dear ImGui draws the dot in ImGuiCol_CheckMark, which a theme may set to contrast with a checked box. */
+bool CompactRadioButton(const char *label, bool active);
+bool CompactRadioButton(const char *label, int *v, int v_button); ///< Selects by setting \p v to \p v_button
+
+/// Draws the round handle that resizes a shape or the selection, in the theme's accent color.
+void DrawResizeHandle(ImDrawList *draw_list, const float2 &at, float radius);
+
+/// Draws a selection's outline, white dashes over a black line; returns whether any dashes are visible.
+/**
+    The outline surrounds \p rect without covering any of it, so that a selection one pixel wide stays visible.
+    \p offset moves the dashes clockwise, in pixels. If \p handle_radius is positive, we also draw a handle at
+    each corner and at the middle of each edge.
+*/
+bool DrawMarquee(ImDrawList *draw_list, const Box2f &rect, float offset, float handle_radius = 0.f);
 
 void ScrollWhenDraggingOnVoid(const ImVec2 &delta, ImGuiMouseButton mouse_button);
 
@@ -416,6 +452,14 @@ void Tooltip(const char *description, const char *, float wrap_width = -1.f) = d
 /// The tooltip of the last item: \p description, followed by whatever \p more draws, such as a table.
 void Tooltip(const char *description, const std::function<void()> &more);
 
+/// ImPlot::DragLineX() with the thicker handles at the line's ends centered on it.
+/** By default, Dear ImGui draws the whole thickness of such a handle to one side of the line. */
+bool PlotDragLineX(int id, double *x, const ImVec4 &color, float thickness = 1.f, int flags = 0,
+                   bool *clicked = nullptr);
+/// ImPlot::DragLineY() with its handles centered, as in PlotDragLineX().
+bool PlotDragLineY(int id, double *y, const ImVec4 &color, float thickness = 1.f, int flags = 0,
+                   bool *clicked = nullptr);
+
 /**
     The square plot of a tone curve that the tonal dialogs draw above their sliders. It plots output level
     against input level over [0,1], with a margin to show the curve beyond black and white. Usage follows
@@ -512,8 +556,11 @@ inline float3 ColorConvertHSVtoRGB(const float3 &hsv)
     return rgb;
 }
 
-// draws a rectangle into draw_list with a tab-like label positioned according to align if draw_label is true
-// rect is in ImGui absolute coordinates
+/// Outlines \p rect, in absolute coordinates, with a tab-like label if \p draw_label is true.
+/**
+    The outline is two pixels thick and just outside \p rect. \p align selects the corner that the label is at, with 0
+    or 1 in each dimension.
+*/
 void DrawLabeledRect(ImDrawList *draw_list, const Box2f &rect, ImU32 col, const std::string &text, const float2 &align,
                      bool draw_label);
 
@@ -735,26 +782,26 @@ inline bool InputInt4(const std::string &property_name, int v[4], ImGuiInputText
 
 inline bool Checkbox(const std::string &property_name, bool *v, const std::string &tooltip = {})
 {
-    return Entry(property_name, [&] { return ImGui::Checkbox("##hidden", v); }, tooltip);
+    return Entry(property_name, [&] { return ImGui::CompactCheckbox("##hidden", v); }, tooltip);
 }
 inline bool CheckboxFlags(const std::string &property_name, int *flags, int flags_value,
                           const std::string &tooltip = {})
 {
-    return Entry(property_name, [&] { return ImGui::CheckboxFlags("##hidden", flags, flags_value); }, tooltip);
+    return Entry(property_name, [&] { return ImGui::CompactCheckboxFlags("##hidden", flags, flags_value); }, tooltip);
 }
 inline bool CheckboxFlags(const std::string &property_name, unsigned int *flags, unsigned int flags_value,
                           const std::string &tooltip = {})
 {
-    return Entry(property_name, [&] { return ImGui::CheckboxFlags("##hidden", flags, flags_value); }, tooltip);
+    return Entry(property_name, [&] { return ImGui::CompactCheckboxFlags("##hidden", flags, flags_value); }, tooltip);
 }
 
 inline bool RadioButton(const std::string &property_name, bool active, const std::string &tooltip = {})
 {
-    return Entry(property_name, [&] { return ImGui::RadioButton("##hidden", active); }, tooltip);
+    return Entry(property_name, [&] { return ImGui::CompactRadioButton("##hidden", active); }, tooltip);
 }
 inline bool RadioButton(const std::string &property_name, int *v, int v_button, const std::string &tooltip = {})
 {
-    return Entry(property_name, [&] { return ImGui::RadioButton("##hidden", v, v_button); }, tooltip);
+    return Entry(property_name, [&] { return ImGui::CompactRadioButton("##hidden", v, v_button); }, tooltip);
 }
 
 inline bool Button(const std::string &property_name, const ImVec2 &size = ImVec2(0, 0), const std::string &tooltip = {})

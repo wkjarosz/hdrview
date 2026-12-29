@@ -393,9 +393,10 @@ if(APPLE AND NOT EMSCRIPTEN)
   set(HELLOIMGUI_HAS_METAL ON)
   set(HELLOIMGUI_USE_GLFW3 ON)
 
-  # display_headroom_cocoa.mm queries the display properties GLFW's Cocoa backend leaves unreported
+  # display_headroom_cocoa.mm and trackpad_pinch_cocoa.mm get what GLFW's Cocoa backend leaves unreported: the
+  # display's properties, and a trackpad's pinch
   list(APPEND EXTRA_SOURCES src/renderpass_metal.mm src/shader_metal.mm src/texture_metal.mm
-       src/display_headroom_cocoa.mm
+       src/display_headroom_cocoa.mm src/trackpad_pinch_cocoa.mm
   )
 
   # need to enable OBJC language for the custom glfw fork below
@@ -544,7 +545,7 @@ list(APPEND HDRVIEW_DEPENDENCIES "implot")
 CPMAddPackage(
   NAME imgui_command_palette
   GITHUB_REPOSITORY wkjarosz/imgui-command-palette
-  GIT_TAG 320bd7903175beab286a85381866c95fd9143ab8
+  GIT_TAG 5548a39bbd10eebf0ead92981cb258c964bf8004
   DOWNLOAD_ONLY YES
   SYSTEM YES
 )
@@ -1882,6 +1883,8 @@ set(HDRVIEW_SOURCES
     src/edit/tools/eyedropper.cpp
     src/edit/tools/annotate.cpp
     src/edit/tools/ruler_tools.cpp
+    src/edit/tools/select.cpp
+    src/edit/tools/zoom.cpp
     src/edit/pen.cpp
     src/edit/rasterize.cpp
     src/edit/stroke.cpp

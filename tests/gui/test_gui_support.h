@@ -137,6 +137,8 @@ template <typename... Held> void reset_images(ImGuiTestContext *ctx, Held &...he
                    });
     // and at 100%, which a reshaping edit's refit or a test's zoom would otherwise carry into the next image loaded
     hdrview()->set_zoom(1.f);
+    // the tests scroll to zoom, whatever the platform's default or the user's settings
+    hdrview()->toolbox().scroll_pans = false;
 }
 
 /// Starts from the small fixture alone, loaded \p copies times, whatever an earlier test left loaded or selected.
@@ -164,6 +166,28 @@ inline bool window_closed(ImGuiTestContext *ctx, const std::string &name)
     const std::string ref = "//" + escaped(name);
     return wait_until(ctx, [&] { return ctx->WindowInfo(ref.c_str(), ImGuiTestOpFlags_NoError).Window == nullptr; });
 }
+
+/// Whether two points agree to within \p eps along each axis.
+inline bool approx(float2 a, float2 b, float eps = 1e-2f) { return la::maxelem(la::abs(a - b)) < eps; }
+
+/// Every combination of the two flip axes, so no test below checks only the unflipped case.
+struct FlipState
+{
+    bool &h       = *hdrview()->action("Mirror view horizontally").p_selected;
+    bool &v       = *hdrview()->action("Mirror view vertically").p_selected;
+    bool  saved_h = h, saved_v = v;
+
+    void set(int f)
+    {
+        h = (f & 1) != 0;
+        v = (f & 2) != 0;
+    }
+    ~FlipState()
+    {
+        h = saved_h;
+        v = saved_v;
+    }
+};
 
 /// Puts the view controls back where a person would leave them, since nothing else resets them between tests.
 inline void reset_view_controls(ImGuiTestContext *ctx)

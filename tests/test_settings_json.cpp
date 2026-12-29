@@ -5,12 +5,13 @@
 //
 
 // The sections of the app's settings that read and write themselves as JSON: the highlight rolloff's, which
-// session files store too, and the chromaticity diagram's overlays.
+// session files store too, the chromaticity diagram's overlays, and the automatic fits and fills.
 
 #include <doctest/doctest.h>
 
 #include "app.h"
 #include "chromaticity.h"
+#include "view_fit.h"
 
 #include <array>
 #include <utility>
@@ -113,5 +114,49 @@ TEST_CASE("Each settings section survives JSON, and bad values cannot get in")
         Overlays same;
         same.from_json(json::array());
         CHECK(same.to_json() == defaults.to_json());
+    }
+
+    // the automatic fits and fills
+    {
+        for (bool fill : {false, true})
+            for (ViewWindow w = 0; w < ViewWindow_COUNT; ++w)
+            {
+                ViewFit fit;
+                fit.set_automatic(fill, w);
+                json settings, session;
+                fit.save_settings(settings);
+                fit.save_session(session);
+
+                // loaded over a different command, which is then off
+                ViewFit from_settings, from_session;
+                from_settings.set_automatic(!fill, w);
+                from_session.set_automatic(!fill, w);
+                from_settings.load_settings(settings);
+                from_session.load_session(session);
+                for (const ViewFit &back : {from_settings, from_session})
+                {
+                    CHECK(back.automatic[fill][w]);
+                    CHECK_FALSE(back.automatic[!fill][w]);
+                    CHECK(back.window == w);
+                    CHECK(back.fill == fill);
+                }
+            }
+
+        // a session from version 3.1, which has no fills
+        ViewFit fit;
+        fit.set_automatic(true, ViewWindow_Selection);
+        fit.load_session({{"auto_fit_display", false}, {"auto_fit_data", true}, {"auto_fit_selection", false}});
+        CHECK(fit.automatic[false][ViewWindow_Data]);
+        CHECK_FALSE(fit.automatic[true][ViewWindow_Selection]);
+
+        // the options bar's window is a setting of its own
+        json j;
+        fit.cancel();
+        fit.window = ViewWindow_Selection;
+        fit.save_settings(j);
+        ViewFit back;
+        back.load_settings(j);
+        CHECK_FALSE(back.is_automatic());
+        CHECK(back.window == ViewWindow_Selection);
     }
 }

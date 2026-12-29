@@ -823,10 +823,11 @@ void BackgroundImageLoader::draw_gui()
     ImGui::SameLine();
     ImGui::IconButton(hdrview()->action("Add watched folder..."), true);
 
-    if (ImGui::BeginTable("Watched folders", 1,
-                          ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_SizingStretchProp |
-                              ImGuiTableFlags_BordersOuterV | ImGuiTableFlags_RowBg,
-                          ImVec2(0.f, ImGui::GetContentRegionAvail().y)))
+    // The renderer section above can leave no room in a short panel. We keep the header and one row visible, and let
+    // the panel scroll.
+    const float row    = ImGui::GetTextLineHeight() + 2.f * ImGui::GetStyle().CellPadding.y;
+    const float height = std::max(ImGui::GetContentRegionAvail().y, 2.f * row);
+    if (ImGui::BeginTable("Watched folders", 1, ImGui::ListTableFlags, ImVec2(0.f, height)))
     {
         const float icon_width = ImGui::IconSize().x;
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0, ImGui::GetStyle().FramePadding.y));
@@ -929,7 +930,7 @@ void draw_load_image_options_dialog(bool &open)
                        "only load layers which contain either of these two words, and \"-.A\" would exclude channels "
                        "named \"A\". Leave empty to load all parts.");
 
-        ImGui::Checkbox("Override file's transparency type", &s_opts.override_transparency);
+        ImGui::CompactCheckbox("Override file's transparency type", &s_opts.override_transparency);
         ImGui::Tooltip("By default HDRView follows what the file says about its alpha channel. Enable this to state "
                        "the interpretation yourself, for a file whose semi-transparent areas read too dark or too "
                        "bright, or whose fourth channel is really a mask rather than transparency.");
@@ -960,7 +961,7 @@ void draw_load_image_options_dialog(bool &open)
             ImGui::Unindent();
         }
 
-        ImGui::Checkbox("Override file's color profile", &s_opts.override_profile);
+        ImGui::CompactCheckbox("Override file's color profile", &s_opts.override_profile);
         ImGui::Tooltip("By default, HDRView tries to detect the color profile of the image from metadata stored in the "
                        "file. Enabling this option instructs HDRView to ignore any color profile information in the "
                        "file and instead use the settings you select below.");
@@ -1016,7 +1017,7 @@ void draw_load_image_options_dialog(bool &open)
             ImGui::Unindent();
         }
 
-        ImGui::Checkbox("Keep file's primaries and only linearize on load", &s_opts.keep_primaries);
+        ImGui::CompactCheckbox("Keep file's primaries and only linearize on load", &s_opts.keep_primaries);
         ImGui::Tooltip(
             "HDRView can either 1) convert all pixel values to the working linear Rec709/sRGB color space upon "
             "loading, or 2) only linearize the pixel values on load while retaining the file's original color "
@@ -1033,7 +1034,7 @@ void draw_load_image_options_dialog(bool &open)
         {
             // the checkbox and the slider are two views of one number: a ceiling in stops, infinity for none
             bool full = !std::isfinite(s_opts.gainmap_headroom);
-            if (ImGui::Checkbox("Reconstruct HDR gain maps fully", &full))
+            if (ImGui::CompactCheckbox("Reconstruct HDR gain maps fully", &full))
                 s_opts.gainmap_headroom = full ? k_full_gainmap_headroom : 2.f;
             ImGui::Tooltip("Some HDR photos -- from iPhones, and from recent Android phones -- store an SDR image "
                            "plus a gain map saying how much brighter the HDR rendition is. HDRView's working space "
@@ -1053,7 +1054,7 @@ void draw_load_image_options_dialog(bool &open)
                 ImGui::Unindent();
             }
 
-            ImGui::Checkbox("Keep the renditions a gain-mapped file stores", &s_opts.gainmap_renditions);
+            ImGui::CompactCheckbox("Keep the renditions a gain-mapped file stores", &s_opts.gainmap_renditions);
             ImGui::Tooltip("A gain-mapped file holds a base rendition plus a map, and the image above is the two "
                            "combined. With this on, both are kept as their own \"base\" and \"gainmap\" channel "
                            "groups, so everything in the file is loaded rather than only the result.\n\nCosts "
@@ -1112,7 +1113,7 @@ void draw_load_image_options_dialog(bool &open)
                 ImGui::TableSetColumnIndex(1);
                 ImGui::PushID(n);
                 ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(ImGui::GetStyle().FramePadding.x, 0.0f));
-                ImGui::Checkbox("##enabled", &g_loaders[n].enabled);
+                ImGui::CompactCheckbox("##enabled", &g_loaders[n].enabled);
                 ImGui::PopStyleVar();
                 ImGui::PopID();
 

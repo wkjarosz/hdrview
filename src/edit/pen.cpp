@@ -12,11 +12,32 @@
 #include <hello_imgui/hello_imgui.h>
 #include <imgui.h>
 
+float resize_handle_radius() { return std::round(0.375f * HelloImGui::EmSize()); }
 float annotation_handle_radius() { return 0.3f * HelloImGui::EmSize(); }
 float annotation_slop() { return 0.25f * HelloImGui::EmSize(); }
 float path_curve_tolerance(const Annotation &a, const VgTransform &xform)
 {
     return annotation_slop() + 0.5f * a.stroke_width * stroke_width_scale(a, xform.scale);
+}
+
+ImGuiMouseCursor resize_cursor(const Annotation &a, int index, const VgTransform &xform)
+{
+    if (index < 0 || index >= Annotation::MaxHandles || a.shape == Annotation::Shape::Line ||
+        a.shape == Annotation::Shape::Arrow)
+        return ImGuiMouseCursor_ResizeAll;
+
+    // the outward direction at each handle before the rotation, in the order of annotation_handles()
+    static constexpr float out[Annotation::MaxHandles][2] = {{-1.f, -1.f}, {1.f, -1.f}, {1.f, 1.f}, {-1.f, 1.f},
+                                                             {0.f, -1.f},  {1.f, 0.f},  {0.f, 1.f}, {-1.f, 0.f}};
+    const float            c = std::cos(a.angle), s = std::sin(a.angle), x = out[index][0], y = out[index][1];
+    // that direction on screen, after the rotation
+    const float2 way = xform.to_screen(a.p0() + float2{c * x - s * y, s * x + c * y}) - xform.to_screen(a.p0());
+
+    // the nearest multiple of 45 degrees; opposite directions share a cursor
+    static constexpr ImGuiMouseCursor cursors[4] = {ImGuiMouseCursor_ResizeEW, ImGuiMouseCursor_ResizeNWSE,
+                                                    ImGuiMouseCursor_ResizeNS, ImGuiMouseCursor_ResizeNESW};
+    const int                         eighth     = int(std::lround(std::atan2(way.y, way.x) / (0.25f * float(M_PI))));
+    return cursors[(eighth + 8) % 4];
 }
 
 PathPen::Target PathPen::target(const std::vector<Annotation> &list, int selected, bool draws_paths,
@@ -28,7 +49,7 @@ PathPen::Target PathPen::target(const std::vector<Annotation> &list, int selecte
     Target       target;
 
     // with no path selected, a click on empty space begins a path if the tool draws paths
-    if (selected < 0 || selected >= int(list.size()) || list[size_t(selected)].shape != Annotation::Shape::Path)
+    if (selected < 0 || selected >= int(list.size()) || !list[size_t(selected)].has_anchors())
     {
         if (draws_paths && annotation_at(list, mouse, xform, annotation_slop()) < 0)
             target.click = Click::AddAnchor;
@@ -75,7 +96,7 @@ PathPen::Result PathPen::update(Image &img, int selected, float2 pixel, const Vg
                                 Annotation &before)
 {
     auto &list = img.annotations;
-    if (selected < 0 || selected >= int(list.size()) || list[size_t(selected)].shape != Annotation::Shape::Path)
+    if (selected < 0 || selected >= int(list.size()) || !list[size_t(selected)].has_anchors())
         return Result::Ignored;
 
     auto        &io    = ImGui::GetIO();
@@ -90,8 +111,9 @@ PathPen::Result PathPen::update(Image &img, int selected, float2 pixel, const Vg
             return Result::DragEnded;
         if (pulling)
             pull_path_handles(a, point / 3, pixel);
-        else // with Alt the opposite handle stays put, which makes the anchor a corner
-            move_path_point(a, point, pixel, !io.KeyAlt);
+        else if (ImGui::IsMouseDragging(ImGuiMouseButton_Left)) // a click only selects the point
+            // with Alt the opposite handle stays put, which makes the anchor a corner
+            move_path_point(a, point, pixel + grab, !io.KeyAlt);
         return Result::Handled;
     }
 
@@ -177,6 +199,7 @@ PathPen::Result PathPen::update(Image &img, int selected, float2 pixel, const Vg
             point   = hit.point;
             anchor  = hit.point / 3;
             pulling = hit.click == Click::PullHandles;
+            grab    = a.points[size_t(point)] - pixel;
             return Result::DragBegan;
         // any other click deselects the anchor and is left to the caller, which handles the whole path
         default: anchor = -1; break;

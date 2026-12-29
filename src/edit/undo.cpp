@@ -181,10 +181,10 @@ static std::string describe_annotation_edit(const std::vector<Annotation> &befor
     if (changed < 0)
         return "Edit annotations";
     const Annotation &was = before[size_t(changed)], &is = after[size_t(changed)];
-    if (was.shape != is.shape)
-        return "Convert annotation to path";
+    if (was.shape != is.shape || was.whole != is.whole)
+        return is.whole ? "Convert path to shape" : "Convert annotation to path";
     // the shape's display name, lowercased for use mid-phrase
-    std::string shape = annotation_shape_name(is.shape);
+    std::string shape = annotation_shape_name(is);
     shape[0]          = char(std::tolower(static_cast<unsigned char>(shape[0])));
     return "Edit " + shape;
 }

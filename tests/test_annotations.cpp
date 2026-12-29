@@ -10,6 +10,7 @@
 #include <doctest/doctest.h>
 
 #include "annotations.h"
+#include "edit/pen.h"
 
 #include "test_draw_list.h"
 
@@ -435,7 +436,7 @@ TEST_CASE("A dragged handle follows the cursor, and the opposite side stays fixe
 {
     // Corners and endpoints follow both cursor coordinates; an edge midpoint follows only the one across its
     // edge and stays centered along it. A resize pivots about the side not being dragged, which stays put even
-    // when the drag carries the handle past it and turns the shape inside out. That renumbers the handles, so
+    // when the drag carries the handle past it and flips the shape. That renumbers the handles, so
     // each step continues from the index the previous step returned, as a continuing drag does.
     const auto x = scaled_transform(1.f);
 
@@ -505,7 +506,7 @@ TEST_CASE("A dragged handle follows the cursor, and the opposite side stays fixe
                     float2 after[Annotation::MaxHandles];
                     REQUIRE(annotation_handles(a, after, x) == count);
 
-                    if (!Annotation::boxed(shape))
+                    if (!before.boxed())
                     {
                         // an endpoint keeps its index however the line turns, and the other endpoint stays put
                         CHECK(index == i);
@@ -558,8 +559,9 @@ bool same(const Annotation &a, const Annotation &b)
     return a.shape == b.shape && a.points == b.points && a.stroke_color == b.stroke_color &&
            a.fill_color == b.fill_color && a.stroke_width == b.stroke_width && a.font_size == b.font_size &&
            a.font_face == b.font_face && a.text_align == b.text_align && a.text == b.text && a.label == b.label &&
-           a.smooth == b.smooth && a.closed == b.closed && a.visible == b.visible && a.locked == b.locked &&
-           a.stroke_width_relative == b.stroke_width_relative && a.font_size_relative == b.font_size_relative;
+           a.smooth == b.smooth && a.closed == b.closed && a.whole == b.whole && a.angle == b.angle &&
+           a.visible == b.visible && a.locked == b.locked && a.stroke_width_relative == b.stroke_width_relative &&
+           a.font_size_relative == b.font_size_relative;
 }
 
 } // namespace
@@ -583,6 +585,8 @@ TEST_CASE("Every shape reads back unchanged from a session file")
         a.font_face             = "mono-bold";
         a.smooth                = true;
         a.closed                = true;
+        a.whole                 = true;
+        a.angle                 = 0.75f;
         a.stroke_width_relative = true;
         a.font_size_relative    = false;
 
@@ -606,6 +610,8 @@ TEST_CASE("Two annotations are equal only when every field saved in a session is
     a.font_face             = "mono-bold";
     a.smooth                = true;
     a.closed                = true;
+    a.whole                 = true;
+    a.angle                 = 0.75f;
     a.stroke_width_relative = true;
     a.font_size_relative    = false;
 
@@ -1117,6 +1123,144 @@ TEST_CASE("A path's anchors and handles are moved, added and removed without dis
     CHECK(span == 1);
     CHECK(t == doctest::Approx(0.3f).epsilon(0.05));
     CHECK_FALSE(path_span_at(path, x.to_screen(float2{60.f, 20.f}), x, 4.f, span, t));
+}
+
+TEST_CASE("A rotated shape is drawn, hit, resized and converted where its rotation puts it")
+{
+    // every sample spans the box from (10, 20) to (110, 70), and we rotate it by hand about that box's center
+    const float  angle = 0.5f;
+    const float2 lo{10.f, 20.f}, hi{110.f, 70.f}, center{60.f, 45.f};
+    const auto   turn = [&](float2 p, float by)
+    {
+        const float2 d = p - center;
+        return center + float2{std::cos(by) * d.x - std::sin(by) * d.y, std::sin(by) * d.x + std::cos(by) * d.y};
+    };
+
+    // the handle across the box from handle k
+    const auto opposite = [](int k) { return k < 4 ? (k + 2) % 4 : 4 + (k - 2) % 4; };
+
+    std::vector<Annotation> samples;
+    for (auto shape : all_shapes())
+    {
+        Annotation a = sample(shape);
+        a.whole      = shape == Annotation::Shape::Path;
+        a.angle      = angle;
+        if (a.boxed())
+            samples.push_back(a);
+    }
+    REQUIRE(samples.size() == 4);
+
+    VgTransform views[2] = {scaled_transform(2.f), scaled_transform(2.f)};
+    views[1].to_screen   = [](float2 p) { return float2{600.f - 2.f * p.x, 2.f * p.y}; }; // flipped horizontally
+
+    for (const Annotation &a : samples)
+    {
+        CAPTURE(annotation_shape_name(a.shape));
+
+        // If we rotate the drawing back, it fills the box. It extends past the box by the stroke and a scribble's
+        // miters.
+        TestDrawList d;
+        draw_vector_overlay(&d.list, to_vg_commands({a}, 1.f), identity_transform(), IM_COL32_WHITE);
+        REQUIRE(d.list.VtxBuffer.Size > 0);
+        Box2f drawn;
+        for (const auto &v : d.list.VtxBuffer) drawn.enclose(turn(float2{v.pos}, -angle));
+        const float slack = a.stroke_width * 0.5f * std::sqrt(5.f) + 1.f;
+        CHECK(length(drawn.min - lo) < slack * 1.5f);
+        CHECK(length(drawn.max - hi) < slack * 1.5f);
+
+        // points on the outline: where a rectangle and an ellipse both touch the box, or the points of a curve
+        std::vector<float2> on{{hi.x, center.y}, {center.x, lo.y}};
+        if (a.shape == Annotation::Shape::Freehand)
+            on = a.points;
+        else if (a.shape == Annotation::Shape::Path)
+            on = {a.points[1], a.points[4], a.points[7]};
+        for (const VgTransform &view : views)
+            for (float2 p : on) CHECK(annotation_at({a}, view.to_screen(turn(p, angle)), view, 1.f) == 0);
+
+        // the handles are the box's rotated corners and edge midpoints
+        const auto x = scaled_transform(1.f);
+        float2     h[Annotation::MaxHandles], after[Annotation::MaxHandles];
+        REQUIRE(annotation_handles(a, h, x) == 8);
+        CHECK(length(h[0] - turn(lo, angle)) < 1e-3f);
+        CHECK(length(h[1] - turn(float2{hi.x, lo.y}, angle)) < 1e-3f);
+        CHECK(length(h[6] - turn(float2{center.x, hi.y}, angle)) < 1e-3f);
+
+        // a resize leaves the opposite handle in place, even when the drag flips the box, and a
+        // dragged corner follows the mouse
+        for (int i = 0; i < 8; ++i)
+        {
+            CAPTURE(i);
+            Annotation b     = a;
+            int        index = i;
+            for (float2 to : {h[i] + float2{5.f, 3.f}, float2{300.f, 250.f}, float2{-200.f, -150.f}})
+            {
+                index = move_annotation_handle(b, index, to, x);
+                REQUIRE(annotation_handles(b, after, x) == 8);
+                CHECK(length(after[opposite(index)] - h[opposite(i)]) < 0.05f);
+                if (i < 4)
+                    CHECK(length(after[index] - to) < 0.05f);
+                CHECK(b.angle == angle);
+            }
+        }
+
+        // With the proportions kept, moving a handle twice as far from the opposite one doubles the box's width and
+        // height. A drag that is not along the diagonal also keeps the proportions.
+        for (int i = 0; i < 8; ++i)
+        {
+            CAPTURE(i);
+            const float2 out = h[i] - h[opposite(i)];
+            for (float2 aside : {float2{0.f}, float2{7.f, -4.f}})
+            {
+                Annotation b = a;
+                CHECK(drag_annotation_handle(b, i, out + aside, x, true) == i);
+                REQUIRE(annotation_handles(b, after, x) == 8);
+                CHECK(length(after[opposite(i)] - h[opposite(i)]) < 0.05f);
+                const float2 grown = b.bounds().size() / (hi - lo);
+                CHECK(grown.x == doctest::Approx(grown.y).epsilon(1e-3));
+                if (aside == float2{0.f})
+                    CHECK(grown.x == doctest::Approx(2.f).epsilon(1e-3));
+            }
+        }
+
+        // a path has the rotated points, and converting an unrotated one there and back changes nothing
+        const Annotation path = to_path(a);
+        CHECK(path.has_anchors());
+        CHECK(path.angle == 0.f);
+        if (a.shape == Annotation::Shape::Path)
+        {
+            for (size_t p = 0; p < a.points.size(); ++p)
+                CHECK(length(path.points[p] - turn(a.points[p], angle)) < 1e-3f);
+            Annotation whole = path;
+            whole.whole      = true;
+            CHECK(to_path(whole) == path);
+        }
+        else if (a.shape == Annotation::Shape::Rect)
+            CHECK(length(path.points[1] - turn(lo, angle)) < 1e-3f);
+    }
+}
+
+TEST_CASE("A handle's cursor points the way it resizes on screen")
+{
+    VgTransform view = scaled_transform(2.f), flipped = view;
+    flipped.to_screen = [](float2 p) { return float2{600.f - 2.f * p.x, 2.f * p.y}; };
+
+    Annotation wide;
+    wide.points = {float2{10.f, 20.f}, float2{210.f, 40.f}};
+    // the corners come first, clockwise on screen from the upper left, and then the edges, from the top one
+    CHECK(resize_cursor(wide, 0, view) == ImGuiMouseCursor_ResizeNWSE);
+    CHECK(resize_cursor(wide, 1, view) == ImGuiMouseCursor_ResizeNESW);
+    CHECK(resize_cursor(wide, 2, view) == ImGuiMouseCursor_ResizeNWSE);
+    CHECK(resize_cursor(wide, 4, view) == ImGuiMouseCursor_ResizeNS);
+    CHECK(resize_cursor(wide, 5, view) == ImGuiMouseCursor_ResizeEW);
+    CHECK(resize_cursor(wide, 0, flipped) == ImGuiMouseCursor_ResizeNESW);
+
+    // an eighth of a turn clockwise moves the upper left corner to the top, and the right edge to the lower right
+    wide.angle = 0.25f * 3.14159265f;
+    CHECK(resize_cursor(wide, 0, view) == ImGuiMouseCursor_ResizeNS);
+    CHECK(resize_cursor(wide, 5, view) == ImGuiMouseCursor_ResizeNWSE);
+
+    wide.shape = Annotation::Shape::Line;
+    CHECK(resize_cursor(wide, 0, view) == ImGuiMouseCursor_ResizeAll);
 }
 
 TEST_CASE("A scribble converted to a path draws the same curve, smoothed or not")

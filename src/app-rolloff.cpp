@@ -369,11 +369,24 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
     const auto &r              = m_rolloff;
     m_highlight_settings_shown = true;
 
-    // The popup's width is fixed, so notes cannot widen it, and the panel has its own width; the widgets leave
-    // exactly enough room on their right for the longest label.
-    const float width     = in_panel ? std::max(EmSize(18), ImGui::GetContentRegionAvail().x) : EmSize(24);
-    const float inner     = ImGui::GetStyle().ItemInnerSpacing.x;
-    const float row_width = width - ImGui::CalcTextSize("Preserve hue").x - inner;
+    // The dropdowns are as wide as their longest choice, and the sliders fill the row. The popup is as wide as its
+    // widest row, so notes cannot widen it; the panel has its own width.
+    static const char *ceilings[] = {"SDR white", "Display", "Custom"};
+    static const char *peaks[]    = {"Auto", "Metadata", "Measured", "Custom"};
+    const float        inner      = ImGui::GetStyle().ItemInnerSpacing.x;
+    const float        padding    = 2.f * ImGui::GetStyle().FramePadding.x;
+    auto               text_width = [](const char *text) { return ImGui::CalcTextSize(text).x; };
+    float              mode_width = 0.f, source_width = 0.f;
+    for (const auto &m : k_highlight_modes) mode_width = std::max(mode_width, text_width(m.name));
+    for (const char *name : ceilings) source_width = std::max(source_width, text_width(name));
+    for (const char *name : peaks) source_width = std::max(source_width, text_width(name));
+    mode_width += padding + ImGui::GetFrameHeight();
+    source_width += padding + ImGui::GetFrameHeight();
+    const float label_width = text_width("Preserve hue") + inner;
+    const float pair_width  = 2.f * (text_width("-10.0") + padding) + inner; // of the knee and peak sliders
+    const float min_width   = std::max(mode_width, source_width + inner + pair_width) + label_width;
+    const float width       = in_panel ? std::max(min_width, ImGui::GetContentRegionAvail().x) : min_width;
+    const float row_width   = width - label_width;
     ImGui::PushTextWrapPos(width);
 
     // one choice over the clamp and the rolloff's presets
@@ -404,7 +417,7 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
     }
 
     const int mode = highlight_mode();
-    ImGui::SetNextItemWidth(row_width);
+    ImGui::SetNextItemWidth(mode_width);
     if (ImGui::BeginCombo("Highlights", k_highlight_modes[mode].name))
     {
         for (int i = 0; i < IM_ARRAYSIZE(k_highlight_modes); ++i)
@@ -439,7 +452,7 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
 
     // The ceiling and the peak each have a source and a slider that always shows the active value, so the layout
     // does not change with the choices; moving a slider makes its value custom.
-    const float source_width = EmSize(7.5f), value_width = row_width - source_width - inner;
+    const float value_width = row_width - source_width - inner;
     auto value_row = [&](const char *label, const char *const sources[], int num_sources, int &source, int custom,
                          float shown, float lo, float hi, float &custom_value, const char *tooltip)
     {
@@ -470,7 +483,6 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
     const float auto_knee_lo = shader::rolloff_knee(0.f, r.has_auto_peak, r.auto_peak);
     const float bottom       = std::min(-2.f, auto_knee_lo < 1e30f ? auto_knee_lo : 0.f) - 1.f;
 
-    static const char *ceilings[] = {"SDR white", "Display", "Custom"};
     int                ceiling    = p.ceiling;
     value_row("Ceiling", ceilings, IM_ARRAYSIZE(ceilings), ceiling, RolloffCeiling_Custom, r.ceiling, 0.f, top,
               p.custom_ceiling, "How bright highlights may get. Display: the display's headroom.");
@@ -496,7 +508,6 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
 
     // The peak's source, then the knee and the peak as a pair, since moving either moves the other. Without a
     // rolloff, both are at the ceiling, and dragging the knee down starts a rolloff.
-    static const char *peaks[] = {"Auto", "Metadata", "Measured", "Custom"};
     int                peak    = p.peak_source;
     ImGui::PushID("Peak");
     ImGui::SetNextItemWidth(source_width);
@@ -515,10 +526,11 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
     float       knee_peak[] = {rolls ? knee : r.ceiling, r.has_peak ? std::max(r.peak, r.ceiling) : r.ceiling};
     const float shown_knee  = knee_peak[0];
     ImGui::SetNextItemWidth(value_width);
-    if (ImGui::SliderFloat2("Knee, peak", knee_peak, bottom, top, "%.1f stops", ImGuiSliderFlags_AlwaysClamp))
+    if (ImGui::SliderFloat2("Knee, peak", knee_peak, bottom, top, "%.1f", ImGuiSliderFlags_AlwaysClamp))
         set_custom_peak(knee_peak[0] != shown_knee ? peak_from_knee(knee_peak[0]) : knee_peak[1]);
-    ImGui::Tooltip("Above SDR white. Knee: where compression starts. Peak: what lands on the ceiling; anything "
-                   "brighter clips. Moving either makes the peak a custom one.");
+    ImGui::Tooltip(
+        "In stops above SDR white. Knee: where compression starts. Peak: what lands on the ceiling; anything "
+        "brighter clips. Moving either makes the peak a custom one.");
     ImGui::PopID();
     info_text(!r.has_peak ? r.peak_note
               : rolls ? fmt::format("knee {:.2g}x, peak {:.3g}x SDR white; {}", std::exp2(knee), std::exp2(r.peak),
@@ -591,7 +603,7 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
         {
             double ceiling_y = r.ceiling;
             // drawn a frame late, so it shows the clamped position rather than the mouse position
-            if (ImPlot::DragLineY(0, &ceiling_y, ceiling_color, 2.f, ImPlotDragToolFlags_Delayed))
+            if (ImGui::PlotDragLineY(0, &ceiling_y, ceiling_color, 2.f, ImPlotDragToolFlags_Delayed))
             {
                 ceiling_y        = std::clamp(ceiling_y, 0.0, double(x_max));
                 p.ceiling        = RolloffCeiling_Custom;
@@ -599,13 +611,13 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
                 edited           = true;
             }
             double knee_x = shown_knee;
-            if (ImPlot::DragLineX(2, &knee_x, knee_color, 2.f, ImPlotDragToolFlags_Delayed))
+            if (ImGui::PlotDragLineX(2, &knee_x, knee_color, 2.f, ImPlotDragToolFlags_Delayed))
             {
                 knee_x = std::clamp(knee_x, double(x_min), double(edited_ceiling(p)));
                 set_custom_peak(peak_from_knee(float(knee_x)));
             }
             double peak_x = r.has_peak ? r.peak : r.ceiling;
-            if (ImPlot::DragLineX(1, &peak_x, peak_color, 2.f, ImPlotDragToolFlags_Delayed))
+            if (ImGui::PlotDragLineX(1, &peak_x, peak_color, 2.f, ImPlotDragToolFlags_Delayed))
             {
                 peak_x = std::clamp(peak_x, double(edited_ceiling(p)), double(x_max));
                 set_custom_peak(float(peak_x));
