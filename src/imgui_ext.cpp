@@ -1839,6 +1839,25 @@ float2 tone_plot_pos(ImVec2 screen)
 }
 } // namespace
 
+bool PlotDragLineX(int id, double *x, const ImVec4 &color, float thickness, int flags, bool *clicked)
+{
+    // the placement Dear ImGui used before version 1.93, which centers a stroke
+    ImDrawList *draw_list = ImPlot::GetPlotDrawList();
+    draw_list->PushDrawFlag(ImDrawFlags_StrokeLegacy, true);
+    const bool dragged = ImPlot::DragLineX(id, x, color, thickness, flags, clicked);
+    draw_list->PopDrawFlag();
+    return dragged;
+}
+
+bool PlotDragLineY(int id, double *y, const ImVec4 &color, float thickness, int flags, bool *clicked)
+{
+    ImDrawList *draw_list = ImPlot::GetPlotDrawList();
+    draw_list->PushDrawFlag(ImDrawFlags_StrokeLegacy, true);
+    const bool dragged = ImPlot::DragLineY(id, y, color, thickness, flags, clicked);
+    draw_list->PopDrawFlag();
+    return dragged;
+}
+
 bool BeginToneCurvePlot(const char *id, bool draggable)
 {
     // as wide as the sliders beneath it, and tall enough for the plot area to be square

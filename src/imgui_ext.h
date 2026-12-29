@@ -452,6 +452,14 @@ void Tooltip(const char *description, const char *, float wrap_width = -1.f) = d
 /// The tooltip of the last item: \p description, followed by whatever \p more draws, such as a table.
 void Tooltip(const char *description, const std::function<void()> &more);
 
+/// ImPlot::DragLineX() with the thicker handles at the line's ends centered on it.
+/** By default, Dear ImGui draws the whole thickness of such a handle to one side of the line. */
+bool PlotDragLineX(int id, double *x, const ImVec4 &color, float thickness = 1.f, int flags = 0,
+                   bool *clicked = nullptr);
+/// ImPlot::DragLineY() with its handles centered, as in PlotDragLineX().
+bool PlotDragLineY(int id, double *y, const ImVec4 &color, float thickness = 1.f, int flags = 0,
+                   bool *clicked = nullptr);
+
 /**
     The square plot of a tone curve that the tonal dialogs draw above their sliders. It plots output level
     against input level over [0,1], with a margin to show the curve beyond black and white. Usage follows

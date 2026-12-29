@@ -591,7 +591,7 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
         {
             double ceiling_y = r.ceiling;
             // drawn a frame late, so it shows the clamped position rather than the mouse position
-            if (ImPlot::DragLineY(0, &ceiling_y, ceiling_color, 2.f, ImPlotDragToolFlags_Delayed))
+            if (ImGui::PlotDragLineY(0, &ceiling_y, ceiling_color, 2.f, ImPlotDragToolFlags_Delayed))
             {
                 ceiling_y        = std::clamp(ceiling_y, 0.0, double(x_max));
                 p.ceiling        = RolloffCeiling_Custom;
@@ -599,13 +599,13 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
                 edited           = true;
             }
             double knee_x = shown_knee;
-            if (ImPlot::DragLineX(2, &knee_x, knee_color, 2.f, ImPlotDragToolFlags_Delayed))
+            if (ImGui::PlotDragLineX(2, &knee_x, knee_color, 2.f, ImPlotDragToolFlags_Delayed))
             {
                 knee_x = std::clamp(knee_x, double(x_min), double(edited_ceiling(p)));
                 set_custom_peak(peak_from_knee(float(knee_x)));
             }
             double peak_x = r.has_peak ? r.peak : r.ceiling;
-            if (ImPlot::DragLineX(1, &peak_x, peak_color, 2.f, ImPlotDragToolFlags_Delayed))
+            if (ImGui::PlotDragLineX(1, &peak_x, peak_color, 2.f, ImPlotDragToolFlags_Delayed))
             {
                 peak_x = std::clamp(peak_x, double(edited_ceiling(p)), double(x_max));
                 set_custom_peak(float(peak_x));
