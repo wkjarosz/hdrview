@@ -360,18 +360,20 @@ void HDRViewApp::draw_history_window()
     else
         ImGui::TextDisabled("%d step%s", history.size(), history.size() == 1 ? "" : "s");
 
-    ImGui::Separator();
-
     // the state to step to after drawing the list, since stepping mid-list would renumber the remaining rows
     int target = -1;
 
-    if (ImGui::BeginChild("##History list", ImVec2(0, 0), ImGuiChildFlags_None))
+    if (ImGui::BeginTable("HistoryList", 1, ImGui::ListTableFlags))
     {
+        ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
+
         // One row per state, not per entry: state 0 is the image as opened, and state k is the image after
         // entries 0 through k-1. The cursor uses the same numbering.
         for (int state = 0; state <= history.size(); ++state)
         {
             ImGui::PushID(state);
+            ImGui::TableNextRow();
+            ImGui::TableNextColumn();
 
             const bool current = state == history.current_state();
             const bool undone  = state > history.current_state();
@@ -383,7 +385,8 @@ void HDRViewApp::draw_history_window()
             const string name = state == 0 ? "Opened" : history.entry_name(state - 1);
             const string icon = state == 0 ? ICON_MY_OPEN_IMAGE : ICON_MY_HISTORY;
 
-            if (ImGui::Selectable(fmt::format("{} {}", icon, name).c_str(), current, ImGuiSelectableFlags_AllowOverlap))
+            if (ImGui::Selectable(fmt::format("{} {}", icon, name).c_str(), current,
+                                  ImGuiSelectableFlags_AllowOverlap | ImGuiSelectableFlags_SpanAllColumns))
                 target = state;
 
             // the state the file on disk holds, so the user can see which state was saved
@@ -409,8 +412,8 @@ void HDRViewApp::draw_history_window()
 
             ImGui::PopID();
         }
+        ImGui::EndTable();
     }
-    ImGui::EndChild();
 
     // Clicking a row steps there one entry at a time, since each entry can reverse only its own edit. We read
     // the cursor of the current image, whose history this window shows, while undo()/redo() step every
@@ -1054,8 +1057,7 @@ void HDRViewApp::draw_file_window()
         ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_DrawLinesFull;
 
     static constexpr ImGuiTableFlags table_flags =
-        ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate | ImGuiTableFlags_NoSavedSettings |
-        ImGuiTableFlags_SizingFixedFit | ImGuiTableFlags_BordersOuter | ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY;
+        ImGui::ListTableFlags | ImGuiTableFlags_Sortable | ImGuiTableFlags_SortTristate;
     if (ImGui::BeginTable("ImageList", 2, table_flags,
                           ImVec2(0.f, ImGui::GetContentRegionAvail().y - ImGui::IconButtonSize().y -
                                           ImGui::GetStyle().ItemSpacing.y)))

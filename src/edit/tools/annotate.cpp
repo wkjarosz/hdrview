@@ -958,13 +958,7 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
     // the row positions, to find the row under the cursor during a drag
     float first_row_top = 0.f, row_height = 0.f;
 
-    // We use the same table style as the Images panel's list: an outer border, striped rows, and rows that span
-    // the full width. A child window would inset the rows by its padding.
-    static constexpr ImGuiTableFlags table_flags = ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_SizingFixedFit |
-                                                   ImGuiTableFlags_BordersOuter | ImGuiTableFlags_RowBg |
-                                                   ImGuiTableFlags_ScrollY;
-
-    if (ImGui::BeginTable("AnnotationList", 1, table_flags))
+    if (ImGui::BeginTable("AnnotationList", 1, ImGui::ListTableFlags))
     {
         ImGui::TableSetupColumn("", ImGuiTableColumnFlags_WidthStretch);
 

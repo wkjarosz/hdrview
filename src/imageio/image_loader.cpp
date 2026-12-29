@@ -823,10 +823,11 @@ void BackgroundImageLoader::draw_gui()
     ImGui::SameLine();
     ImGui::IconButton(hdrview()->action("Add watched folder..."), true);
 
-    if (ImGui::BeginTable("Watched folders", 1,
-                          ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_SizingStretchProp |
-                              ImGuiTableFlags_BordersOuterV | ImGuiTableFlags_RowBg,
-                          ImVec2(0.f, ImGui::GetContentRegionAvail().y)))
+    // The renderer section above can leave no room in a short panel. We keep the header and one row visible, and let
+    // the panel scroll.
+    const float row    = ImGui::GetTextLineHeight() + 2.f * ImGui::GetStyle().CellPadding.y;
+    const float height = std::max(ImGui::GetContentRegionAvail().y, 2.f * row);
+    if (ImGui::BeginTable("Watched folders", 1, ImGui::ListTableFlags, ImVec2(0.f, height)))
     {
         const float icon_width = ImGui::IconSize().x;
         ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0, ImGui::GetStyle().FramePadding.y));

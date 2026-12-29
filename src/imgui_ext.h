@@ -96,6 +96,11 @@ const char *LogLevelIcon(spdlog::level::level_enum level);
 /// \p color, or if its contrast with \p background is below 2.25 to 1, a mix with \p text that reaches that.
 ImVec4 ReadableColor(const ImVec4 &color, const ImVec4 &background, const ImVec4 &text);
 
+/// The flags of every table that is a panel's list: an outer border, striped rows, and scrolling inside the border.
+constexpr ImGuiTableFlags ListTableFlags = ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_SizingFixedFit |
+                                           ImGuiTableFlags_BordersOuter | ImGuiTableFlags_RowBg |
+                                           ImGuiTableFlags_ScrollY;
+
 ImVec2 IconSize();
 ImVec2 IconButtonSize();
 /// A square button that shows an icon; with \p v, a toggle, filled with ImGuiCol_ButtonActive while it is on.
