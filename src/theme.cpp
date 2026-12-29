@@ -147,8 +147,8 @@ static void apply_modo_dark_theme()
     colors[ImGuiCol_Border]                    = rgb(0x2a2a2a);
     colors[ImGuiCol_BorderShadow]              = rgb(0xffffff, 0.02f);
     colors[ImGuiCol_FrameBg]                   = rgb(0x2e2e2e);
-    colors[ImGuiCol_FrameBgHovered]            = rgb(0x3a3a3a);
-    colors[ImGuiCol_FrameBgActive]             = rgb(0x4c4c4c);
+    colors[ImGuiCol_FrameBgHovered]            = rgb(0x525252);
+    colors[ImGuiCol_FrameBgActive]             = rgb(0x5c5c5c);
     colors[ImGuiCol_TitleBg]                   = rgb(0x2a2a2a);
     colors[ImGuiCol_TitleBgActive]             = rgb(0x2a2a2a);
     colors[ImGuiCol_TitleBgCollapsed]          = rgb(0x2a2a2a);
@@ -158,7 +158,7 @@ static void apply_modo_dark_theme()
     colors[ImGuiCol_ScrollbarGrabHovered]      = rgb(0x707070);
     colors[ImGuiCol_CheckMark]                 = rgb(0x212121);
     colors[ImGuiCol_CheckboxSelectedBg]        = orange_accent.pure;
-    colors[ImGuiCol_SliderGrab]                = rgb(0x707070);
+    colors[ImGuiCol_SliderGrab]                = rgb(0x868686);
     colors[ImGuiCol_Button]                    = rgb(0x606060);
     colors[ImGuiCol_ButtonHovered]             = rgb(0x707070);
     colors[ImGuiCol_ButtonActive]              = orange_accent.pure;
