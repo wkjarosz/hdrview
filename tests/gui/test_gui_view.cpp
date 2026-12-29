@@ -17,6 +17,7 @@
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -273,5 +274,128 @@ void RegisterTests_View(ImGuiTestEngine *engine)
         ctx->Yield(3);
         IM_CHECK(log->isVisible);
         IM_CHECK(!ctx->ItemExists("//StatusBar/###log_message"));
+    };
+
+    // Filtering the options of a two-step command finds the option typed. The second theme is the default, so the
+    // tests that follow start from it.
+    t           = IM_REGISTER_TEST(engine, "view", "the command palette filters a command's options");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        for (int theme : {Theme::MODO_LIGHT_THEME, Theme::DARK_THEME})
+        {
+            const auto accent_and_background = []
+            {
+                return std::array{ImGui::GetStyle().Colors[ImGuiCol_ButtonActive],
+                                  ImGui::GetStyle().Colors[ImGuiCol_WindowBg]};
+            };
+            std::array<ImVec4, 2> expected;
+            on_main_thread(ctx,
+                           [&]
+                           {
+                               const ImGuiStyle style = ImGui::GetStyle();
+                               Theme            t;
+                               t.set(theme);
+                               expected          = accent_and_background();
+                               ImGui::GetStyle() = style;
+                           });
+
+            ctx->SetRef("##MainMenuBar");
+            ctx->MenuClick("Windows/Command palette...");
+            ctx->SetRef("");
+            for (const char *text : {"Set theme", Theme::name(theme)})
+            {
+                ctx->KeyChars(text);
+                ctx->Yield(2);
+                ctx->KeyPress(ImGuiKey_Enter);
+                ctx->Yield(3);
+            }
+            wait_until(ctx, [] { return !*hdrview()->action("Command palette...").p_selected; });
+
+            const auto found = accent_and_background();
+            for (size_t i = 0; i < found.size(); ++i) IM_CHECK(float4(found[i]) == float4(expected[i]));
+        }
+    };
+
+    // Backspace returns from a command's prompt to the filter text and highlighted item it was started from, and
+    // Escape dismisses the palette from any step
+    t           = IM_REGISTER_TEST(engine, "view", "the command palette goes back a step");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        const auto press = [ctx](ImGuiKey key)
+        {
+            ctx->KeyPress(key);
+            ctx->Yield(3);
+        };
+        const auto type = [ctx](const char *text)
+        {
+            ctx->KeyChars(text);
+            ctx->Yield(3);
+        };
+        const auto is_open = [] { return *hdrview()->action("Command palette...").p_selected; };
+        const auto open    = [ctx]
+        {
+            ctx->SetRef("##MainMenuBar");
+            ctx->MenuClick("Windows/Command palette...");
+            ctx->SetRef("");
+            ctx->Yield(3);
+        };
+        const auto filter    = [ctx] { return std::string(ctx->UiContext->InputTextState.TextA.Data); };
+        const auto prompting = [ctx]
+        { return ctx->ItemExists("//Command palette.../**/" ICON_MY_KEY_BACKSPACE " to go back"); };
+
+        // from a filtered list
+        open();
+        type("Set theme");
+        IM_CHECK(!prompting());
+        press(ImGuiKey_Enter);
+        IM_CHECK(prompting());
+        type("ab");
+        press(ImGuiKey_Backspace);
+        press(ImGuiKey_Backspace);
+        IM_CHECK(prompting()); // these two deleted the text
+        press(ImGuiKey_Backspace);
+        IM_CHECK(!prompting());
+        IM_CHECK_STR_EQ(filter().c_str(), "Set theme");
+
+        // the default theme, so that running the command changes nothing but its place at the top of the list
+        press(ImGuiKey_Enter);
+        type(Theme::name(Theme::DARK_THEME));
+        press(ImGuiKey_Enter);
+        IM_CHECK(!is_open());
+
+        // From an item reached with the arrow keys: running another command twice leaves its state alone and puts it
+        // above "Set theme", the only one of the two that prompts.
+        for (int i = 0; i < 2; ++i)
+        {
+            open();
+            type("Show Log window");
+            press(ImGuiKey_Enter);
+            IM_CHECK(!is_open());
+        }
+        open();
+        press(ImGuiKey_DownArrow);
+        press(ImGuiKey_Enter);
+        IM_CHECK(prompting());
+        press(ImGuiKey_DownArrow);
+        press(ImGuiKey_Backspace);
+        IM_CHECK(!prompting());
+        press(ImGuiKey_Enter);
+        IM_CHECK(prompting());
+        press(ImGuiKey_Escape);
+        IM_CHECK(!is_open());
+
+#if HDRVIEW_ENABLE_IPC
+        // a number field starts with its value selected, so the first press clears it
+        open();
+        type("Set image update port");
+        press(ImGuiKey_Enter);
+        press(ImGuiKey_Backspace);
+        IM_CHECK(prompting());
+        press(ImGuiKey_Backspace);
+        IM_CHECK(!prompting());
+        IM_CHECK_STR_EQ(filter().c_str(), "Set image update port");
+        press(ImGuiKey_Escape);
+        IM_CHECK(!is_open());
+#endif
     };
 }

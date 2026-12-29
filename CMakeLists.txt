@@ -545,7 +545,7 @@ list(APPEND HDRVIEW_DEPENDENCIES "implot")
 CPMAddPackage(
   NAME imgui_command_palette
   GITHUB_REPOSITORY wkjarosz/imgui-command-palette
-  GIT_TAG 320bd7903175beab286a85381866c95fd9143ab8
+  GIT_TAG 5548a39bbd10eebf0ead92981cb258c964bf8004
   DOWNLOAD_ONLY YES
   SYSTEM YES
 )

@@ -833,7 +833,8 @@ void HDRViewApp::draw_command_palette(bool &open)
     if (open)
         ImGui::OpenPopup("Command palette...");
 
-    static int last_used = 0;
+    static int  last_used   = 0;
+    static bool can_go_back = false; // as of the previous frame, since the help row comes before the palette
 
     auto viewport = ImGui::GetMainViewport();
 
@@ -843,9 +844,12 @@ void HDRViewApp::draw_command_palette(bool &open)
     ImGui::SetNextWindowSize(ImVec2{EmSize(30), 0}, ImGuiCond_Always);
 
     ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
+    // half the usual padding, since the list of commands has its own
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, 0.5f * float2{ImGui::GetStyle().WindowPadding});
     const bool visible = ImGui::BeginPopupModal("Command palette...", nullptr,
                                                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoTitleBar |
                                                     ImGuiWindowFlags_NoDocking);
+    ImGui::PopStyleVar();
     ImGui::PopStyleColor();
     if (visible)
     {
@@ -858,6 +862,7 @@ void HDRViewApp::draw_command_palette(bool &open)
                 ImCmd::DestroyContext();
             }
             ImCmd::CreateContext();
+            can_go_back = false;
             ImCmd::SetStyleFont(ImCmdTextType_Regular, m_sans_regular);
             ImCmd::SetStyleFont(ImCmdTextType_Highlight, m_sans_bold);
             ImCmd::SetStyleFlag(ImCmdTextType_Highlight, ImCmdTextFlag_Underline, true);
@@ -931,6 +936,8 @@ void HDRViewApp::draw_command_palette(bool &open)
             // set background color. This is a two-step command, or three-step if custom color is chosen
             static int  set_background_last_used = 0;
             static bool first_frame_bg           = true;
+            // the picker edits a copy, so leaving the step without applying it changes nothing
+            static float4 picked_bg_color;
             ImCmd::AddCommand(
                 {{"Set background color", "background", "bg color", "change background"},
                  []()
@@ -944,9 +951,8 @@ void HDRViewApp::draw_command_palette(bool &open)
                      if (selected_option == 4)
                      {
                          // Custom color - show color picker widget
-                         first_frame_bg = true;
-                         // Save current color for cancel
-                         static float4 previous_bg_color;
+                         first_frame_bg  = true;
+                         picked_bg_color = m_bg_color;
 
                          ImCmd::PromptWidget(
                              [this]() -> bool
@@ -959,8 +965,6 @@ void HDRViewApp::draw_command_palette(bool &open)
                                  // the picker)
                                  if (first_frame_bg)
                                  {
-                                     // Save current color for cancel
-                                     previous_bg_color = m_bg_color;
                                      // The picker has: SV square, Hue bar, then R,G,B inputs
                                      // Skip to the R input (typically offset 0 or 2 depending on whether square/hue are
                                      // focusable)
@@ -979,26 +983,12 @@ void HDRViewApp::draw_command_palette(bool &open)
                                  float picker_width = available - spacing - (square_sz * 3);
 
                                  ImGui::SetNextItemWidth(picker_width);
-                                 ImGui::ColorPicker4("##Custom background color", (float *)&m_bg_color,
+                                 ImGui::ColorPicker4("##Custom background color", (float *)&picked_bg_color,
                                                      ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float |
                                                          ImGuiColorEditFlags_NoAlpha,
-                                                     (float *)&previous_bg_color);
+                                                     (float *)&m_bg_color);
 
-                                 //  ImGui::Spacing();
-                                 bool applied = false;
-
-                                 // Also allow Enter key to apply
-                                 if (ImGui::IsKeyPressed(ImGuiKey_Enter) && !ImGui::IsItemActive())
-                                     applied = true;
-
-                                 // Cancel restores previous color
-                                 if (ImGui::IsKeyPressed(ImGuiKey_Escape))
-                                 {
-                                     m_bg_color = previous_bg_color;
-                                     applied    = true; // Close the widget
-                                 }
-
-                                 return applied;
+                                 return ImGui::IsKeyPressed(ImGuiKey_Enter) && !ImGui::IsItemActive();
                              },
                              "Use the color picker or type RGB values. Press Enter to apply or Escape to cancel.");
                      }
@@ -1012,7 +1002,8 @@ void HDRViewApp::draw_command_palette(bool &open)
                  [this]()
                  {
                      // Only called when custom color is accepted
-                     m_bg_mode = BackgroundMode_Custom_Color;
+                     m_bg_mode  = BackgroundMode_Custom_Color;
+                     m_bg_color = picked_bg_color;
                      spdlog::info("Background color set to: ({:.3f}, {:.3f}, {:.3f})", m_bg_color.x, m_bg_color.y,
                                   m_bg_color.z);
                  },
@@ -1049,9 +1040,6 @@ void HDRViewApp::draw_command_palette(bool &open)
                                            const bool entered = ImGui::InputInt(
                                                "Port", &port, 0, 0,
                                                ImGuiInputTextFlags_CharsDecimal | ImGuiInputTextFlags_EnterReturnsTrue);
-
-                                           if (ImGui::IsKeyPressed(ImGuiKey_Escape))
-                                               return true; // dismissed; the port is unchanged
 
                                            if (!entered)
                                                return false;
@@ -1193,18 +1181,37 @@ void HDRViewApp::draw_command_palette(bool &open)
 
         bool prev_clicked = false, next_clicked = false, use_clicked = false, esc_clicked = false;
 
-        if (ImGui::BeginTable("PaletteHelp", 3, ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_ContextMenuInBody))
+        // Backspace goes back unless there is text for it to delete. We check this before the palette's text field
+        // processes the key, and ignore key repeats, so holding the key to clear a field does not go back.
+        const auto *text_field = ImGui::GetInputTextState(ImGui::GetActiveID());
+        bool back_clicked      = ImGui::IsKeyPressed(ImGuiKey_Backspace, false) && !(text_field && text_field->TextLen);
+
+        if (ImGui::BeginTable("PaletteHelp", can_go_back ? 4 : 3,
+                              ImGuiTableFlags_SizingStretchSame | ImGuiTableFlags_ContextMenuInBody))
         {
+            if (can_go_back)
+                ImGui::TableSetupColumn("navigate", ImGuiTableColumnFlags_WidthFixed);
             ImGui::TableNextColumn();
             prev_clicked = ImGui::Button(ICON_MY_ARROW_UP);
             ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
             next_clicked = ImGui::Button(ICON_MY_ARROW_DOWN);
-            ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
-            ImGui::Text("to navigate");
+            // the button that goes back takes this label's space
+            if (!can_go_back)
+            {
+                ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
+                ImGui::Text("to navigate");
+            }
 
             ImGui::TableNextColumn();
             ImGui::AlignCursor(HelloImGui::EmSize(5.f), 0.5f);
             use_clicked = ImGui::Button(ICON_MY_KEY_RETURN " to use", HelloImGui::EmToVec2(5.f, 0.f));
+
+            if (can_go_back)
+            {
+                ImGui::TableNextColumn();
+                ImGui::AlignCursor(HelloImGui::EmSize(7.f), 0.5f);
+                back_clicked |= ImGui::Button(ICON_MY_KEY_BACKSPACE " to go back", HelloImGui::EmToVec2(7.f, 0.f));
+            }
 
             ImGui::TableNextColumn();
             ImGui::AlignCursor(HelloImGui::EmSize(7.f), 1.f);
@@ -1223,7 +1230,10 @@ void HDRViewApp::draw_command_palette(bool &open)
                 ImCmd::FocusNextItem();
             else if (ImGui::IsKeyPressed(ImGuiKey_Enter) || use_clicked)
                 ImCmd::Submit();
+            else if (back_clicked)
+                ImCmd::GoBack();
         }
+        can_go_back = ImCmd::CanGoBack();
 
         ImCmd::EndCommandPalette();
 
