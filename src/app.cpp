@@ -59,6 +59,34 @@ void init_hdrview(optional<float> exposure, optional<float> gamma, optional<bool
 
 HDRViewApp *hdrview() { return g_hdrview; }
 
+/// The menu for the background's color, which a right click beside the image opens.
+static void draw_background_menu(const HDRViewApp &app, BackgroundMode &mode, float4 &color)
+{
+    const float2 mouse   = app.vp_pos_at_app_pos(ImGui::GetIO().MousePos);
+    const auto   covered = [&](const ConstImagePtr &img)
+    {
+        if (!img)
+            return false;
+        const Box2f  display{img->display_window};
+        const float2 pixel = app.pixel_at_vp_pos(mouse, display);
+        return display.contains(pixel) || Box2f{img->data_window}.contains(pixel);
+    };
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Right) && app.mouse_over_viewport() && !covered(app.current_image()) &&
+        !covered(app.reference_image()))
+        ImGui::OpenPopup("##BackgroundMenu");
+    if (!ImGui::BeginPopup("##BackgroundMenu"))
+        return;
+
+    ImGui::SeparatorText("Background");
+    for (BackgroundMode m = 0; m < BackgroundMode_COUNT; ++m)
+        if (ImGui::MenuItem(background_mode_names()[m].c_str(), nullptr, mode == m))
+            mode = m;
+    ImGui::SetNextItemWidth(EmSize(14));
+    if (ImGui::ColorEdit3("##Custom background color", &color.x, ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_Float))
+        mode = BackgroundMode_Custom_Color;
+    ImGui::EndPopup();
+}
+
 const char *mouse_mode_action_name(MouseMode m)
 {
     return hdrview()->toolbox()[m].info().name.c_str();
@@ -737,6 +765,7 @@ void HDRViewApp::setup_frame_callbacks()
         for (const auto &tool : m_toolbox.tools) action(tool->info().name).icon = tool->info().icon;
         ToolContext ctx = tool_context();
         annotate_tool(m_toolbox).frame(ctx);
+        draw_background_menu(*this, m_bg_mode, m_bg_color);
 
         // recompute toolbar height in case the font size was changed
         // this is require because HelloImGui decided to specify toolbar sizes in Ems, but we want the padding and size

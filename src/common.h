@@ -431,6 +431,7 @@ std::string                     indent(std::string_view input, bool also_indent_
 std::string                     add_line_numbers(std::string_view input);
 const std::vector<std::string> &channel_names();
 const std::vector<std::string> &blend_mode_names();
+const std::vector<std::string> &background_mode_names(); // indexed by BackgroundMode
 
 /**
     @brief Finds the index of the next element matching a given criterion in a vector.

@@ -2,7 +2,7 @@
     \author Wojciech Jarosz
 
     View-menu actions (zoom, the toggles, the exposure and gamma steps, the tonemap reset) and the toolbar's
-    exposure slider, the status bar's log button, and hiding all windows.
+    exposure slider, the status bar's log button, hiding all windows, and the background's menu.
 */
 
 #include "app.h"
@@ -310,6 +310,61 @@ void RegisterTests_View(ImGuiTestEngine *engine)
                 IM_CHECK(others_are(true));
                 IM_CHECK_EQ(highlights->isVisible, open);
             }
+    };
+
+    // A right click beside the image opens the background's menu, except on an annotation, which has its own
+    t           = IM_REGISTER_TEST(engine, "view", "a right click on the background changes its color");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        IM_CHECK_RETV(load_fixture(ctx), );
+        auto                *app   = hdrview();
+        const auto           img   = app->current_image();
+        const float2         size  = app->viewport_size();
+        const float2         empty = app->app_pos_at_vp_pos(size - 30.f);
+        const BackgroundMode mode  = app->background_mode();
+        const float          red   = app->background_color().x;
+
+        const auto right_click = [&](float2 at)
+        {
+            ctx->MouseMoveToPos(ImVec2(at));
+            ctx->MouseClick(ImGuiMouseButton_Right);
+            ctx->Yield(2);
+        };
+        const auto is_open = [&](const char *item)
+        { return ctx->ItemExists((std::string("//$FOCUSED/") + item).c_str()); };
+
+        right_click(app->app_pos_at_pixel(float2(img->display_window.min) + 1.f));
+        IM_CHECK(!is_open("Light checker"));
+
+        right_click(empty);
+        ctx->ItemClick("//$FOCUSED/Light checker");
+        ctx->Yield(2);
+        IM_CHECK_EQ(app->background_mode(), int(BackgroundMode_Light_Checker));
+
+        right_click(empty);
+        ctx->ItemInputValue("//$FOCUSED/##Custom background color/##X", 0.75f);
+        ctx->Yield(2);
+        IM_CHECK_EQ(app->background_mode(), int(BackgroundMode_Custom_Color));
+        IM_CHECK_EQ(app->background_color().x, 0.75f);
+        ctx->ItemInputValue("//$FOCUSED/##Custom background color/##X", red);
+        const char *const names[] = {"Black", "White", "Dark checker", "Light checker", "Custom color"};
+        ctx->ItemClick((std::string("//$FOCUSED/") + names[mode]).c_str());
+        ctx->Yield(2);
+        IM_CHECK_EQ(app->background_mode(), mode);
+
+        auto        &tool = app->toolbox().mode;
+        const OnExit restore{[&tool, before = tool] { tool = before; }};
+        tool = MouseMode_Annotate;
+        Annotation line;
+        line.shape  = Annotation::Shape::Line;
+        line.points = {app->pixel_at_app_pos(empty - 20.f), app->pixel_at_app_pos(empty + 20.f)};
+        img->annotations.push_back(line);
+        ctx->Yield(2);
+        right_click(empty);
+        IM_CHECK(!is_open("Light checker"));
+        IM_CHECK(ImGui::IsPopupOpen("", ImGuiPopupFlags_AnyPopup));
+        ctx->KeyPress(ImGuiKey_Escape);
+        ctx->Yield(2);
     };
 
     // Filtering the options of a two-step command finds the option typed. The second theme is the default, so the

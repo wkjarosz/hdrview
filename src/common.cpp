@@ -186,6 +186,12 @@ const vector<string> &blend_mode_names()
     return names;
 }
 
+const vector<string> &background_mode_names()
+{
+    static const std::vector<std::string> names = {"Black", "White", "Dark checker", "Light checker", "Custom color"};
+    return names;
+}
+
 static inline int code_point_length(char first)
 {
     if ((first & 0xf8) == 0xf0)

@@ -942,13 +942,15 @@ void HDRViewApp::draw_command_palette(bool &open)
                 {{"Set background color", "background", "bg color", "change background"},
                  []()
                  {
-                     ImCmd::Prompt(
-                         vector<string>{"0: black", "1: white", "2: dark checker", "3: light checker", "4: custom..."});
+                     vector<string> options;
+                     for (const auto &name : background_mode_names())
+                         options.push_back(fmt::format("{}: {}", options.size(), name));
+                     ImCmd::Prompt(options);
                      ImCmd::SetNextCommandPaletteSearchBoxFocused();
                  },
                  [this](int selected_option)
                  {
-                     if (selected_option == 4)
+                     if (selected_option == BackgroundMode_Custom_Color)
                      {
                          // Custom color - show color picker widget
                          first_frame_bg  = true;

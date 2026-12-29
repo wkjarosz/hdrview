@@ -502,7 +502,8 @@ public:
     Box2i     &roi_live() { return m_roi_live; }
     Box2i     &roi() { return m_roi; }
     /// The color the viewport draws behind the image, for the edits that composite against it.
-    float4 background_color() const { return m_bg_color; }
+    float4         background_color() const { return m_bg_color; }
+    BackgroundMode background_mode() const { return m_bg_mode; }
 
     /// The image the last cut or copy stored, which paste writes back; null until one of them has run.
     ConstImagePtr clipboard() const { return m_clipboard; }
