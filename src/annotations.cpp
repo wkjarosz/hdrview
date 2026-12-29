@@ -248,6 +248,9 @@ const char *annotation_shape_name(Annotation::Shape shape)
     }
 }
 
+const char *annotation_shape_name(const Annotation &a)
+{ return a.shape == Annotation::Shape::Path && a.whole ? "Shape" : annotation_shape_name(a.shape); }
+
 Box2f Annotation::bounds() const
 {
     Box2f box;
@@ -272,7 +275,7 @@ std::string Annotation::display_label() const
         return label;
     if (shape == Shape::Text && !text.empty())
         return text;
-    return boxed() && shape == Shape::Path ? "Shape" : annotation_shape_name(shape);
+    return annotation_shape_name(*this);
 }
 
 namespace

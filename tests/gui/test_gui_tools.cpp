@@ -752,29 +752,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
 
         for (int theme = Theme::LIGHT_THEME; theme < ImGuiTheme::ImGuiTheme_Count; ++theme)
         {
-            on_main_thread(ctx,
-                           [theme]
-                           {
-                               // the saved settings name the theme, which loading them restores
-                               Theme saved, loaded;
-                               saved.set(theme);
-                               json j;
-                               saved.save(j);
-                               loaded.load(j);
-                               if (!(loaded == theme))
-                                   errors += std::string(saved.name()) + " loads as " + loaded.name() + "\n";
-                               // every theme has some color to use as its accent
-                               const ImVec4 c = ImGui::AccentColor();
-                               if (std::max({c.x, c.y, c.z}) - std::min({c.x, c.y, c.z}) < 0.05f)
-                                   errors += std::string(saved.name()) + " has a gray accent\n";
-                               // the blue theme also loads by its shorter name
-                               if (theme == Theme::DARK_THEME)
-                               {
-                                   loaded.load(json{{"theme", "HDRView dark"}});
-                                   if (!(loaded == theme))
-                                       errors += std::string("HDRView dark loads as ") + loaded.name() + "\n";
-                               }
-                           });
+            on_main_thread(ctx, [theme] { Theme{}.set(theme); });
             for (int mode = 0; mode < MouseMode_COUNT; ++mode)
             {
                 app->toolbox().select(mode);

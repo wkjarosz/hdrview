@@ -1171,12 +1171,8 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
                 const bool to_shape = a.has_anchors();
                 if (ImGui::FlatButton(to_shape ? ICON_MY_SHAPE_WHOLE : ICON_MY_SHAPE_PATH, false, icon_sz))
                 {
-                    if (to_shape)
-                        a.whole = true;
-                    else
-                        a = to_path(a);
-                    m_pen = {};
                     set_active(i, ctx.edit.image);
+                    command(to_shape ? "Convert path to shape" : "Convert annotation to path").run(ctx);
                 }
                 ImGui::SetItemTooltip("%s", to_shape ? "Make this a resizable and rotatable shape."
                                                      : "Make this a path with editable anchors and handles.");

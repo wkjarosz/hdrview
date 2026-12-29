@@ -10,10 +10,13 @@
 #include "image.h"
 #include "imgui_ext.h"
 #include "test_gui_registry.h"
+#include "theme.h"
 
 #include <hello_imgui/hello_imgui.h>
+#include <hello_imgui/hello_imgui_theme.h>
 #include <spdlog/spdlog.h>
 
+#include <algorithm>
 #include <cmath>
 #include <string>
 #include <vector>
@@ -201,6 +204,40 @@ void RegisterTests_View(ImGuiTestEngine *engine)
         ctx->SetRef("##Top_2123243");
         ctx->ItemInputValue("##ExposureSlider", target_exposure);
         IM_CHECK_EQ(hdrview()->exposure(), target_exposure);
+    };
+
+    // Every theme loads from its saved name and has some color to use as its accent.
+    t           = IM_REGISTER_TEST(engine, "view", "every theme loads by its name and has an accent color");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        std::string errors;
+        on_main_thread(ctx,
+                       [&errors]
+                       {
+                           const ImGuiStyle style      = ImGui::GetStyle();
+                           const auto       check_name = [&errors](const std::string &name, const json &j, int theme)
+                           {
+                               Theme loaded;
+                               loaded.load(j);
+                               if (!(loaded == theme))
+                                   errors += name + " loads as " + loaded.name() + "\n";
+                           };
+                           for (int theme = Theme::LIGHT_THEME; theme < ImGuiTheme::ImGuiTheme_Count; ++theme)
+                           {
+                               Theme saved;
+                               saved.set(theme);
+                               json j;
+                               saved.save(j);
+                               check_name(saved.name(), j, theme);
+                               const ImVec4 c = ImGui::AccentColor();
+                               if (std::max({c.x, c.y, c.z}) - std::min({c.x, c.y, c.z}) < 0.05f)
+                                   errors += std::string(saved.name()) + " has a gray accent\n";
+                           }
+                           // the blue theme also loads by its shorter name
+                           check_name("HDRView dark", json{{"theme", "HDRView dark"}}, Theme::DARK_THEME);
+                           ImGui::GetStyle() = style;
+                       });
+        IM_CHECK_STR_EQ(errors.c_str(), "");
     };
 
     // The status bar's log button shows and hides the Log window, and an unseen warning beside it opens the window

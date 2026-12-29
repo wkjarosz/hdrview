@@ -1136,6 +1136,9 @@ TEST_CASE("A rotated shape is drawn, hit, resized and converted where its rotati
         return center + float2{std::cos(by) * d.x - std::sin(by) * d.y, std::sin(by) * d.x + std::cos(by) * d.y};
     };
 
+    // the handle across the box from handle k
+    const auto opposite = [](int k) { return k < 4 ? (k + 2) % 4 : 4 + (k - 2) % 4; };
+
     std::vector<Annotation> samples;
     for (auto shape : all_shapes())
     {
@@ -1186,9 +1189,8 @@ TEST_CASE("A rotated shape is drawn, hit, resized and converted where its rotati
         for (int i = 0; i < 8; ++i)
         {
             CAPTURE(i);
-            const auto opposite = [](int k) { return k < 4 ? (k + 2) % 4 : 4 + (k - 2) % 4; };
-            Annotation b        = a;
-            int        index    = i;
+            Annotation b     = a;
+            int        index = i;
             for (float2 to : {h[i] + float2{5.f, 3.f}, float2{300.f, 250.f}, float2{-200.f, -150.f}})
             {
                 index = move_annotation_handle(b, index, to, x);
@@ -1205,14 +1207,13 @@ TEST_CASE("A rotated shape is drawn, hit, resized and converted where its rotati
         for (int i = 0; i < 8; ++i)
         {
             CAPTURE(i);
-            const int    opposite = i < 4 ? (i + 2) % 4 : 4 + (i - 2) % 4;
-            const float2 out      = h[i] - h[opposite];
+            const float2 out = h[i] - h[opposite(i)];
             for (float2 aside : {float2{0.f}, float2{7.f, -4.f}})
             {
                 Annotation b = a;
                 CHECK(drag_annotation_handle(b, i, out + aside, x, true) == i);
                 REQUIRE(annotation_handles(b, after, x) == 8);
-                CHECK(length(after[opposite] - h[opposite]) < 0.05f);
+                CHECK(length(after[opposite(i)] - h[opposite(i)]) < 0.05f);
                 const float2 grown = b.bounds().size() / (hi - lo);
                 CHECK(grown.x == doctest::Approx(grown.y).epsilon(1e-3));
                 if (aside == float2{0.f})

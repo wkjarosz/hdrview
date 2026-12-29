@@ -164,6 +164,8 @@ const std::vector<AnnotationFace> &annotation_font_faces();
 
 /// Human-readable name for \p shape, as the panel and the shape picker show it.
 const char *annotation_shape_name(Annotation::Shape shape);
+/// The name of \p a's shape, or "Shape" for a path that is edited as a whole.
+const char *annotation_shape_name(const Annotation &a);
 
 /// Flatten every visible annotation of \p annotations, in order, so later ones draw over earlier ones.
 std::vector<VgCommand> to_vg_commands(const std::vector<Annotation> &annotations, float scale);

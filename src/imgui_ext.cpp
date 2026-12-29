@@ -362,8 +362,9 @@ string TruncatedText(const string &text, const string &icon, bool keep_tail, con
     return (cut == begin ? text : ellipsis + string(cut, end)) + suffix;
 };
 
+/// The relative luminance of an sRGB-encoded color.
 static float Luminance(const ImVec4 &c)
-{ return 0.2126f * std::pow(c.x, 2.2f) + 0.7152f * std::pow(c.y, 2.2f) + 0.0722f * std::pow(c.z, 2.2f); }
+{ return dot(sRGB_to_linear(float3{c.x, c.y, c.z}), float3{0.2126f, 0.7152f, 0.0722f}); }
 
 /// The contrast ratio of two opaque colors as WCAG defines it, from 1 to 21.
 static float Contrast(const ImVec4 &a, const ImVec4 &b)
