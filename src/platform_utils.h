@@ -14,8 +14,11 @@ void        show_in_file_manager(const char *filename);
 */
 ///@{
 #if defined(__APPLE__) || defined(__EMSCRIPTEN__)
+constexpr bool k_reads_trackpad_pinch = true;
 /// Listen for pinches, and pass each one to add_trackpad_pinch(); call once, after the window exists.
 void install_trackpad_pinch();
+#else
+constexpr bool k_reads_trackpad_pinch = false;
 #endif
 /// Record that the fingers spread by the factor \p scale; main thread only.
 void add_trackpad_pinch(float scale);

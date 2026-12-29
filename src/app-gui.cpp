@@ -1391,13 +1391,13 @@ void HDRViewApp::draw_about_dialog(bool &open)
 
                 ImGui::TextUnformatted("Many commands and their keyboard shortcuts are also listed in the menu bar.");
 
+                const bool pans = m_toolbox.scroll_pans;
                 ImGui::TextUnformatted(
-                    m_toolbox.scroll_pans ? "Additionally, left-click+drag or scrolling will pan the image view, and "
-                                            "pinching will zoom in "
-                                            "and out. The zoom tool's options can make scrolling zoom instead."
-                                          : "Additionally, left-click+drag will pan the image view, and scrolling the "
-                                            "mouse/pinching will "
-                                            "zoom in and out. The zoom tool's options can make scrolling pan instead.");
+                    fmt::format("Additionally, left-click+drag or {} will pan the image view, and {}{} "
+                                "will zoom in and out. The zoom tool's options can swap the two kinds "
+                                "of scrolling.",
+                                pans ? "scrolling" : "Shift+scrolling", pans ? "Shift+scrolling" : "scrolling",
+                                k_reads_trackpad_pinch ? " or pinching" : ""));
 
                 ImGui::Spacing();
                 ImGui::PopTextWrapPos();
