@@ -1785,8 +1785,7 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                        0,
                        [this, n]()
                        {
-                           auto img               = current_image();
-                           img->selected_group    = img->nth_visible_group_index(mod(n - 1, 10));
+                           set_current_group(m_current, current_image()->nth_visible_group_index(mod(n - 1, 10)));
                            m_scroll_to_next_frame = 0.5f;
                        },
                        [this, n]()
@@ -1939,8 +1938,9 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    ImGuiInputFlags_Repeat,
                    [this]()
                    {
-                       auto img               = current_image();
-                       img->selected_group    = img->next_visible_group_index(img->selected_group, Direction_Forward);
+                       auto img = current_image();
+                       set_current_group(m_current,
+                                         img->next_visible_group_index(img->selected_group, Direction_Forward));
                        m_scroll_to_next_frame = 1.f;
                    },
                    [this]() { return current_image() != nullptr; }});
@@ -1950,8 +1950,9 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    ImGuiInputFlags_Repeat,
                    [this]()
                    {
-                       auto img               = current_image();
-                       img->selected_group    = img->next_visible_group_index(img->selected_group, Direction_Backward);
+                       auto img = current_image();
+                       set_current_group(m_current,
+                                         img->next_visible_group_index(img->selected_group, Direction_Backward));
                        m_scroll_to_next_frame = 0.f;
                    },
                    [this]() { return current_image() != nullptr; }});

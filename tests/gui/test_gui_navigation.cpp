@@ -112,6 +112,35 @@ void RegisterTests_Navigation(ImGuiTestEngine *engine)
         IM_CHECK_EQ(hdrview()->current_image_index(), 1);
     };
 
+    // The displayed group is the only one selected after each step, since commands act on the selected groups
+    t           = IM_REGISTER_TEST(engine, "navigation", "the selection follows the displayed channel group");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        load_both_fixtures(ctx);
+        auto *app = hdrview();
+        app->set_current_image_index(0);
+        ctx->Yield(2);
+        ctx->MenuClick(("//##MainMenuBar/" + edit_menu_item("Ungroup channels")).c_str());
+        ctx->Yield(2);
+        const auto img = app->current_image();
+        const int  n   = int(img->groups.size());
+        IM_CHECK_GE(n, 3);
+        app->select_group_alone(0, 0);
+
+        const auto step = [&](const char *action, int group)
+        {
+            on_main_thread(ctx, [=] { app->action(action).callback(); });
+            IM_CHECK_EQ(img->selected_group, group);
+            const auto selected = app->selected_targets();
+            IM_CHECK_EQ(selected.size(), size_t(1));
+            IM_CHECK(selected[0] == std::make_pair(0, group));
+        };
+        step("Go to next channel group", 1);
+        step("Go to next channel group", 2);
+        step("Go to previous channel group", 1);
+        step("Go to channel group 3", 2);
+    };
+
     t           = IM_REGISTER_TEST(engine, "navigation", "shift_click_toggles_reference_group_off");
     t->TestFunc = [](ImGuiTestContext *ctx)
     {
