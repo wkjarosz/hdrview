@@ -236,6 +236,8 @@ void RegisterTests_View(ImGuiTestEngine *engine)
                            }
                            // the blue theme also loads by its shorter name
                            check_name("HDRView dark", json{{"theme", "HDRView dark"}}, Theme::DARK_THEME);
+                           // a settings file may name a theme that only another version has
+                           check_name("An unknown theme", json{{"theme", "No such theme"}}, Theme::DARK_THEME);
                            ImGui::GetStyle() = style;
                        });
         IM_CHECK_STR_EQ(errors.c_str(), "");

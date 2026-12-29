@@ -535,10 +535,10 @@ void Theme::load(json j)
     spdlog::info("Restoring theme: '{}'", name);
     if (name == "HDRView dark") // another name for the blue one
         name = Theme::name(DARK_THEME);
-    int ours = LIGHT_THEME;
-    while (ours < 0 && name != Theme::name(ours)) ++ours;
-    if (ours < 0)
-        theme = ours;
+    int named = LIGHT_THEME;
+    while (named < ImGuiTheme::ImGuiTheme_Count && name != Theme::name(named)) ++named;
+    if (named < ImGuiTheme::ImGuiTheme_Count)
+        theme = named;
     else if (name == "Custom")
     {
         theme = CUSTOM_THEME;
@@ -639,7 +639,11 @@ void Theme::load(json j)
         }
     }
     else
-        theme = GetRunnerParams()->imGuiWindowParams.tweakedTheme.Theme = ImGuiTheme::ImGuiTheme_FromName(name.c_str());
+    {
+        // the settings may come from a version of HDRView with other themes
+        theme = DARK_THEME;
+        spdlog::warn("Unknown theme '{}'; using '{}' instead.", name, Theme::name(theme));
+    }
 
     apply(theme);
 }
