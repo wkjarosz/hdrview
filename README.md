@@ -18,7 +18,8 @@ Most image viewers are built to display and browse images. You can of course do 
 - Blue-noise dithering matched to the bit depth of the display or of the file being written, which keeps smooth gradients from banding.
 - A highlight rolloff for content brighter than the display: BT.2390's, to SDR white or to the display's peak, following its headroom as it changes.
 - Shadow and highlight clip warnings via zebra striping, with adjustable thresholds.
-- Continuous zoom from 1:100 to 512:1, fit-to-display-window / data-window / selection, and mirroring the view horizontally and vertically.
+- Continuous zoom from 1:100 to 512:1 with the scroll wheel, a zoom tool, or a trackpad pinch (macOS and web), and mirroring the view horizontally and vertically.
+- Fit or fill the view with the display window, data window, or selection, once or automatically as the window changes size.
 
 A smooth gradient on an SDR display, with dithering off and on, each brightened 3× after being saved as 8-bit so the one-step bands are easier to see:
 
@@ -47,9 +48,10 @@ On an HDR display this means finer precision (less banding) and brighter whites 
 **Inspection**
 - A pixel grid and per-pixel numeric readouts, drawn over the image once you zoom in far enough.
 - Watched pixels: pin any number of probes and read current, reference, and composite values at each.
+- A ruler for measuring distances and angles.
 - Rectangular selections, with statistics (min/max/average/std. dev., and counts of NaNs and infinities) computed over just the selection.
 - A histogram with linear, sRGB, asinh, and symlog axis scales.
-- Annotations: draw rectangles, ellipses, lines, arrows, freehand scribbles, and text over an image to mark up what you are looking at. They are view state and never rasterized into the pixels, so they can be drawn over an image a renderer is still writing to.
+- Annotations: draw rectangles, ellipses, lines, arrows, freehand scribbles, Bézier paths, and text over an image to mark up what you are looking at. They are stored apart from the pixels, so they can be drawn over an image a renderer is still writing to, and you can rasterize them into the image when you want to.
 
 ![Per-pixel values at high zoom, beside the Colorspace panel](resources/screenshot-inspect.jpg)
 
@@ -69,6 +71,8 @@ Below, the two views of a stereo EXR are subtracted from one another and the sig
 - Channel and layer surgery: flattening, grouping and ungrouping, and deleting a channel group.
 - Mipmap generation.
 - Any of these can be confined to the current selection (see image below where a Gaussian blur is applied to a rectangular selection), and all of them are undoable: the History panel (bottom right) lists the full undo/redo stack.
+- Paint tools: a brush, eraser, clone stamp, lines, and gradients, with foreground and background colors that the eyedropper can pick from the image. They paint in floating point, so colors can be brighter than white.
+- Copy and paste, within HDRView and with other applications, in HDR where the platform and the other application support it.
 
 ![A blur applied to a rectangular selection, beside the History panel listing the edit steps](resources/screenshot-editing.jpg)
 
@@ -86,6 +90,7 @@ Below, the two views of a stereo EXR are subtracted from one another and the sig
 - Sessions (`.hsess`) save the image list, view state, and any annotations; an exported session *bundle* zips the images with it, so it can be handed to someone else or opened in the web build.
 - Step through the image list like a flipbook at an adjustable frame rate.
 - A Log window with controllable severity levels and filtering.
+- Light and dark themes, including ones modeled on Blender and Modo.
 - Extensive keyboard shortcuts, and a VS Code/Atom/Sublime Text-style command palette (`Ctrl`/`Cmd+Shift+P`) allowing you to find any command with keyboard-based fuzzy searching:
 
 ![The command palette over an image marked up with an arrow, a caption and a freehand circle, with the Annotations panel listing them and the Log window below the viewport](resources/screenshot-command-palette.jpg)
@@ -157,7 +162,10 @@ HDRView [OPTIONS] [IMAGES...]
 | `-g`, `--gamma FLOAT` | Gamma for exposure+gamma tonemapping |
 | `--dither` / `--no-dither` | Dithering when converting to LDR (default on) |
 | `--sdr` | Force standard dynamic range output |
-| `-v`, `--verbosity INT` | Log threshold, 0 (trace) to 6 (off); default 2 (info) |
+| `--listen` | Accept live images from renderers over tev's protocol, from this machine only |
+| `--ipc-port INT` | Port for `--listen` (default 14158, the same as tev's) |
+| `-v`, `--verbosity INT` | Log threshold, 0 (trace) to 6 (off); defaults to the saved threshold, or else 2 (info) |
+| `--reset-settings` | Start from the default settings, deleting the saved ones |
 | `--apple-keys` / `--non-apple-keys` | Whether shortcuts use Cmd or Ctrl |
 | `--version` | Print the version, build timestamp, and rendering backend |
 | `-h`, `--help` | Print the full help text |
