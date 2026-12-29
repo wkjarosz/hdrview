@@ -2364,6 +2364,9 @@ if(HDRVIEW_BUILD_GUI_TESTS AND NOT EMSCRIPTEN)
     tests/gui/test_gui_info.cpp
     tests/gui/test_gui_screenshots.cpp
   )
+  if(HELLOIMGUI_HAS_METAL)
+    target_sources(hdrview_gui_tests PRIVATE tests/gui/metal_capture.mm)
+  endif()
   hdrview_setup_target(hdrview_gui_tests)
   # it draws through the same compiled shaders as HDRView, so building it alone has to regenerate them too
   if(HDRVIEW_SOKOL_SHDC_TARGETS)
