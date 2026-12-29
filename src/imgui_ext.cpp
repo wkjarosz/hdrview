@@ -376,7 +376,7 @@ static float Contrast(const ImVec4 &a, const ImVec4 &b)
 ImVec4 ReadableColor(const ImVec4 &color, const ImVec4 &background, const ImVec4 &text)
 {
     ImVec4 mix = color;
-    for (int i = 1; i <= 16 && Contrast(mix, background) < 3.f; ++i) mix = ImLerp(color, text, i / 16.f);
+    for (int i = 1; i <= 16 && Contrast(mix, background) < 2.25f; ++i) mix = ImLerp(color, text, i / 16.f);
     return mix;
 }
 

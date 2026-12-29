@@ -93,7 +93,7 @@ void SetLogVerbosity(spdlog::level::level_enum level);
 // icon representing a given spdlog level, from the app's active icon set
 const char *LogLevelIcon(spdlog::level::level_enum level);
 
-/// \p color, or if its contrast with \p background is below 3 to 1, a mix with \p text that reaches that.
+/// \p color, or if its contrast with \p background is below 2.25 to 1, a mix with \p text that reaches that.
 ImVec4 ReadableColor(const ImVec4 &color, const ImVec4 &background, const ImVec4 &text);
 
 ImVec2 IconSize();
