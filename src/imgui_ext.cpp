@@ -644,7 +644,7 @@ bool DrawMarquee(ImDrawList *draw_list, const Box2f &rect, float offset, float h
     // crawl along x + y on the top and right edges, and against it on the bottom and left ones, so clockwise overall.
     const float2 top_right[]   = {corners[0], corners[1], corners[2]},
                  bottom_left[] = {corners[2], corners[3], corners[0]};
-    const auto   start = [](const float2 &p) { return float(std::fmod(double(p.x) + double(p.y), 2.0 * dash)); };
+    const auto   start = [&](const float2 &p) { return float(std::fmod(double(p.x) + double(p.y), 2.0 * dash)); };
     bool         visible =
         AddDashedPolyline(draw_list, top_right, 3, IM_COL32_WHITE, false, thickness, dash, offset - start(corners[0]));
     visible |= AddDashedPolyline(draw_list, bottom_left, 3, IM_COL32_WHITE, false, thickness, dash,
