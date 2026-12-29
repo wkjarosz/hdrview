@@ -148,6 +148,9 @@ public:
     */
     static int max_size();
 
+    /// Whether 32-bit float textures can use trilinear interpolation, which WebGL supports only through extensions.
+    static bool supports_float_mipmaps();
+
 #if defined(HELLOIMGUI_HAS_OPENGL)
     uint32_t texture_handle() const { return m_texture_handle; }
     uint32_t renderbuffer_handle() const { return m_renderbuffer_handle; }

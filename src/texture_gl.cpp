@@ -9,6 +9,10 @@
 
 #include <spdlog/spdlog.h>
 
+#if defined(__EMSCRIPTEN__)
+#include <emscripten/html5_webgl.h>
+#endif
+
 #if !defined(GL_HALF_FLOAT)
 #define GL_HALF_FLOAT 0x140B
 #endif
@@ -270,6 +274,22 @@ void Texture::resize(const int2 &size)
         return;
     m_size = size;
     upload(nullptr);
+}
+
+bool Texture::supports_float_mipmaps()
+{
+#if defined(__EMSCRIPTEN__)
+    // the first extension allows linear filtering, and glGenerateMipmap() also needs a renderable format
+    static const bool s_supported = []
+    {
+        const auto context = emscripten_webgl_get_current_context();
+        return emscripten_webgl_enable_extension(context, "OES_texture_float_linear") &&
+               emscripten_webgl_enable_extension(context, "EXT_color_buffer_float");
+    }();
+    return s_supported;
+#else
+    return true;
+#endif
 }
 
 int Texture::max_size()
