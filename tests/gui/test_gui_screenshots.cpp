@@ -3,9 +3,8 @@
 
     Authoring tool, not a regression test: drives the app into each state the README illustrates and saves
     a PNG of the frame. Registers nothing without HDRVIEW_SCREENSHOT_DIR, so an ordinary ctest run never
-    sees it; resources/regenerate-screenshots.sh is the entry point. Capture goes through hello_imgui's
-    test-engine ScreenCaptureFunc, which it installs only under `#ifdef HELLOIMGUI_HAS_OPENGL`, so this
-    works on the OpenGL backends (Linux, Windows) and not on macOS's Metal one.
+    sees it; resources/regenerate-screenshots.sh is the entry point. Capture goes through the test engine's
+    ScreenCaptureFunc, which HDRViewApp::enable_gui_test_engine() sets on OpenGL and metal_capture.mm on Metal.
 
     The subjects come from HDRVIEW_SCREENSHOT_IMAGES (a `:`-separated list of files and directories, first
     entry the one the shots are of) and HDRVIEW_SCREENSHOT_DIFF_IMAGE (the multi-view file the comparison
@@ -16,11 +15,17 @@
 #include "image.h"
 #include "imgui_ext.h"
 #include "test_gui_registry.h"
+#include "theme.h"
 
 #include "imgui_test_engine/imgui_te_context.h"
 #include "imgui_test_engine/imgui_te_engine.h"
+#include <hello_imgui/hello_imgui.h>
 
 #include "test_gui_support.h"
+
+#if defined(HELLOIMGUI_HAS_METAL)
+#include "metal_capture.h"
+#endif
 
 #include <algorithm>
 #include <cmath>
@@ -127,12 +132,11 @@ std::string dither_subject()
     return v.empty() ? std::string{} : v.front();
 }
 
-/// Saves the whole frame, or just `rect` of it, to `<HDRVIEW_SCREENSHOT_DIR>/<name>.png`.
-/**
-    Names no capture windows: with none, the capture tool takes the main viewport's rect as-is, or `rect` if
-    one is given, in app positions.
-*/
-void capture(ImGuiTestContext *ctx, const char *name, ImRect rect = {})
+/// The file a shot is saved to, `<HDRVIEW_SCREENSHOT_DIR>/<name>.png`.
+std::string shot_file(const std::string &name) { return (output_dir() / (name + ".png")).string(); }
+
+/// Waits until the frame shows the current state of the app.
+void settle(ImGuiTestContext *ctx)
 {
     // the statistics panel is in every one of these pictures, and its numbers are computed off the main
     // thread: photographed mid-recompute it shows the inf/-inf it holds before any pixel has been counted
@@ -140,20 +144,49 @@ void capture(ImGuiTestContext *ctx, const char *name, ImRect rect = {})
     {
         auto &group = img->groups[img->selected_group];
         for (int c = 0; c < group.num_channels; ++c)
-            wait_for_stats(ctx, img->channels[group.channels[c]],
-                           [](const PixelStats *s) { return s->settings.roi == hdrview()->roi(); });
+            wait_for_stats(
+                ctx, img->channels[group.channels[c]], [&img](const PixelStats *s)
+                { return s->settings.roi == hdrview()->roi() && s->settings.content_version == img->content_version; });
     }
 
     // let the frame settle before the framebuffer is read back: a texture uploaded this frame, a panel that
     // resized, a popup still opening
     ctx->Yield(4);
+}
 
-    const std::string file = (output_dir() / (std::string(name) + ".png")).string();
+/// Saves the whole frame, or just `rect` of it.
+/**
+    Names no capture windows: with none, the capture tool takes the main viewport's rect as-is, or `rect` if
+    one is given, in app positions.
+*/
+void capture(ImGuiTestContext *ctx, const char *name, ImRect rect = {})
+{
+    settle(ctx);
+
+    const std::string file = shot_file(name);
     ctx->CaptureReset();
     // CaptureSetFilename() is compiled only for the Python bindings, so the path goes into the args
     ImStrncpy(ctx->CaptureArgs->InOutputFile, file.c_str(), IM_ARRAYSIZE(ctx->CaptureArgs->InOutputFile));
     ctx->CaptureArgs->InCaptureRect = rect;
     IM_CHECK(ctx->CaptureScreenshot(ImGuiCaptureFlags_HideMouseCursor));
+}
+
+/// Saves `rect` with every pixel of a Retina display, for a shot whose subject is small text.
+void capture_full_resolution(ImGuiTestContext *ctx, const std::string &name, ImRect rect)
+{
+#if defined(HELLOIMGUI_HAS_METAL)
+    // hide the simulated mouse cursor, as ImGuiCaptureFlags_HideMouseCursor does in capture()
+    const bool drew_cursor         = ImGui::GetIO().MouseDrawCursor;
+    ImGui::GetIO().MouseDrawCursor = false;
+    settle(ctx);
+    bool saved = false;
+    on_main_thread(ctx, [&] { saved = save_metal_frame(shot_file(name).c_str(), rect); });
+    ImGui::GetIO().MouseDrawCursor = drew_cursor;
+    IM_CHECK(saved);
+#else
+    // on OpenGL, HDRVIEW_SCREENSHOT_SCALE sets the resolution
+    capture(ctx, name.c_str(), rect);
+#endif
 }
 
 /// Starts routing log messages to the Log window, which one of the shots is of.
@@ -278,6 +311,14 @@ int2 busiest_pixel(const ConstImagePtr &img)
     return img->data_window.min + edge;
 }
 
+/// Selects one of our themes from the menu.
+void choose_theme(ImGuiTestContext *ctx, int theme)
+{
+    ctx->SetRef("##MainMenuBar");
+    ctx->MenuClick((std::string("Windows/Theme/") + Theme::name(theme)).c_str());
+    ctx->SetRef("");
+}
+
 /// Puts the app back into the state every shot starts from.
 /**
     Mostly undoing whatever the previous shots and the rest of the suite left set: they run in one process
@@ -301,6 +342,8 @@ void reset_view(ImGuiTestContext *ctx)
     // default-constructed Box2i is the inverted one, whose INT_MAX corners get displayed
     hdrview()->roi() = hdrview()->roi_live() = Box2i{int2{0}};
     hdrview()->toolbox().select(MouseMode_PanZoom);
+    hdrview()->toolbox().palette.columns = 2;
+    choose_theme(ctx, Theme::MODO_DARK_THEME);
 
     // the first subject is the one the shots are of; which image ends up current after a load is otherwise
     // down to the order the background loads landed in
@@ -330,6 +373,18 @@ void reset_view(ImGuiTestContext *ctx)
 
     ctx->WindowFocus("//Pixel statistics");
     ctx->MouseMoveToPos(hdrview()->app_pos_at_vp_pos(hdrview()->viewport_size() / 2.f));
+}
+
+/// Undoes every edit to the current image, since load_subjects() reloads only when the path list changes.
+void undo_all(ImGuiTestContext *ctx)
+{
+    while (hdrview()->current_image()->history.has_undo())
+    {
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuClick("Edit/Undo");
+        ctx->SetRef("");
+        ctx->Yield(2);
+    }
 }
 
 /// Centers the view on `pixel` at the given zoom.
@@ -404,6 +459,10 @@ void RegisterTests_Screenshots(ImGuiTestEngine *engine)
     if (!getenv("HDRVIEW_SCREENSHOT_DIR"))
         return; // an ordinary test run: register nothing
 
+#if defined(HELLOIMGUI_HAS_METAL)
+    install_metal_capture(ImGuiTestEngine_GetIO(engine));
+#endif
+
     // the whole app in its default layout, showing a file with enough structure to fill the Images panel,
     // and the Log window open under the viewport
     ImGuiTest *t = IM_REGISTER_TEST(engine, "screenshots", "overview");
@@ -422,6 +481,7 @@ void RegisterTests_Screenshots(ImGuiTestEngine *engine)
     {
         load_subjects(ctx);
         reset_view(ctx);
+        hdrview()->toolbox().palette.columns = 1; // so that one of the shots shows it
 
         ctx->SetRef("##MainMenuBar");
         ctx->MenuClick("View/Draw pixel grid");
@@ -433,8 +493,10 @@ void RegisterTests_Screenshots(ImGuiTestEngine *engine)
         zoom_to_pixel(hdrview()->viewport_size().y / 3.f,
                       chosen_zoom_pixel().value_or(busiest_pixel(hdrview()->current_image())));
         ctx->WindowFocus("//Colorspace");
+        // away from the Images panel, where the menu left the mouse over a row
+        ctx->MouseMoveToPos(hdrview()->app_pos_at_vp_pos(hdrview()->viewport_size() / 2.f));
 
-        capture(ctx, "screenshot-inspect");
+        capture_full_resolution(ctx, "screenshot-inspect", ImRect{ImVec2{0.f, 0.f}, ImGui::GetIO().DisplaySize});
     };
 
     // the command palette over the image, with a query typed far enough to have filtered the list
@@ -476,6 +538,7 @@ void RegisterTests_Screenshots(ImGuiTestEngine *engine)
 
         ctx->KeyPress(ImGuiKey_Escape);
         wait_until(ctx, [] { return !*hdrview()->action("Command palette...").p_selected; });
+        undo_all(ctx); // the annotations
     };
 
     // the difference between two views of one scene. A multi-view EXR's views arrive as channel groups of a
@@ -627,7 +690,7 @@ void RegisterTests_Screenshots(ImGuiTestEngine *engine)
             // One Blur object serves the whole process and remembers the kind it was last set to, so an
             // edit test that chose Box leaves a dialog with no Sigma in it.
             c->ItemClick("//Blur.../Gaussian");
-            c->ItemInputValue("//Blur.../Sigma", sigma);
+            c->ItemInputValue("//Blur.../##Sigma x", sigma);
             c->KeyPress(ImGuiKey_Enter);
             c->SetRef("");
         };
@@ -657,15 +720,49 @@ void RegisterTests_Screenshots(ImGuiTestEngine *engine)
 
         capture(ctx, "screenshot-editing");
 
-        // back to the pixels on disk: load_subjects() only reloads when the path list changes, so an edit
-        // left applied here is in every shot that runs after
-        while (hdrview()->current_image()->history.has_undo())
-        {
-            ctx->SetRef("##MainMenuBar");
-            ctx->MenuClick("Edit/Undo");
-            ctx->SetRef("");
-            ctx->Yield(2);
-        }
+        undo_all(ctx);
         hdrview()->roi() = hdrview()->roi_live() = Box2i{int2{0}};
+    };
+
+    // the left side of the window, from the toolbar to the status bar, in four themes, which the script joins into one
+    // picture
+    t           = IM_REGISTER_TEST(engine, "screenshots", "themes");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        load_subjects(ctx);
+        reset_view(ctx);
+
+        // closed, so that the Images panel has the full height, in a window just tall enough for its list
+        *hdrview()->action("Show Watched Folders window").p_selected = false;
+        *hdrview()->action("Show Log window").p_selected             = true;
+        const HelloImGui::ScreenSize full   = HelloImGui::GetRunnerParams()->appWindowParams.windowGeometry.size;
+        const auto                   resize = [ctx](HelloImGui::ScreenSize size)
+        {
+            on_main_thread(ctx, [size] { HelloImGui::ChangeWindowSize(size); });
+            wait_until(ctx, [size] { return int(ImGui::GetIO().DisplaySize.y) == size[1]; });
+            ctx->Yield(4);
+        };
+        resize({full[0], 640});
+
+        // up to the tool palette's right edge, with the same margin as on its left
+        const ImRect palette  = ctx->WindowInfo("//##ToolPalette").Window->Rect();
+        const float  viewport = hdrview()->app_pos_at_vp_pos(float2{0.f}).x;
+        const ImRect left_side{0.f, ctx->WindowInfo("//##Top_2123243").Window->Pos.y,
+                               palette.Max.x + (palette.Min.x - viewport), ImGui::GetIO().DisplaySize.y};
+
+        // the image out of view: a picture of the interface alone fits in a PNG's 256 colors
+        hdrview()->reposition_pixel_to_vp_pos(float2{2.f * hdrview()->viewport_size().x, 0.f}, float2{0.f});
+
+        // numbered, so that they sort in the order the picture shows them
+        int index = 0;
+        for (int theme :
+             {Theme::DARK_THEME, Theme::BLENDER_LIGHT_THEME, Theme::BLENDER_DARK_THEME, Theme::MODO_DARK_THEME})
+        {
+            choose_theme(ctx, theme);
+            ctx->MouseMoveToPos(hdrview()->app_pos_at_vp_pos(hdrview()->viewport_size() / 2.f));
+            capture_full_resolution(ctx, "screenshot-themes-" + std::to_string(++index), left_side);
+        }
+        resize(full);
+        *hdrview()->action("Show Watched Folders window").p_selected = true;
     };
 }

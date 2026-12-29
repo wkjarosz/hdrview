@@ -53,7 +53,7 @@ On an HDR display this means finer precision (less banding) and brighter whites 
 - A histogram with linear, sRGB, asinh, and symlog axis scales.
 - Vector annotations: draw resolution-independent vector graphics over an image, including rectangles, ellipses, lines, arrows, freehand scribbles, Bézier paths, and text. Optionally rasterize them into the image when you want to.
 
-![Per-pixel values at high zoom, beside the Colorspace panel](resources/screenshot-inspect.jpg)
+![Per-pixel values at high zoom, beside the Colorspace panel](resources/screenshot-inspect.png)
 
 **Comparison**
 - Any image can be set as the *reference*, and the two are composited through one of nine blend modes: normal, multiply, divide, add, average, subtract, relative subtract, difference, relative difference.
@@ -94,6 +94,10 @@ Below, the two views of a stereo EXR are subtracted from one another and the sig
 - Extensive keyboard shortcuts, and a VS Code/Atom/Sublime Text-style command palette (`Ctrl`/`Cmd+Shift+P`) allowing you to find any command with keyboard-based fuzzy searching:
 
 ![The command palette over an image marked up with an arrow, a caption and a freehand circle, with the Annotations panel listing them and the Log window below the viewport](resources/screenshot-command-palette.jpg)
+
+The HDRView dark (blue), Blender light, Blender dark, and Modo dark themes:
+
+![The left side of the HDRView window in four themes, side by side](resources/screenshot-themes.png)
 
 ## Supported formats
 

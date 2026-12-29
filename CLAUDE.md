@@ -114,9 +114,9 @@ Quirks to know before writing a test:
   without it. A multi-part EXR loads as one `Image` per part.
 
 Screenshots: `tests/gui/test_gui_screenshots.cpp` regenerates the README's images when `HDRVIEW_SCREENSHOT_DIR` is
-set (`resources/regenerate-screenshots.sh`; also `HDRVIEW_SCREENSHOT_IMAGES`, `_SIZE`, `_SCALE`). Capture works on
-the OpenGL backend only. We read the colorpass's offscreen target (`capture_colorpass_framebuffer()`), not the
-window, because the window may hold linear light or PQ. The dithering pair is the exception and must be shot
+set (`resources/regenerate-screenshots.sh`; also `HDRVIEW_SCREENSHOT_IMAGES`, `_SIZE`, `_SCALE`). On macOS we
+read the Metal layer's frame (`tests/gui/metal_capture.mm`). On OpenGL we read the colorpass's offscreen target
+(`capture_colorpass_framebuffer()`), not the window, because the window may hold linear light or PQ. The dithering pair is the exception and must be shot
 under `xvfb-run`, in an SDR window, and kept as PNG.
 
 ## Conventions
