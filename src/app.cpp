@@ -1201,47 +1201,49 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
         add(Action{
             {"Enable idling"}, ICON_MY_BLANK, 0, 0, []() {}, always_enabled, false, &m_params.fpsIdling.enableIdling});
 
+        // While the Highlights window is closed, the toolbar's button shows its settings instead. It therefore does
+        // not count as hidden, and showing all windows opens it only if hiding them closed it.
         auto any_window_hidden = [this]()
         {
-            for (auto &dockableWindow : m_params.dockingParams.dockableWindows)
-                if (dockableWindow.canBeClosed && !dockableWindow.isVisible)
+            for (auto &w : m_params.dockingParams.dockableWindows)
+                if (w.canBeClosed && !w.isVisible && &w != m_highlights_window)
                     return true;
             return false;
+        };
+        static bool reopen_highlights = false;
+        auto        show_windows      = [this](bool show)
+        {
+            auto &windows = m_params.dockingParams.dockableWindows;
+            // hiding windows that are already hidden keeps the earlier choice
+            if (!show && any_of(windows.begin(), windows.end(),
+                                [](const DockableWindow &w) { return w.canBeClosed && w.isVisible; }))
+                reopen_highlights = m_highlights_window && m_highlights_window->isVisible;
+            for (auto &w : windows)
+                if (w.canBeClosed && (!show || &w != m_highlights_window || reopen_highlights))
+                    w.isVisible = show;
         };
 
         add(Action{{"Show all windows"},
                    ICON_MY_SHOW_ALL_WINDOWS,
                    ImGuiKey_Tab,
                    0,
-                   [this]()
-                   {
-                       for (auto &dockableWindow : m_params.dockingParams.dockableWindows)
-                           if (dockableWindow.canBeClosed)
-                               dockableWindow.isVisible = true;
-                   },
+                   [show_windows]() { show_windows(true); },
                    any_window_hidden});
 
         add(Action{{"Hide all windows"},
                    ICON_MY_HIDE_ALL_WINDOWS,
                    ImGuiKey_Tab,
                    0,
-                   [this]()
-                   {
-                       for (auto &dockableWindow : m_params.dockingParams.dockableWindows)
-                           if (dockableWindow.canBeClosed)
-                               dockableWindow.isVisible = false;
-                   },
+                   [show_windows]() { show_windows(false); },
                    [any_window_hidden]() { return !any_window_hidden(); }});
 
         add(Action{{"Show entire GUI"},
                    ICON_MY_SHOW_ALL_WINDOWS,
                    ImGuiMod_Shift | ImGuiKey_Tab,
                    0,
-                   [this]()
+                   [this, show_windows]()
                    {
-                       for (auto &dockableWindow : m_params.dockingParams.dockableWindows)
-                           if (dockableWindow.canBeClosed)
-                               dockableWindow.isVisible = true;
+                       show_windows(true);
                        m_params.imGuiWindowParams.showMenuBar   = true;
                        m_params.imGuiWindowParams.showStatusBar = true;
                        m_params.callbacks.AddEdgeToolbar(
@@ -1259,11 +1261,9 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    ICON_MY_HIDE_GUI,
                    ImGuiMod_Shift | ImGuiKey_Tab,
                    0,
-                   [this]()
+                   [this, show_windows]()
                    {
-                       for (auto &dockableWindow : m_params.dockingParams.dockableWindows)
-                           if (dockableWindow.canBeClosed)
-                               dockableWindow.isVisible = false;
+                       show_windows(false);
                        m_params.imGuiWindowParams.showMenuBar   = false;
                        m_params.imGuiWindowParams.showStatusBar = false;
                        m_params.callbacks.edgesToolbars.erase(EdgeToolbarType::Top);

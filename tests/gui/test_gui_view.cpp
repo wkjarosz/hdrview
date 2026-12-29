@@ -2,7 +2,7 @@
     \author Wojciech Jarosz
 
     View-menu actions (zoom, the toggles, the exposure and gamma steps, the tonemap reset) and the toolbar's
-    exposure slider, and the status bar's log button.
+    exposure slider, the status bar's log button, and hiding all windows.
 */
 
 #include "app.h"
@@ -274,6 +274,42 @@ void RegisterTests_View(ImGuiTestEngine *engine)
         ctx->Yield(3);
         IM_CHECK(log->isVisible);
         IM_CHECK(!ctx->ItemExists("//StatusBar/###log_message"));
+    };
+
+    // Tab hides and shows the windows. The Highlights window reopens only if hiding closed it, since otherwise the
+    // toolbar's button shows its settings.
+    t           = IM_REGISTER_TEST(engine, "view", "hiding and showing all windows leaves a closed Highlights closed");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        auto             &windows    = HelloImGui::GetRunnerParams()->dockingParams.dockableWindows;
+        auto             *highlights = HelloImGui::GetRunnerParams()->dockingParams.dockableWindowOfName("Highlights");
+        std::vector<bool> before;
+        for (const auto &w : windows) before.push_back(w.isVisible);
+        const OnExit restore{[&]
+                             {
+                                 for (size_t i = 0; i < windows.size(); ++i) windows[i].isVisible = before[i];
+                             }};
+        const auto   others_are = [&](bool visible)
+        {
+            return std::all_of(windows.begin(), windows.end(), [&](const HelloImGui::DockableWindow &w)
+                               { return !w.canBeClosed || &w == highlights || w.isVisible == visible; });
+        };
+
+        for (ImGuiKeyChord key : {ImGuiKeyChord(ImGuiKey_Tab), ImGuiMod_Shift | ImGuiKey_Tab})
+            for (bool open : {false, true})
+            {
+                for (auto &w : windows) w.isVisible = true;
+                highlights->isVisible = open;
+                ctx->Yield(3);
+                ctx->KeyPress(key);
+                ctx->Yield(3);
+                IM_CHECK(others_are(false));
+                IM_CHECK(!highlights->isVisible);
+                ctx->KeyPress(key);
+                ctx->Yield(3);
+                IM_CHECK(others_are(true));
+                IM_CHECK_EQ(highlights->isVisible, open);
+            }
     };
 
     // Filtering the options of a two-step command finds the option typed. The second theme is the default, so the
