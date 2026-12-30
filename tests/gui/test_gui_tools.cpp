@@ -256,6 +256,34 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                 IM_CHECK_EQ((corner & 2) ? hi.y : lo.y, (corner & 2) ? vp_size.y : 0.f);
             }
 
+            // where the viewport is too small for the palette, the palette is cut off at the viewport's edges, with its
+            // title bar in view, and a click on the title bar does not move it to another corner
+            {
+                float       &scale = ImGui::GetStyle().FontScaleMain;
+                const OnExit restore_scale{[&scale, before = scale] { scale = before; }};
+                scale *= 3.f;
+                ctx->Yield(6);
+                for (int corner = 0; corner < 4; ++corner)
+                {
+                    palette.corner = corner;
+                    ctx->Yield(4);
+                    const float2 small_min  = hdrview()->app_pos_at_vp_pos(float2{0.f});
+                    const float2 small_size = hdrview()->viewport_size();
+                    IM_CHECK_GT(float2{w->ContentSize}[along], small_size[along]);
+                    const float over = along == 0 ? border : 0.f;
+                    IM_CHECK_EQ(float2{w->Pos}[along], small_min[along] - over);
+                    IM_CHECK_EQ(float2{w->Size}[along], small_size[along] + 2.f * over);
+
+                    ctx->MouseMoveToPos(palette_grab_point(ctx));
+                    ctx->MouseDown(ImGuiMouseButton_Left);
+                    ctx->Yield(2); // Dear ImGui starts to move a window on the frame after the press
+                    ctx->MouseUp(ImGuiMouseButton_Left);
+                    ctx->Yield(2);
+                    IM_CHECK_EQ(palette.corner, corner);
+                }
+            }
+            ctx->Yield(6);
+
             drag_palette_to(ctx, vp_min); // back to the top-left the other tests expect
         }
     };

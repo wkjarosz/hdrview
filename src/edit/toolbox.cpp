@@ -266,15 +266,18 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
     if (!palette.shown)
         return;
 
-    // We anchor the palette to a corner of the viewport, not the whole window, so that it floats over the image
-    // and not over the docked windows. While the user drags it, Dear ImGui owns its position; on release, we snap
-    // it to the nearest corner.
+    // We anchor the palette to a corner of the viewport and cut it off at the viewport's edges, so that it is over the
+    // image and never over the docked windows. While the user drags it, it floats like any other window; on release, we
+    // snap it to the nearest corner.
     const float2 pivot{(palette.corner & 1) ? 1.f : 0.f, (palette.corner & 2) ? 1.f : 0.f};
     // The side borders go over the separators beside the viewport, where we don't draw them.
     const float2 border{ImGui::GetStyle().WindowBorderSize, 0.f};
     const float2 anchor = viewport_min - border + pivot * (viewport_size + 2.f * border);
     if (!palette.dragging)
+    {
         ImGui::SetNextWindowPos(anchor, ImGuiCond_Always, pivot);
+        ImGui::SetNextWindowSizeConstraints(float2{0.f}, viewport_size + 2.f * border);
+    }
 
     const float pad = palette_padding();
     // The size button and the menu change these partway through the frame, so we use one value for the whole frame.
@@ -311,9 +314,8 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
     const ImRect      box = w->Rect();
     const ImDrawFlags round =
         palette.dragging ? ImDrawFlags_RoundAll : ImDrawFlags_RoundTopLeft << (3 - palette.corner);
-    // hide only the border over the separator, since a palette larger than the viewport extends past its other edges
-    const float2 hidden = palette.dragging ? float2{0.f} : border;
-    ImGui::PushClipRect(float2{box.Min} + hidden * (1.f - pivot), float2{box.Max} - hidden * pivot, false);
+    const ImRect visible = palette.dragging ? box : ImRect(viewport_min, viewport_min + viewport_size);
+    ImGui::PushClipRect(visible.Min, visible.Max, false);
     w->DrawList->AddRectFilled(box.Min, box.Max, ImGui::GetColorU32(ImGuiCol_WindowBg) | IM_COL32_A_MASK,
                                w->WindowRounding, round);
     w->DrawList->AddRect(box.Min, box.Max, ImGui::GetColorU32(ImGuiCol_Border), w->WindowRounding, w->WindowBorderSize,
@@ -373,12 +375,13 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
 
     // Dear ImGui moves the window itself during a drag, so we ask which window it moves. We test outside the open
     // block, so that we still see the drop on a frame when the window is collapsed or clipped.
+    // A click alone does not undock the palette.
     if (ImGui::GetCurrentContext()->MovingWindow == ImGui::GetCurrentWindow())
-        palette.dragging = true;
+        palette.dragging |= ImGui::IsMouseDragging(ImGuiMouseButton_Left);
     else if (palette.dragging)
     {
         palette.dragging    = false;
-        const float2 center = float2{ImGui::GetWindowPos()} + 0.5f * float2{ImGui::GetWindowSize()};
+        const float2 center = float2{ImGui::GetWindowPos()} + 0.5f * min(float2{ImGui::GetWindowSize()}, viewport_size);
         const float2 rel    = center - viewport_min;
         palette.corner      = (rel.x > 0.5f * viewport_size.x ? 1 : 0) | (rel.y > 0.5f * viewport_size.y ? 2 : 0);
     }
