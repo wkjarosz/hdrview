@@ -307,12 +307,13 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
     // We draw the background and border ourselves, to round only the corner that faces away from the viewport's edges
     // and to leave the separators visible. A palette being dragged is drawn whole. The background is opaque, since the
     // palette is over image content of any brightness.
-    ImGuiWindow      *w    = ImGui::GetCurrentWindow();
-    const ImRect      box  = w->Rect();
-    const ImRect      clip = palette.dragging ? box : ImRect(viewport_min, viewport_min + viewport_size);
+    ImGuiWindow      *w   = ImGui::GetCurrentWindow();
+    const ImRect      box = w->Rect();
     const ImDrawFlags round =
         palette.dragging ? ImDrawFlags_RoundAll : ImDrawFlags_RoundTopLeft << (3 - palette.corner);
-    ImGui::PushClipRect(clip.Min, clip.Max, false);
+    // hide only the border over the separator, since a palette larger than the viewport extends past its other edges
+    const float2 hidden = palette.dragging ? float2{0.f} : border;
+    ImGui::PushClipRect(float2{box.Min} + hidden * (1.f - pivot), float2{box.Max} - hidden * pivot, false);
     w->DrawList->AddRectFilled(box.Min, box.Max, ImGui::GetColorU32(ImGuiCol_WindowBg) | IM_COL32_A_MASK,
                                w->WindowRounding, round);
     w->DrawList->AddRect(box.Min, box.Max, ImGui::GetColorU32(ImGuiCol_Border), w->WindowRounding, w->WindowBorderSize,
