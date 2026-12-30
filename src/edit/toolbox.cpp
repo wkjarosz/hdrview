@@ -81,6 +81,9 @@ bool tool_shortcut(ImGuiKeyChord chord, ImGuiInputFlags flags)
 
 namespace
 {
+/// Convert \p v between a vertical palette's layout and the palette's own; a horizontal palette is the transpose.
+float2 oriented(float2 v, bool vertical) { return vertical ? v : float2{v.y, v.x}; }
+
 /// Draw the foreground and background color wells, each opening an HDR color picker.
 /**
     Each well shows its color as the viewport would, through \p tonemap. In a palette \p across buttons wide, the wells
@@ -95,7 +98,7 @@ void draw_color_wells(PaintColors &colors, const std::function<float4(float4)> &
     const float size    = across * button + (across - 1) * gap; // the palette's width
     // Overlapping wells are two thirds of the palette wide, as in ImGui::StrokeFillSwatches().
     const float  sw   = overlap ? std::floor(size * 2.f / 3.f) : button;
-    const float2 step = overlap ? float2{size - sw} : (sw + gap) * (vertical ? float2{0.f, 1.f} : float2{1.f, 0.f});
+    const float2 step = overlap ? float2{size - sw} : oriented({0.f, sw + gap}, vertical);
     const float2 pos  = ImGui::GetCursorScreenPos();
 
     auto well = [&tonemap, sw](const char *id, const char *name, float2 at, float4 &color, float &exposure)
@@ -221,9 +224,9 @@ void draw_size_button(int &columns, bool vertical, const ImRect &bar)
     // It shows two chevrons pointing the way the palette would grow or shrink. We build it from Dear ImGui's
     // internals, because an ordinary item would move the layout cursor and count toward the size of the window.
     ImGuiWindow  *w     = ImGui::GetCurrentWindow();
-    const float   r     = 0.5f * (vertical ? bar.GetHeight() : bar.GetWidth());
+    const float   r     = 0.5f * oriented(bar.GetSize(), vertical).y;
     const float   start = ImGui::GetStyle().FramePadding.x + 0.6f * r;
-    const float2  c     = float2{bar.Min} + (vertical ? float2{start, r} : float2{r, start});
+    const float2  c     = float2{bar.Min} + oriented({start, r}, vertical);
     const ImRect  bb(c - r, c + r);
     const ImGuiID id = w->GetID("#SIZE");
 
@@ -237,8 +240,10 @@ void draw_size_button(int &columns, bool vertical, const ImRect &bar)
 
     // the chevrons point across the palette to add a column, toward the title bar to collapse it, and away to expand it
     const float  s     = 0.3f * r;
-    const float2 along = vertical ? float2{0.f, 1.f} : float2{1.f, 0.f};
-    const float2 out   = columns == 2 ? -along : columns == 1 ? float2{along.y, along.x} : along;
+    const float2 out   = oriented(columns == 2   ? float2{0.f, -1.f}
+                                  : columns == 1 ? float2{1.f, 0.f}
+                                                 : float2{0.f, 1.f},
+                                  vertical);
     const ImVec2 side(out.y, out.x);
     for (float at : {-0.5f, 0.5f})
     {
@@ -285,7 +290,7 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
     // we set the collapsed size ourselves. The title bar stays as long as a palette of one column is wide.
     const float  bar_height = ImGui::GetFrameHeight();
     const float  bar_length = ImGui::IconButtonSize().x + 2.f * pad;
-    const float2 bar_size   = vertical ? float2{bar_length, bar_height} : float2{bar_height, bar_length};
+    const float2 bar_size   = oriented({bar_length, bar_height}, vertical);
     if (collapsed)
         ImGui::SetNextWindowSize(bar_size);
 
@@ -303,8 +308,8 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
 
     // the title bar, inside the window's border and along its whole top or left edge
     ImGuiWindow *w = ImGui::GetCurrentWindow();
-    const ImRect bar(w->Pos,
-                     float2{w->Pos} + (vertical ? float2{w->Size.x, bar_height} : float2{bar_height, w->Size.y}));
+    const float  length = oriented(w->Size, vertical).x;
+    const ImRect bar(w->Pos, float2{w->Pos} + oriented({length, bar_height}, vertical));
     ImRect       fill = w->Rect();
     fill.Expand(-w->WindowBorderSize);
     ImGui::PushClipRect(bar.Min, bar.Max, false);
@@ -318,34 +323,24 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
         ImGui::Dummy(bar_size);
     else if (open)
     {
-        // The gap is a whole number of pixels, since ImGui truncates the layout cursor to integers. ItemSpacing sets
-        // the gap down a column, and SameLine() across a row.
-        const float gap = ImTrunc(ImGui::GetStyle().ItemInnerSpacing.x);
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, gap));
+        // We round the gap and the distance between buttons to whole pixels, as Dear ImGui does its own layout cursor
+        const float gap  = ImTrunc(ImGui::GetStyle().ItemInnerSpacing.x);
+        const float cell = ImTrunc(ImGui::IconButtonSize().x + gap);
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, gap)); // for the flyouts
 
         // The tool buttons fill the palette across, one or two at a time, and then along it. The color wells follow.
-        const int across = columns;
-        ImGui::SetCursorPos(float2{ImGui::GetCursorPos()} +
-                            (vertical ? float2{0.f, bar_height} : float2{bar_height, 0.f}));
-        ImGui::BeginGroup();
+        const int    across = columns;
+        const float2 origin = float2{ImGui::GetCursorPos()} + oriented({0.f, bar_height}, vertical);
+        auto         go_to  = [&](int i)
+        { ImGui::SetCursorPos(origin + cell * oriented({float(i % across), float(i / across)}, vertical)); };
         for (int i = 0; i < MouseMode_COUNT; ++i)
         {
-            const bool starts_line = i % across == 0;
-            if (vertical && !starts_line)
-                ImGui::SameLine(0.f, gap);
-            else if (!vertical && starts_line && i)
-            {
-                ImGui::EndGroup();
-                ImGui::SameLine(0.f, gap);
-                ImGui::BeginGroup();
-            }
+            go_to(i);
             button(i);
             if (!(*this)[i].variants().empty() && draw_flyout((*this)[i], vertical))
                 select(i);
         }
-        ImGui::EndGroup();
-        if (!vertical)
-            ImGui::SameLine(0.f, gap);
+        go_to((MouseMode_COUNT + across - 1) / across * across); // the start of the next free line
         draw_color_wells(colors, tonemap, across, vertical, gap);
         ImGui::PopStyleVar();
 
