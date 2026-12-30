@@ -270,8 +270,9 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
     // and not over the docked windows. While the user drags it, Dear ImGui owns its position; on release, we snap
     // it to the nearest corner.
     const float2 pivot{(palette.corner & 1) ? 1.f : 0.f, (palette.corner & 2) ? 1.f : 0.f};
-    const float2 margin{HelloImGui::EmSize(0.5f)};
-    const float2 anchor = viewport_min + margin + pivot * la::max(viewport_size - 2.f * margin, float2{0.f});
+    // The side borders go over the separators beside the viewport, where we don't draw them.
+    const float2 border{ImGui::GetStyle().WindowBorderSize, 0.f};
+    const float2 anchor = viewport_min - border + pivot * (viewport_size + 2.f * border);
     if (!palette.dragging)
         ImGui::SetNextWindowPos(anchor, ImGuiCond_Always, pivot);
 
@@ -282,9 +283,6 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
     const bool collapsed = columns == 0;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, collapsed ? ImVec2(0.f, 0.f) : ImVec2(pad, pad));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.f, 1.f));
-
-    // opaque, since the palette is over image content of any brightness
-    ImGui::SetNextWindowBgAlpha(1.f);
 
     // Dear ImGui fits a window to its previous frame's contents. On the first collapsed frame those are the buttons, so
     // we set the collapsed size ourselves. The title bar stays as long as a palette of one column is wide.
@@ -298,25 +296,40 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
     // can be dragged by any empty spot, our bar included. AlwaysAutoResize fits the window to its buttons. NoDocking is
     // required because the app runs in ProvideFullScreenDockSpace mode, whose dockspace would otherwise dock the
     // window. NoSavedSettings prevents a stale position in imgui.ini from overriding the anchoring above.
-    const bool open =
-        ImGui::Begin("##ToolPalette", nullptr,
-                     ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar |
-                         ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings |
-                         ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNavFocus |
-                         ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar);
+    const bool open = ImGui::Begin("##ToolPalette", nullptr,
+                                   ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoResize |
+                                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
+                                       ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                                       ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_AlwaysAutoResize |
+                                       ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoBackground);
     ImGui::PopStyleVar(2);
 
+    // We draw the background and border ourselves, to round only the corner that faces away from the viewport's edges
+    // and to leave the separators visible. A palette being dragged is drawn whole. The background is opaque, since the
+    // palette is over image content of any brightness.
+    ImGuiWindow      *w    = ImGui::GetCurrentWindow();
+    const ImRect      box  = w->Rect();
+    const ImRect      clip = palette.dragging ? box : ImRect(viewport_min, viewport_min + viewport_size);
+    const ImDrawFlags round =
+        palette.dragging ? ImDrawFlags_RoundAll : ImDrawFlags_RoundTopLeft << (3 - palette.corner);
+    ImGui::PushClipRect(clip.Min, clip.Max, false);
+    w->DrawList->AddRectFilled(box.Min, box.Max, ImGui::GetColorU32(ImGuiCol_WindowBg) | IM_COL32_A_MASK,
+                               w->WindowRounding, round);
+    w->DrawList->AddRect(box.Min, box.Max, ImGui::GetColorU32(ImGuiCol_Border), w->WindowRounding, w->WindowBorderSize,
+                         round);
+    ImGui::PopClipRect();
+
     // the title bar, inside the window's border and along its whole top or left edge
-    ImGuiWindow *w = ImGui::GetCurrentWindow();
     const float  length = oriented(w->Size, vertical).x;
     const ImRect bar(w->Pos, float2{w->Pos} + oriented({length, bar_height}, vertical));
-    ImRect       fill = w->Rect();
+    ImRect       fill = box;
     fill.Expand(-w->WindowBorderSize);
     ImGui::PushClipRect(bar.Min, bar.Max, false);
     // the palette stays highlighted while one of its popups has the focus, as with a stock title bar
     const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
-    w->DrawList->AddRectFilled(
-        fill.Min, fill.Max, ImGui::GetColorU32(focused ? ImGuiCol_TitleBgActive : ImGuiCol_TitleBg), w->WindowRounding);
+    w->DrawList->AddRectFilled(fill.Min, fill.Max,
+                               ImGui::GetColorU32(focused ? ImGuiCol_TitleBgActive : ImGuiCol_TitleBg),
+                               w->WindowRounding, round);
     ImGui::PopClipRect();
     draw_size_button(palette.columns, vertical, bar);
     if (collapsed)

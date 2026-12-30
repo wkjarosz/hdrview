@@ -242,20 +242,18 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             // it is one button wide plus padding, and the title bar must not widen it
             IM_CHECK_LT(narrow[across], 2.f * ImGui::IconButtonSize().x);
 
-            // dropped anywhere, it snaps to the nearest corner of the central node and ends up inside it
+            // dropped anywhere, it snaps to the nearest corner of the central node, flush with its edges except that
+            // the side borders are over the separators
+            const float border = ImGui::GetStyle().WindowBorderSize;
             for (int corner = 0; corner < 4; ++corner)
             {
                 float2 frac{(corner & 1) ? 0.8f : 0.2f, (corner & 2) ? 0.8f : 0.2f};
                 drag_palette_to(ctx, vp_min + frac * vp_size);
 
-                const float2 rel = float2{w->Pos} - vp_min, size{w->Size};
+                const float2 lo = float2{w->Pos} - vp_min, hi = lo + float2{w->Size};
                 IM_CHECK_EQ(palette.corner, corner);
-                IM_CHECK_GE(rel.x, 0.f);
-                IM_CHECK_GE(rel.y, 0.f);
-                IM_CHECK_LE(rel.x + size.x, vp_size.x);
-                IM_CHECK_LE(rel.y + size.y, vp_size.y);
-                IM_CHECK_EQ(rel.x + 0.5f * size.x > 0.5f * vp_size.x, (corner & 1) != 0);
-                IM_CHECK_EQ(rel.y + 0.5f * size.y > 0.5f * vp_size.y, (corner & 2) != 0);
+                IM_CHECK_EQ((corner & 1) ? hi.x : lo.x, (corner & 1) ? vp_size.x + border : -border);
+                IM_CHECK_EQ((corner & 2) ? hi.y : lo.y, (corner & 2) ? vp_size.y : 0.f);
             }
 
             drag_palette_to(ctx, vp_min); // back to the top-left the other tests expect
