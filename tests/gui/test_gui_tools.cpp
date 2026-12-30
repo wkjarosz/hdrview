@@ -954,6 +954,25 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             IM_CHECK_EQ(app->toolbox().mode, MouseMode(MouseMode_Annotate));
         }
 
+        // A right click opens the flyout too. A finger's long press arrives as a hold and then a right click. The
+        // palette's own context menu must not replace the flyout after either.
+        for (const bool hold : {false, true})
+        {
+            ctx->MouseMove(palette_tool_ref(annotate).c_str());
+            if (hold)
+            {
+                ctx->MouseDown(ImGuiMouseButton_Left);
+                ctx->SleepNoSkip(0.6f, 1.f / 30.f);
+                ctx->MouseUp(ImGuiMouseButton_Left);
+            }
+            ctx->MouseClick(ImGuiMouseButton_Right);
+            ctx->Yield(4);
+            IM_CHECK(ctx->ItemExists(
+                (string("//$FOCUSED/") + ICON_MY_SHAPE_RECT + "##" + annotation_shape_name(Annotation::Shape::Rect))
+                    .c_str()));
+            ctx->PopupCloseAll();
+        }
+
         const float2 size{img->size()};
         auto         pos   = [app, size](float2 t) { return app->app_pos_at_pixel(t * size); };
         auto         click = [ctx, &pos](float2 t)

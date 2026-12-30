@@ -175,13 +175,17 @@ bool draw_flyout(Tool &tool, bool vertical)
                                                   ImVec2(corner.x, corner.y - s), ImGui::GetColorU32(ImGuiCol_Text));
 
     // Holding the button for k_hold seconds, or right-clicking it, opens the popup instead of selecting the tool.
-    // The open popup then blocks the mouse release, so the button does not also register a click.
+    // The open popup then blocks the mouse release, so the button does not also register a click. The right button
+    // opens it on the release, since the press of a right click closes any open popup, as when a touch screen's long
+    // press, which has already opened the flyout, ends in one.
     constexpr float k_hold = 0.35f;
     const auto     &name   = tool.info().name;
-    if (!ImGui::IsPopupOpen(name.c_str()) &&
-        ((ImGui::IsItemActive() && ImGui::GetIO().MouseDownDuration[ImGuiMouseButton_Left] > k_hold) ||
-         ImGui::IsItemClicked(ImGuiMouseButton_Right)))
-        ImGui::OpenPopup(name.c_str());
+    if (!ImGui::IsPopupOpen(name.c_str()))
+    {
+        if (ImGui::IsItemActive() && ImGui::GetIO().MouseDownDuration[ImGuiMouseButton_Left] > k_hold)
+            ImGui::OpenPopup(name.c_str());
+        ImGui::OpenPopupOnItemClick(name.c_str(), ImGuiPopupFlags_MouseButtonRight);
+    }
 
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(palette_padding(), palette_padding()));
     const bool open = ImGui::BeginPopup(name.c_str());
@@ -345,7 +349,9 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
         draw_color_wells(colors, tonemap, across, vertical, gap);
         ImGui::PopStyleVar();
 
-        if (ImGui::BeginPopupContextWindow())
+        // not over a flyout, which the same right click may just have opened
+        if (ImGui::BeginPopupContextWindow(nullptr,
+                                           ImGuiPopupFlags_MouseButtonRight | ImGuiPopupFlags_NoOpenOverExistingPopup))
         {
             if (ImGui::MenuItem("Vertical", nullptr, palette.vertical))
                 palette.vertical = true;
