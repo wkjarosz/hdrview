@@ -313,9 +313,10 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
     ImRect       fill = w->Rect();
     fill.Expand(-w->WindowBorderSize);
     ImGui::PushClipRect(bar.Min, bar.Max, false);
-    w->DrawList->AddRectFilled(fill.Min, fill.Max,
-                               ImGui::GetColorU32(ImGui::IsWindowFocused() ? ImGuiCol_TitleBgActive : ImGuiCol_TitleBg),
-                               w->WindowRounding);
+    // the palette stays highlighted while one of its popups has the focus, as with a stock title bar
+    const bool focused = ImGui::IsWindowFocused(ImGuiFocusedFlags_ChildWindows);
+    w->DrawList->AddRectFilled(
+        fill.Min, fill.Max, ImGui::GetColorU32(focused ? ImGuiCol_TitleBgActive : ImGuiCol_TitleBg), w->WindowRounding);
     ImGui::PopClipRect();
     draw_size_button(palette.columns, vertical, bar);
     if (collapsed)
