@@ -207,19 +207,20 @@ bool draw_flyout(Tool &tool, bool vertical)
     return chosen;
 }
 
-/// Draw the button at the start of the current window's title bar that steps through the palette's sizes.
+/// Draw the button at the start of the palette's title bar \p bar that steps through the palette's sizes.
 /**
-    Each click goes from one column to two, then to the title bar alone, then back to one column.
+    Each click goes from one column to two, then to the title bar alone, then back to one column. A horizontal palette
+    has rows instead, and its title bar runs down its left edge.
 */
-void draw_size_button(int &columns, bool vertical)
+void draw_size_button(int &columns, bool vertical, const ImRect &bar)
 {
     // It shows two chevrons pointing the way the palette would grow or shrink. We build it from Dear ImGui's
     // internals, as Dear ImGui builds its collapse button, because an ordinary item cannot go in a title bar.
-    ImGuiWindow *w   = ImGui::GetCurrentWindow();
-    const ImRect bar = w->TitleBarRect();
-    const float  r   = 0.5f * bar.GetHeight();
-    const ImVec2 c(bar.Min.x + ImGui::GetStyle().FramePadding.x + 0.6f * r, bar.Min.y + r);
-    const ImRect bb(c.x - r, bar.Min.y, c.x + r, bar.Max.y);
+    ImGuiWindow  *w     = ImGui::GetCurrentWindow();
+    const float   r     = 0.5f * (vertical ? bar.GetHeight() : bar.GetWidth());
+    const float   start = ImGui::GetStyle().FramePadding.x + 0.6f * r;
+    const float2  c     = float2{bar.Min} + (vertical ? float2{start, r} : float2{r, start});
+    const ImRect  bb(c - r, c + r);
     const ImGuiID id = w->GetID("#SIZE");
 
     ImGui::PushClipRect(bar.Min, bar.Max, false);
@@ -230,11 +231,10 @@ void draw_size_button(int &columns, bool vertical)
         w->DrawList->AddCircleFilled(c, 0.8f * r,
                                      ImGui::GetColorU32(held ? ImGuiCol_ButtonActive : ImGuiCol_ButtonHovered));
 
-    // the chevrons point across the palette to add a column, up to collapse it, and down to expand it
-    const float  s   = 0.3f * r;
-    const ImVec2 out = columns == 2               ? ImVec2(0.f, -1.f)
-                       : columns == 1 && vertical ? ImVec2(1.f, 0.f)
-                                                  : ImVec2(0.f, 1.f);
+    // the chevrons point across the palette to add a column, toward the title bar to collapse it, and away to expand it
+    const float  s     = 0.3f * r;
+    const float2 along = vertical ? float2{0.f, 1.f} : float2{1.f, 0.f};
+    const float2 out   = columns == 2 ? -along : columns == 1 ? float2{along.y, along.x} : along;
     const ImVec2 side(out.y, out.x);
     for (float at : {-0.5f, 0.5f})
     {
@@ -267,7 +267,8 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
         ImGui::SetNextWindowPos(anchor, ImGuiCond_Always, pivot);
 
     const float pad = palette_padding();
-    // The size button changes palette.columns partway through the frame, so we use one value for the whole frame.
+    // The size button and the menu change these partway through the frame, so we use one value for the whole frame.
+    const bool vertical  = palette.vertical;
     const int  columns   = palette.columns;
     const bool collapsed = columns == 0;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, collapsed ? ImVec2(0.f, 0.f) : ImVec2(pad, pad));
@@ -285,27 +286,43 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
                         ImVec2(ImGui::GetStyle().FramePadding.x, 0.5f * (bar_height - ImGui::GetFontSize())));
 
     // Dear ImGui fits a window to its previous frame's contents. On the first collapsed frame those are the buttons, so
-    // we set the collapsed size ourselves. The title bar stays as wide as a vertical palette of one column.
+    // we set the collapsed size ourselves. The title bar stays as long as a palette of one column is wide.
+    const float bar_length = ImGui::IconButtonSize().x + 2.f * pad;
     if (collapsed)
-        ImGui::SetNextWindowSize(ImVec2(ImGui::IconButtonSize().x + 2.f * pad, bar_height));
+        ImGui::SetNextWindowSize(vertical ? ImVec2(bar_length, bar_height) : ImVec2(bar_height, bar_length));
 
-    // The stock title bar is the drag handle, and the "##" name hides its text. NoCollapse removes its arrow to
-    // make room for the size button. AlwaysAutoResize fits the window to its buttons. NoDocking is required
-    // because the app runs in ProvideFullScreenDockSpace mode, whose dockspace would otherwise dock the window.
-    // NoSavedSettings prevents a stale position in imgui.ini from overriding the anchoring above.
-    const bool open = ImGui::Begin("##ToolPalette", nullptr,
-                                   ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoResize |
-                                       ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
-                                       ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
-                                       ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_AlwaysAutoResize |
-                                       ImGuiWindowFlags_NoCollapse);
+    // A vertical palette's drag handle is the stock title bar, and the "##" name hides its text. Dear ImGui has no
+    // title bar for a side, so a horizontal palette goes without, which lets the user drag it by any empty spot, and we
+    // draw the bar ourselves. NoCollapse removes the stock bar's arrow to make room for the size button.
+    // AlwaysAutoResize fits the window to its buttons. NoDocking is required because the app runs in
+    // ProvideFullScreenDockSpace mode, whose dockspace would otherwise dock the window. NoSavedSettings prevents a
+    // stale position in imgui.ini from overriding the anchoring above.
+    const bool open = ImGui::Begin(
+        "##ToolPalette", nullptr,
+        ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar |
+            ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings |
+            ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_AlwaysAutoResize |
+            ImGuiWindowFlags_NoCollapse | (vertical ? ImGuiWindowFlags_None : ImGuiWindowFlags_NoTitleBar));
     ImGui::PopStyleVar(4);
     ImGui::PopFont();
 
-    draw_size_button(palette.columns, palette.vertical);
+    ImGuiWindow *w   = ImGui::GetCurrentWindow();
+    ImRect       bar = w->TitleBarRect();
+    if (!vertical)
+    {
+        bar                = ImRect(w->Pos, float2{w->Pos} + float2{bar_height, w->Size.y});
+        const float border = w->WindowBorderSize;
+        ImGui::PushClipRect(bar.Min, bar.Max, false);
+        w->DrawList->AddRectFilled(
+            float2{bar.Min} + border, float2{bar.Max} - float2{collapsed ? border : 0.f, border},
+            ImGui::GetColorU32(ImGui::IsWindowFocused() ? ImGuiCol_TitleBgActive : ImGuiCol_TitleBg), w->WindowRounding,
+            collapsed ? ImDrawFlags_RoundAll : ImDrawFlags_RoundLeft);
+        ImGui::PopClipRect();
+    }
+    draw_size_button(palette.columns, vertical, bar);
     if (collapsed)
         // Dear ImGui sizes the first expanded frame's window to fit this item, which keeps the window under the mouse
-        ImGui::Dummy(ImVec2(ImGui::IconButtonSize().x + 2.f * pad, 0.f));
+        ImGui::Dummy(vertical ? ImVec2(bar_length, 0.f) : ImVec2(bar_height, bar_length));
     else if (open)
     {
         // The gap is a whole number of pixels, since ImGui truncates the layout cursor to integers. ItemSpacing sets
@@ -313,22 +330,30 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
         const float gap = ImTrunc(ImGui::GetStyle().ItemInnerSpacing.x);
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, gap));
 
-        // The tool buttons run along the palette, one or two across. The color wells follow.
+        // The tool buttons fill the palette across, one or two at a time, and then along it. The color wells follow.
         const int across = columns;
-        const int along  = (MouseMode_COUNT + across - 1) / across;
+        if (!vertical)
+            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + bar_height);
         ImGui::BeginGroup();
         for (int i = 0; i < MouseMode_COUNT; ++i)
         {
-            if (i % (palette.vertical ? across : along))
+            const bool starts_line = i % across == 0;
+            if (vertical && !starts_line)
                 ImGui::SameLine(0.f, gap);
+            else if (!vertical && starts_line && i)
+            {
+                ImGui::EndGroup();
+                ImGui::SameLine(0.f, gap);
+                ImGui::BeginGroup();
+            }
             button(i);
-            if (!(*this)[i].variants().empty() && draw_flyout((*this)[i], palette.vertical))
+            if (!(*this)[i].variants().empty() && draw_flyout((*this)[i], vertical))
                 select(i);
         }
         ImGui::EndGroup();
-        if (!palette.vertical)
+        if (!vertical)
             ImGui::SameLine(0.f, gap);
-        draw_color_wells(colors, tonemap, across, palette.vertical, gap);
+        draw_color_wells(colors, tonemap, across, vertical, gap);
         ImGui::PopStyleVar();
 
         if (ImGui::BeginPopupContextWindow())
