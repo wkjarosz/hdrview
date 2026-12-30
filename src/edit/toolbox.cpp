@@ -215,7 +215,7 @@ bool draw_flyout(Tool &tool, bool vertical)
 void draw_size_button(int &columns, bool vertical, const ImRect &bar)
 {
     // It shows two chevrons pointing the way the palette would grow or shrink. We build it from Dear ImGui's
-    // internals, as Dear ImGui builds its collapse button, because an ordinary item cannot go in a title bar.
+    // internals, because an ordinary item would move the layout cursor and count toward the size of the window.
     ImGuiWindow  *w     = ImGui::GetCurrentWindow();
     const float   r     = 0.5f * (vertical ? bar.GetHeight() : bar.GetWidth());
     const float   start = ImGui::GetStyle().FramePadding.x + 0.6f * r;
@@ -273,56 +273,45 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
     const bool collapsed = columns == 0;
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, collapsed ? ImVec2(0.f, 0.f) : ImVec2(pad, pad));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.f, 1.f));
-    // Dear ImGui adds the corner rounding, less one pixel, to the title bar's height, so we use a rounding of 1
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, collapsed ? 1.f : ImGui::GetStyle().WindowRounding);
 
     // opaque, since the palette is over image content of any brightness
     ImGui::SetNextWindowBgAlpha(1.f);
 
-    // The title bar's height follows the font's, so we pad the smaller font to keep the bar one standard frame tall.
-    const float bar_height = ImGui::GetFrameHeight();
-    ImGui::PushFont(nullptr, 0.75f * ImGui::GetStyle().FontSizeBase);
-    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
-                        ImVec2(ImGui::GetStyle().FramePadding.x, 0.5f * (bar_height - ImGui::GetFontSize())));
-
     // Dear ImGui fits a window to its previous frame's contents. On the first collapsed frame those are the buttons, so
     // we set the collapsed size ourselves. The title bar stays as long as a palette of one column is wide.
-    const float bar_length = ImGui::IconButtonSize().x + 2.f * pad;
+    const float  bar_height = ImGui::GetFrameHeight();
+    const float  bar_length = ImGui::IconButtonSize().x + 2.f * pad;
+    const float2 bar_size   = vertical ? float2{bar_length, bar_height} : float2{bar_height, bar_length};
     if (collapsed)
-        ImGui::SetNextWindowSize(vertical ? ImVec2(bar_length, bar_height) : ImVec2(bar_height, bar_length));
+        ImGui::SetNextWindowSize(bar_size);
 
-    // A vertical palette's drag handle is the stock title bar, and the "##" name hides its text. Dear ImGui has no
-    // title bar for a side, so a horizontal palette goes without, which lets the user drag it by any empty spot, and we
-    // draw the bar ourselves. NoCollapse removes the stock bar's arrow to make room for the size button.
-    // AlwaysAutoResize fits the window to its buttons. NoDocking is required because the app runs in
-    // ProvideFullScreenDockSpace mode, whose dockspace would otherwise dock the window. NoSavedSettings prevents a
-    // stale position in imgui.ini from overriding the anchoring above.
-    const bool open = ImGui::Begin(
-        "##ToolPalette", nullptr,
-        ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar |
-            ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings |
-            ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_AlwaysAutoResize |
-            ImGuiWindowFlags_NoCollapse | (vertical ? ImGuiWindowFlags_None : ImGuiWindowFlags_NoTitleBar));
-    ImGui::PopStyleVar(4);
-    ImGui::PopFont();
+    // Dear ImGui has no title bar for a side, so we draw our own in both layouts. A window without a stock title bar
+    // can be dragged by any empty spot, our bar included. AlwaysAutoResize fits the window to its buttons. NoDocking is
+    // required because the app runs in ProvideFullScreenDockSpace mode, whose dockspace would otherwise dock the
+    // window. NoSavedSettings prevents a stale position in imgui.ini from overriding the anchoring above.
+    const bool open =
+        ImGui::Begin("##ToolPalette", nullptr,
+                     ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar |
+                         ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings |
+                         ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNavFocus |
+                         ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoTitleBar);
+    ImGui::PopStyleVar(2);
 
-    ImGuiWindow *w   = ImGui::GetCurrentWindow();
-    ImRect       bar = w->TitleBarRect();
-    if (!vertical)
-    {
-        bar                = ImRect(w->Pos, float2{w->Pos} + float2{bar_height, w->Size.y});
-        const float border = w->WindowBorderSize;
-        ImGui::PushClipRect(bar.Min, bar.Max, false);
-        w->DrawList->AddRectFilled(
-            float2{bar.Min} + border, float2{bar.Max} - float2{collapsed ? border : 0.f, border},
-            ImGui::GetColorU32(ImGui::IsWindowFocused() ? ImGuiCol_TitleBgActive : ImGuiCol_TitleBg), w->WindowRounding,
-            collapsed ? ImDrawFlags_RoundAll : ImDrawFlags_RoundLeft);
-        ImGui::PopClipRect();
-    }
+    // the title bar, inside the window's border and along its whole top or left edge
+    ImGuiWindow *w = ImGui::GetCurrentWindow();
+    const ImRect bar(w->Pos,
+                     float2{w->Pos} + (vertical ? float2{w->Size.x, bar_height} : float2{bar_height, w->Size.y}));
+    ImRect       fill = w->Rect();
+    fill.Expand(-w->WindowBorderSize);
+    ImGui::PushClipRect(bar.Min, bar.Max, false);
+    w->DrawList->AddRectFilled(fill.Min, fill.Max,
+                               ImGui::GetColorU32(ImGui::IsWindowFocused() ? ImGuiCol_TitleBgActive : ImGuiCol_TitleBg),
+                               w->WindowRounding);
+    ImGui::PopClipRect();
     draw_size_button(palette.columns, vertical, bar);
     if (collapsed)
         // Dear ImGui sizes the first expanded frame's window to fit this item, which keeps the window under the mouse
-        ImGui::Dummy(vertical ? ImVec2(bar_length, 0.f) : ImVec2(bar_height, bar_length));
+        ImGui::Dummy(bar_size);
     else if (open)
     {
         // The gap is a whole number of pixels, since ImGui truncates the layout cursor to integers. ItemSpacing sets
@@ -332,8 +321,8 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
 
         // The tool buttons fill the palette across, one or two at a time, and then along it. The color wells follow.
         const int across = columns;
-        if (!vertical)
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() + bar_height);
+        ImGui::SetCursorPos(float2{ImGui::GetCursorPos()} +
+                            (vertical ? float2{0.f, bar_height} : float2{bar_height, 0.f}));
         ImGui::BeginGroup();
         for (int i = 0; i < MouseMode_COUNT; ++i)
         {
@@ -366,9 +355,8 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, const std:
         }
     }
 
-    // Dear ImGui moves the window itself during a drag of the title bar, so we ask which window it moves; the usual
-    // tests for a press on the background fail, because the title bar is an item. We test outside the open block,
-    // so that we still see the drop on a frame when the window is collapsed or clipped.
+    // Dear ImGui moves the window itself during a drag, so we ask which window it moves. We test outside the open
+    // block, so that we still see the drop on a frame when the window is collapsed or clipped.
     if (ImGui::GetCurrentContext()->MovingWindow == ImGui::GetCurrentWindow())
         palette.dragging = true;
     else if (palette.dragging)
