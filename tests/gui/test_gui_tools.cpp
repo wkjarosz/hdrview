@@ -16,7 +16,9 @@
 #include "imgui_internal.h"
 #include "imgui_test_engine/imgui_te_context.h"
 #include "imgui_test_engine/imgui_te_engine.h"
+#include "imgui_test_engine/imgui_te_internal.h"
 
+#include <hello_imgui/hello_imgui.h>
 #include <hello_imgui/hello_imgui_theme.h>
 
 #include <cmath>
@@ -67,14 +69,19 @@ static void show_palette(ImGuiTestContext *ctx)
     IM_CHECK(palette_shown(ctx));
 }
 
+/// The thickness of the palette's title bar, which runs down the left edge of a horizontal palette.
+static float palette_bar() { return ImGui::GetFrameHeight(); }
+
 /// A point on the palette's title bar clear of the size button at its start.
 static float2 palette_grab_point(ImGuiTestContext *ctx)
 {
     ImGuiWindow *w = ctx->WindowInfo(palette_window_ref).Window;
     IM_CHECK_SILENT_RETV(w != nullptr, float2{0.f});
 
-    const float button_right = ImGui::GetStyle().FramePadding.x + ImGui::GetFontSize();
-    return float2{w->Pos} + float2{0.5f * (button_right + w->Size.x), 0.5f * w->TitleBarHeight};
+    const float button_end = ImGui::GetStyle().FramePadding.x + ImGui::GetFontSize();
+    return float2{w->Pos} + (hdrview()->toolbox().palette.vertical
+                                 ? float2{0.5f * (button_end + w->Size.x), 0.5f * palette_bar()}
+                                 : float2{0.5f * palette_bar(), 0.5f * (button_end + w->Size.y)});
 }
 
 /// Drag the palette by its title bar to \p target, after which the palette snaps to a corner.
@@ -147,58 +154,62 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         const float2 vp_min  = hdrview()->app_pos_at_vp_pos(float2{0.f});
         const float2 vp_size = hdrview()->viewport_size();
 
-        ImGuiWindow *w = ctx->WindowInfo(palette_window_ref).Window;
-        IM_CHECK(w != nullptr);
-
-        // the buttons are centered in the window's padding; ImGui truncates the layout cursor to whole
-        // pixels, so fractional padding or spacing would make the bottom margin smaller than the top one
+        auto        &palette = hdrview()->toolbox().palette;
+        const OnExit restore{[&palette] { palette.vertical = true; }};
+        for (const bool vertical : {true, false})
         {
-            ImGuiTestItemInfo first = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(0)).c_str());
-            // the color wells come after the last tool, and are as tall as a button
-            ImGuiTestItemInfo last = ctx->ItemInfo(PALETTE "/background/##swatch");
-            IM_CHECK_EQ(first.RectFull.Min.y - (w->Pos.y + w->TitleBarHeight),
-                        (w->Pos.y + w->Size.y) - last.RectFull.Max.y);
-            IM_CHECK_EQ(first.RectFull.Min.x - w->Pos.x, (w->Pos.x + w->Size.x) - first.RectFull.Max.x);
+            palette.vertical = vertical;
+            ctx->Yield(4);
+            // the tools are listed along one axis, which starts with the title bar, and fill the palette across the
+            // other
+            const int    along = vertical ? 1 : 0, across = 1 - along;
+            ImGuiWindow *w = ctx->WindowInfo(palette_window_ref).Window;
+            IM_CHECK(w != nullptr);
+
+            auto tool = [ctx](int i)
+            { return ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(i)).c_str()).RectFull; };
+            auto well = [ctx](const char *name)
+            { return ctx->ItemInfo((string(PALETTE "/") + name + "/##swatch").c_str()).RectFull; };
+            // The buttons are centered in the window's padding. ImGui truncates the layout cursor to whole pixels, so
+            // fractional padding or spacing would make the margin after the buttons smaller than the one before them.
+            auto check_centered = [&](const ImRect &first, const ImRect &last_across, const ImRect &last_along)
+            {
+                const float2 lo{w->Pos}, hi = lo + float2{w->Size};
+                IM_CHECK_EQ(float2{first.Min}[along] - (lo[along] + palette_bar()),
+                            hi[along] - float2{last_along.Max}[along]);
+                IM_CHECK_EQ(float2{first.Min}[across] - lo[across], hi[across] - float2{last_across.Max}[across]);
+            };
 
             // in one column, the wells continue the column of tools: the same size, and the same distance apart
-            auto &vertical = hdrview()->toolbox().palette.vertical;
-            for (const bool down : {true, false})
+            const float2 narrow{w->Size};
+            const float  narrow_well = well("background").GetWidth();
             {
-                vertical = down;
-                ctx->Yield(4);
-                const ImRect a    = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(0)).c_str()).RectFull;
-                const ImRect b    = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(1)).c_str()).RectFull;
-                const ImRect fore = ctx->ItemInfo(PALETTE "/foreground/##swatch").RectFull;
-                const ImRect back = ctx->ItemInfo(PALETTE "/background/##swatch").RectFull;
+                const ImRect a = tool(0), b = tool(1), fore = well("foreground"), back = well("background");
+                check_centered(a, a, back);
                 IM_CHECK(float2{fore.GetSize()} == float2{a.GetSize()});
                 IM_CHECK(float2{back.GetSize()} == float2{a.GetSize()});
                 IM_CHECK(float2{back.Min} - float2{fore.Min} == float2{b.Min} - float2{a.Min});
+                IM_CHECK_GT(float2{b.Min}[along], float2{a.Max}[along]);
             }
-            vertical = true;
-            ctx->Yield(4);
-        }
 
-        // the title bar's button widens the palette to two buttons, with larger wells
-        {
-            const ImVec2 narrow = w->Size;
-            const float  well   = ctx->ItemInfo(PALETTE "/background/##swatch").RectFull.GetWidth();
+            // the title bar's button widens the palette to two buttons, with larger wells
             ctx->ItemClick(PALETTE "/#SIZE");
             ctx->Yield(4);
             IM_CHECK(palette_shown(ctx));
-            ImGuiTestItemInfo first  = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(0)).c_str());
-            ImGuiTestItemInfo second = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(1)).c_str());
-            ImGuiTestItemInfo wells  = ctx->ItemInfo(PALETTE "/background/##swatch");
-            IM_CHECK_EQ(first.RectFull.Min.y, second.RectFull.Min.y);
-            IM_CHECK_GT(second.RectFull.Min.x, first.RectFull.Max.x);
-            IM_CHECK_GT(wells.RectFull.GetWidth(), well);
-            // still centered in the padding, both ways
-            IM_CHECK_EQ(first.RectFull.Min.y - (w->Pos.y + w->TitleBarHeight),
-                        (w->Pos.y + w->Size.y) - wells.RectFull.Max.y);
-            IM_CHECK_EQ(first.RectFull.Min.x - w->Pos.x, (w->Pos.x + w->Size.x) - second.RectFull.Max.x);
+            {
+                // the tools fill the palette across before they go along it
+                const ImRect first = tool(0), second = tool(1), third = tool(2);
+                IM_CHECK_EQ(float2{first.Min}[along], float2{second.Min}[along]);
+                IM_CHECK_GT(float2{second.Min}[across], float2{first.Max}[across]);
+                IM_CHECK_EQ(float2{first.Min}[across], float2{third.Min}[across]);
+                IM_CHECK_GT(float2{third.Min}[along], float2{first.Max}[along]);
+                IM_CHECK_GT(well("background").GetWidth(), narrow_well);
+                check_centered(first, second, well("background"));
+            }
 
             // in the wide palette, a button in the corner the wells leave free swaps the two colors
-            auto &colors      = hdrview()->toolbox().colors;
-            const auto before = colors;
+            auto      &colors          = hdrview()->toolbox().colors;
+            const auto before          = colors;
             colors.foreground_exposure = 2.f;
             const float4 fg = colors.exposed(false), bg = colors.exposed(true);
             ctx->ItemClick(PALETTE "/##swap");
@@ -213,9 +224,9 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             ctx->Yield(4);
             recording = false;
             IM_CHECK(!palette_shown(ctx));
-            IM_CHECK_EQ(w->Size.x, narrow.x);
-            IM_CHECK_EQ(w->Size.y, w->TitleBarHeight);
-            for (const float3 &frame : frames) IM_CHECK(frame == frames.front() || frame.y == w->TitleBarHeight);
+            IM_CHECK_EQ(float2{w->Size}[across], narrow[across]);
+            IM_CHECK_EQ(float2{w->Size}[along], palette_bar());
+            for (const float3 &frame : frames) IM_CHECK(frame == frames.front() || frame[along] == palette_bar());
 
             // one more returns to one column, and the palette stays under the mouse throughout
             ctx->MouseMove(PALETTE "/#SIZE");
@@ -226,34 +237,57 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             recording = false;
             IM_CHECK_EQ(uncovered, 0);
             IM_CHECK(palette_shown(ctx));
-            IM_CHECK_EQ(w->Size.x, narrow.x);
-            IM_CHECK_EQ(w->Size.y, narrow.y);
+            IM_CHECK(float2{w->Size} == narrow);
+
+            // the palette fits its buttons; it is not an edge toolbar spanning the image view
+            IM_CHECK_LT(narrow[along], 0.75f * vp_size[along]);
+            // it is one button wide plus padding, and the title bar must not widen it
+            IM_CHECK_LT(narrow[across], 2.f * ImGui::IconButtonSize().x);
+
+            // dropped anywhere, it snaps to the nearest corner of the central node, flush with its edges except that
+            // the side borders are over the separators
+            const float border = ImGui::GetStyle().WindowBorderSize;
+            for (int corner = 0; corner < 4; ++corner)
+            {
+                float2 frac{(corner & 1) ? 0.8f : 0.2f, (corner & 2) ? 0.8f : 0.2f};
+                drag_palette_to(ctx, vp_min + frac * vp_size);
+
+                const float2 lo = float2{w->Pos} - vp_min, hi = lo + float2{w->Size};
+                IM_CHECK_EQ(palette.corner, corner);
+                IM_CHECK_EQ((corner & 1) ? hi.x : lo.x, (corner & 1) ? vp_size.x + border : -border);
+                IM_CHECK_EQ((corner & 2) ? hi.y : lo.y, (corner & 2) ? vp_size.y : 0.f);
+            }
+
+            // where the viewport is too small for the palette, the palette is cut off at the viewport's edges, with its
+            // title bar in view, and a click on the title bar does not move it to another corner
+            {
+                float       &scale = ImGui::GetStyle().FontScaleMain;
+                const OnExit restore_scale{[&scale, before = scale] { scale = before; }};
+                scale *= 3.f;
+                ctx->Yield(6);
+                for (int corner = 0; corner < 4; ++corner)
+                {
+                    palette.corner = corner;
+                    ctx->Yield(4);
+                    const float2 small_min  = hdrview()->app_pos_at_vp_pos(float2{0.f});
+                    const float2 small_size = hdrview()->viewport_size();
+                    IM_CHECK_GT(float2{w->ContentSize}[along], small_size[along]);
+                    const float over = along == 0 ? border : 0.f;
+                    IM_CHECK_EQ(float2{w->Pos}[along], small_min[along] - over);
+                    IM_CHECK_EQ(float2{w->Size}[along], small_size[along] + 2.f * over);
+
+                    ctx->MouseMoveToPos(palette_grab_point(ctx));
+                    ctx->MouseDown(ImGuiMouseButton_Left);
+                    ctx->Yield(2); // Dear ImGui starts to move a window on the frame after the press
+                    ctx->MouseUp(ImGuiMouseButton_Left);
+                    ctx->Yield(2);
+                    IM_CHECK_EQ(palette.corner, corner);
+                }
+            }
+            ctx->Yield(6);
+
+            drag_palette_to(ctx, vp_min); // back to the top-left the other tests expect
         }
-
-        // the palette fits its buttons; it is not an edge toolbar spanning the image view
-        IM_CHECK_LT(w->Size.x, 0.25f * vp_size.x);
-        IM_CHECK_LT(w->Size.y, 0.75f * vp_size.y);
-        // a vertical palette is one button wide plus padding, and the title bar must not widen it
-        IM_CHECK_LT(w->Size.x, 2.f * ImGui::IconButtonSize().x);
-
-        // dropped anywhere, it snaps to the nearest corner of the central node and ends up inside it
-        for (int corner = 0; corner < 4; ++corner)
-        {
-            float2 frac{(corner & 1) ? 0.8f : 0.2f, (corner & 2) ? 0.8f : 0.2f};
-            drag_palette_to(ctx, vp_min + frac * vp_size);
-
-            w = ctx->WindowInfo(palette_window_ref).Window;
-            IM_CHECK(w != nullptr);
-            float2 rel = float2{w->Pos} - vp_min;
-            IM_CHECK_GE(rel.x, 0.f);
-            IM_CHECK_GE(rel.y, 0.f);
-            IM_CHECK_LE(rel.x + w->Size.x, vp_size.x);
-            IM_CHECK_LE(rel.y + w->Size.y, vp_size.y);
-            IM_CHECK_EQ(rel.x + 0.5f * w->Size.x > 0.5f * vp_size.x, (corner & 1) != 0);
-            IM_CHECK_EQ(rel.y + 0.5f * w->Size.y > 0.5f * vp_size.y, (corner & 2) != 0);
-        }
-
-        drag_palette_to(ctx, vp_min + 0.2f * vp_size); // back to the top-left the other tests expect
     };
 
     t           = IM_REGISTER_TEST(engine, "tools", "palette_hides_from_the_windows_menu");
@@ -274,6 +308,120 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         ctx->SetRef("");
         ctx->Yield(4);
         IM_CHECK(palette_shown(ctx));
+    };
+
+    t = IM_REGISTER_TEST(engine, "tools", "the palette moves with the panels and leaves their separators free");
+
+    // On every frame that shows the palette, we store its position and that of the central node.
+    static vector<std::pair<float2, float2>> positions;
+    t->GuiFunc = [](ImGuiTestContext *)
+    {
+        const ImGuiWindow *w    = ImGui::FindWindowByName("##ToolPalette");
+        const auto         dock = HelloImGui::GetRunnerParams()->dockingParams.dockSpaceIdFromName("MainDockSpace");
+        if (w && w->WasActive && dock)
+            positions.push_back({w->Pos, ImGui::DockBuilderGetCentralNode(*dock)->Pos});
+    };
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        show_palette(ctx);
+        auto        &windows = HelloImGui::GetRunnerParams()->dockingParams.dockableWindows;
+        vector<bool> visible;
+        for (const auto &window : windows) visible.push_back(window.isVisible);
+        const OnExit restore{[&windows, &visible]
+                             {
+                                 for (size_t i = 0; i < windows.size(); ++i) windows[i].isVisible = visible[i];
+                             }};
+        hdrview()->action("Show entire GUI").callback();
+        ctx->Yield(6);
+        const float2 shown_at = ctx->WindowInfo(palette_window_ref).Window->Pos;
+        IM_CHECK_GT(shown_at.x, 50.f); // there are panels to its left
+
+        // At the edge of the viewport, the palette leaves the mouse to the separator, which still resizes the panels.
+        auto palette_hovered = [ctx](float2 pos)
+        {
+            ctx->MouseMoveToPos(pos);
+            ctx->Yield(2);
+            const ImGuiWindow *w = ImGui::GetCurrentContext()->HoveredWindow;
+            return w && strcmp(w->Name, "##ToolPalette") == 0;
+        };
+        const float2 edge = hdrview()->app_pos_at_vp_pos({2.f, 0.f}) + float2{0.f, 3.f * palette_bar()};
+        IM_CHECK(palette_hovered(edge + float2{8.f, 0.f}));
+        IM_CHECK(!palette_hovered(edge));
+        // the buttons react up to their left edge
+        const ImRect button = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(1)).c_str()).RectFull;
+        IM_CHECK(palette_hovered({button.Min.x, button.GetCenter().y}));
+        // The palette takes a right click that comes on the same frame as the mouse, as at the end of a long press.
+        {
+            ImGuiWindow *w = ctx->WindowInfo(palette_window_ref).Window;
+            ctx->MouseMoveToPos(edge - float2{60.f, 0.f});
+            ctx->Yield(2);
+            ctx->Inputs->MousePosValue     = palette_grab_point(ctx);
+            ctx->Inputs->MouseButtonsValue = 1 << ImGuiMouseButton_Right;
+            ctx->Yield();
+            ctx->Inputs->MouseButtonsValue = 0;
+            ctx->Yield(2);
+            const auto &popups = ImGui::GetCurrentContext()->OpenPopupStack;
+            IM_CHECK_EQ(popups.Size, 1);
+            IM_CHECK_EQ(popups[0].PopupId, w->GetID("window_context"));
+            ctx->PopupCloseAll();
+            ctx->Yield(2);
+        }
+        for (float delta : {30.f, -30.f})
+        {
+            const float before = hdrview()->app_pos_at_vp_pos(float2{0.f}).x;
+            ctx->MouseMoveToPos({before + 2.f, edge.y});
+            ctx->MouseDown(ImGuiMouseButton_Left);
+            ctx->MouseMoveToPos({before + 2.f + delta, edge.y});
+            ctx->MouseUp(ImGuiMouseButton_Left);
+            ctx->Yield(4);
+            IM_CHECK_EQ(hdrview()->app_pos_at_vp_pos(float2{0.f}).x, before + delta);
+        }
+
+        // dragged out of the viewport, the palette stops at the viewport's edges and slides along them
+        {
+            const float2       border{ImGui::GetStyle().WindowBorderSize, 0.f};
+            const float2       lo   = hdrview()->app_pos_at_vp_pos(float2{0.f}) - border;
+            const float2       hi   = lo + hdrview()->viewport_size() + 2.f * border;
+            const float2       from = palette_grab_point(ctx);
+            const ImGuiWindow *w    = ctx->WindowInfo(palette_window_ref).Window;
+            ctx->MouseMoveToPos(from);
+            ctx->MouseDown(ImGuiMouseButton_Left);
+            ctx->MouseMoveToPos(from + float2{-30.f, 20.f});
+            ctx->Yield(2);
+            IM_CHECK((float2{w->Pos} == lo + float2{0.f, 20.f}));
+            // an outline behind the palette shows the corner it would snap to
+            float top = w->Pos.y;
+            for (const ImDrawVert &vertex : w->DrawList->VtxBuffer) top = std::min(top, vertex.pos.y);
+            IM_CHECK_LT(top, lo.y + 2.f);
+            ctx->MouseMoveToPos(hi + float2{10.f, 5.f});
+            ctx->Yield(2);
+            IM_CHECK(float2{w->Pos} + float2{w->Size} == hi);
+            IM_CHECK_EQ(hdrview()->toolbox().palette.corner, 3);
+            ctx->MouseMoveToPos(from);
+            ctx->MouseUp(ImGuiMouseButton_Left);
+            ctx->Yield(3);
+        }
+
+        // hiding the GUI and showing it again never draws the palette anywhere else
+        positions.clear();
+        ctx->KeyPress(ImGuiMod_Shift | ImGuiKey_Tab);
+        ctx->Yield(6);
+        IM_CHECK(!ctx->WindowInfo(palette_window_ref, ImGuiTestOpFlags_NoError).Window);
+        ctx->KeyPress(ImGuiMod_Shift | ImGuiKey_Tab);
+        ctx->Yield(6);
+        IM_CHECK(float2{ctx->WindowInfo(palette_window_ref).Window->Pos} == shown_at);
+        for (const auto &p : positions) IM_CHECK(p.first == shown_at);
+
+        // when only the panels are hidden and shown, the palette stays at the edge of the central node
+        positions.clear();
+        ctx->KeyPress(ImGuiKey_Tab);
+        ctx->Yield(6);
+        // with no separator there, the whole palette takes the mouse
+        IM_CHECK(palette_hovered(hdrview()->app_pos_at_vp_pos({2.f, 0.f}) + float2{0.f, 3.f * palette_bar()}));
+        ctx->KeyPress(ImGuiKey_Tab);
+        ctx->Yield(6);
+        const float2 border{ImGui::GetStyle().WindowBorderSize, 0.f};
+        for (const auto &p : positions) IM_CHECK(p.first == p.second - border);
     };
 
     // Each editing tool makes one undo entry per drag, named after the tool, and undo restores every sample. The
@@ -946,6 +1094,25 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             ctx->Yield(2);
             IM_CHECK_STR_EQ(app->action(annotate).icon.c_str(), icon);
             IM_CHECK_EQ(app->toolbox().mode, MouseMode(MouseMode_Annotate));
+        }
+
+        // A right click opens the flyout too. A finger's long press arrives as a hold and then a right click. The
+        // palette's own context menu must not replace the flyout after either.
+        for (const bool hold : {false, true})
+        {
+            ctx->MouseMove(palette_tool_ref(annotate).c_str());
+            if (hold)
+            {
+                ctx->MouseDown(ImGuiMouseButton_Left);
+                ctx->SleepNoSkip(0.6f, 1.f / 30.f);
+                ctx->MouseUp(ImGuiMouseButton_Left);
+            }
+            ctx->MouseClick(ImGuiMouseButton_Right);
+            ctx->Yield(4);
+            IM_CHECK(ctx->ItemExists(
+                (string("//$FOCUSED/") + ICON_MY_SHAPE_RECT + "##" + annotation_shape_name(Annotation::Shape::Rect))
+                    .c_str()));
+            ctx->PopupCloseAll();
         }
 
         const float2 size{img->size()};
