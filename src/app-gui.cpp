@@ -14,6 +14,7 @@
 #include "version.h"
 #include <hello_imgui/dpi_aware.h>
 #include <hello_imgui/hello_imgui.h>
+#include <imgui_touch/imgui_touch.h>
 
 #include <OpenEXRConfig.h>
 
@@ -1222,6 +1223,9 @@ void HDRViewApp::draw_command_palette(bool &open)
             ImGui::EndTable();
         }
 
+        // the on-screen keyboard of a phone covers the bottom of the viewport
+        ImCmd::SetNextCommandPaletteBottom(viewport->Pos.y + viewport->Size.y - ImGuiTouch::GetKeyboardInsets().Bottom -
+                                           0.5f * EmSize());
         ImCmd::CommandPalette("Command palette", "Filter commands...");
 
         if (!ImCmd::IsAnyItemSelected())
