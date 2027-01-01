@@ -841,7 +841,8 @@ void HDRViewApp::draw_command_palette(bool &open)
     // Center window horizontally, align near top vertically
     ImGui::SetNextWindowPos(ImVec2(viewport->Pos.x + viewport->Size.x / 2, viewport->Pos.y + 5.f * EmSize()),
                             ImGuiCond_Appearing, ImVec2(0.5f, 0.0f));
-    ImGui::SetNextWindowSize(ImVec2{EmSize(30), 0}, ImGuiCond_Always);
+    // narrower in a window that is too small for it, such as on a phone held upright
+    ImGui::SetNextWindowSize(ImVec2{min(EmSize(30), viewport->Size.x - EmSize(1)), 0}, ImGuiCond_Always);
 
     ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
     // half the usual padding, since the list of commands has its own

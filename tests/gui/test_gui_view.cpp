@@ -491,4 +491,34 @@ void RegisterTests_View(ImGuiTestEngine *engine)
         IM_CHECK(!is_open());
 #endif
     };
+
+    // the command palette fits in a window as narrow as a phone held upright
+    t           = IM_REGISTER_TEST(engine, "view", "command_palette_fits_narrow_window");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        const auto display = [] { return ImGui::GetMainViewport()->Size; };
+        const auto resize  = [&](int width, int height)
+        {
+            on_main_thread(ctx, [=] { HelloImGui::ChangeWindowSize({width, height}); });
+            wait_until(ctx, [&] { return int(display().x) == width; });
+        };
+        const ImVec2 before = display();
+
+        resize(375, 667);
+        bool &open = *hdrview()->action("Command palette...").p_selected;
+        open       = true;
+        ctx->Yield(4);
+        const ImGuiWindow *w    = ctx->WindowInfo("//Command palette...").Window;
+        const ImRect       rect = w ? w->Rect() : ImRect{};
+        const ImVec2       size = display();
+        open                    = false;
+        ctx->PopupCloseAll();
+        ctx->Yield(2);
+        resize(int(before.x), int(before.y));
+
+        IM_CHECK(w != nullptr);
+        IM_CHECK_EQ(int(size.x), 375);
+        IM_CHECK_GE(rect.Min.x, 0.f);
+        IM_CHECK_LE(rect.Max.x, size.x);
+    };
 }
