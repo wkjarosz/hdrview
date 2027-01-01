@@ -1404,7 +1404,125 @@ bool FoldButton(ImGuiID id, const ImVec2 &pos, bool folded)
     return pressed;
 }
 
+/// The coverage at \p p of a box with rounded corners, centered at the origin, after a Gaussian blur.
+/**
+    Along x, the blur of the box has a closed form, and we integrate it numerically along y. See Evan Wallace, "Fast
+    Rounded Rectangle Shadows".
+*/
+float BlurredBox(float2 p, float2 half, float radius, float sigma)
+{
+    // the blur is negligible beyond three standard deviations
+    const float lo = std::clamp(-3.f * sigma, p.y - half.y, p.y + half.y);
+    const float hi = std::clamp(3.f * sigma, p.y - half.y, p.y + half.y);
+    if (lo >= hi || std::abs(p.x) > half.x + 3.f * sigma)
+        return 0.f;
+
+    constexpr int k_samples = 8;
+    const float   dy        = (hi - lo) / k_samples;
+    const float   to_erf    = std::sqrt(0.5f) / sigma;
+    float         sum       = 0.f;
+    for (int i = 0; i < k_samples; ++i)
+    {
+        const float y    = lo + (i + 0.5f) * dy;
+        const float into = std::max(0.f, std::abs(p.y - y) - (half.y - radius)); // how far this row is into the corners
+        const float width = half.x - radius + std::sqrt(std::max(0.f, radius * radius - into * into));
+        sum += std::exp(-0.5f * y * y / (sigma * sigma)) * 0.5f *
+               (std::erf((p.x + width) * to_erf) - std::erf((p.x - width) * to_erf));
+    }
+    return sum * dy / (sigma * std::sqrt(2.f * IM_PI));
+}
+
+struct ShadowLayer
+{
+    float sigma, offset, opacity; ///< the first two in units of the font size
+};
+
+// As on macOS, a wide shadow shifted downward gives a window its height, and a narrow one outlines its edge. The wide
+// shadow of a menu is fitted to the one macOS draws.
+constexpr ShadowLayer k_dialog_shadow[] = {{1.9f, 1.5f, 0.6f}, {0.12f, 0.04f, 0.3f}};
+constexpr ShadowLayer k_menu_shadow[]   = {{0.5f, 0.27f, 0.29f}, {0.12f, 0.04f, 0.3f}};
+
+void draw_shadow(const ImGuiWindow *w, const ShadowLayer (&layers)[2])
+{
+    ImDrawList  *dl     = w->DrawList;
+    const float  em     = GetFontSize();
+    const ImRect box    = w->Rect();
+    const float2 center = box.GetCenter(), half = 0.5f * float2{box.GetSize()};
+    const float  radius = std::min(w->WindowRounding, std::min(half.x, half.y));
+    const float  reach  = (3.f * layers[0].sigma + layers[0].offset) * em;
+
+    // We draw a mesh of concentric rings around the window. A point of a ring is at a distance from the window's
+    // outline, along the normal. We divide the sides as well as the corners, since the shadow fades toward the corners.
+    struct Spoke
+    { float2 base, normal; };
+    std::vector<Spoke> spokes;
+    const float2       inner = half - radius;
+    constexpr int      k_arc = 12;
+    for (int c = 0; c < 4; ++c)
+    {
+        // the corners in clockwise order on the screen, starting at the bottom right
+        constexpr float k_sign[5][2] = {{1.f, 1.f}, {-1.f, 1.f}, {-1.f, -1.f}, {1.f, -1.f}, {1.f, 1.f}};
+        const float2    from         = float2{k_sign[c][0], k_sign[c][1]} * inner;
+        const float2    to           = float2{k_sign[c + 1][0], k_sign[c + 1][1]} * inner;
+        for (int i = 0; i <= k_arc; ++i)
+        {
+            const float a = 0.5f * IM_PI * (c + float(i) / k_arc);
+            spokes.push_back({from, {std::cos(a), std::sin(a)}});
+        }
+        const int n = std::clamp(int(length(to - from) / (0.5f * layers[0].sigma * em)), 1, 48);
+        for (int i = 1; i < n; ++i) spokes.push_back({lerp(from, to, float(i) / n), spokes.back().normal});
+    }
+
+    // The first ring is transparent and half a pixel inside the outline, which antialiases the edge. The rings after it
+    // are closer together near the window, where the shadow changes most.
+    constexpr int k_rings = 22;
+    const int     n       = int(spokes.size());
+    dl->PushClipRectFullScreen();
+    dl->PrimReserve(6 * n * (k_rings - 1), n * k_rings);
+    const ImDrawIdx first = ImDrawIdx(dl->_VtxCurrentIdx);
+    const ImVec2    uv    = GetFontTexUvWhitePixel();
+    for (int r = 0; r < k_rings; ++r)
+    {
+        const float t = float(r - 1) / (k_rings - 2);
+        const float d = (r == 0 ? -0.5f : 0.5f) * dl->_FringeScale + (r == 0 ? 0.f : reach * t * t);
+        for (const Spoke &s : spokes)
+        {
+            const float2 p     = s.base + (radius + d) * s.normal;
+            float        clear = 1.f;
+            for (const ShadowLayer &l : layers)
+                clear *= 1.f - l.opacity * BlurredBox(p - float2{0.f, l.offset * em}, half, radius, l.sigma * em);
+            const float alpha = r == 0 || r == k_rings - 1 ? 0.f : 1.f - clear;
+            dl->PrimWriteVtx(center + p, uv, GetColorU32(ImVec4(0.f, 0.f, 0.f, alpha)));
+        }
+    }
+    for (int r = 0; r + 1 < k_rings; ++r)
+        for (int i = 0; i < n; ++i)
+        {
+            const int a = r * n + i, b = r * n + (i + 1) % n;
+            for (int v : {a, b, b + n, a, b + n, a + n}) dl->PrimWriteIdx(ImDrawIdx(first + v));
+        }
+    dl->PopClipRect();
+}
+
+/// Where a window's storage has the last frame in which DrawWindowShadow() drew its shadow.
+ImGuiID shadow_frame_id() { return ImHashStr("##shadow_frame"); }
+
 } // namespace
+
+void DrawWindowShadow()
+{
+    ImGuiWindow *w = GetCurrentWindow();
+    draw_shadow(w, k_dialog_shadow);
+    w->StateStorage.SetInt(shadow_frame_id(), GetFrameCount());
+}
+
+void DrawMenuShadows()
+{
+    for (const ImGuiWindow *w : GetCurrentContext()->Windows)
+        if ((w->Flags & ImGuiWindowFlags_Popup) && w->Active && !w->Hidden &&
+            w->StateStorage.GetInt(shadow_frame_id(), -1) != GetFrameCount())
+            draw_shadow(w, k_menu_shadow);
+}
 
 bool BeginModalDialog(const char *title, bool &open, DialogPosition position, ImGuiWindowFlags flags, bool *folded,
                       bool closable)
@@ -1454,6 +1572,7 @@ bool BeginModalDialog(const char *title, bool &open, DialogPosition position, Im
     if (shown)
     {
         s_modal_dialog_frame = ImGui::GetFrameCount();
+        DrawWindowShadow();
         if (folded)
         {
             // where Dear ImGui puts an ordinary window's collapse arrow, in the title bar, outside the content's clip;

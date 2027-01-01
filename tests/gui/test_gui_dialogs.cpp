@@ -635,4 +635,53 @@ void RegisterTests_Dialogs(ImGuiTestEngine *engine)
 
         reset_images(ctx);
     };
+
+    // every popup has a shadow outside its window, and that of a dialog reaches farther than that of a menu
+    t           = IM_REGISTER_TEST(engine, "dialogs", "popups_have_shadows");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        // how far visible vertices extend below a popup, in units of the font size
+        const auto reach = [](const ImGuiWindow *w)
+        {
+            float bottom = w->Rect().Max.y;
+            for (const ImDrawVert &v : w->DrawList->VtxBuffer)
+                if (v.col & IM_COL32_A_MASK)
+                    bottom = std::max(bottom, v.pos.y);
+            return (bottom - w->Rect().Max.y) / ImGui::GetFontSize();
+        };
+        const auto popups = [&]
+        {
+            std::vector<float> reaches;
+            for (const ImGuiWindow *w : ImGui::GetCurrentContext()->Windows)
+                if ((w->Flags & ImGuiWindowFlags_Popup) && w->Active && !w->Hidden)
+                    reaches.push_back(reach(w));
+            return reaches;
+        };
+
+        ctx->SetRef("##MainMenuBar");
+        ctx->MenuAction(ImGuiTestAction_Hover, "View/Fit/Fit display window");
+        ctx->Yield(2);
+        const auto menus = popups();
+        ctx->PopupCloseAll();
+        IM_CHECK_EQ(int(menus.size()), 2); // the menu and its submenu
+        for (const float r : menus) IM_CHECK_GT(r, 0.5f);
+
+        const float menu = *std::max_element(menus.begin(), menus.end());
+        for (const char *name : {"Show help", "Command palette...", "Reset settings..."})
+        {
+            auto &action = hdrview()->action(name);
+            action.callback();
+            if (action.p_selected)
+                *action.p_selected = true;
+            ctx->Yield(4);
+            const auto dialogs = popups();
+            if (action.p_selected)
+                *action.p_selected = false;
+            ctx->PopupCloseAll();
+            ctx->Yield(2);
+            IM_CHECK(popups().empty());
+            IM_CHECK_EQ(int(dialogs.size()), 1);
+            IM_CHECK_GT(dialogs[0], 2.f * menu);
+        }
+    };
 }

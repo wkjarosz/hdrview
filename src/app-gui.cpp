@@ -854,6 +854,7 @@ void HDRViewApp::draw_command_palette(bool &open)
     ImGui::PopStyleColor();
     if (visible)
     {
+        ImGui::DrawWindowShadow();
         if (ImGui::IsWindowAppearing())
         {
             spdlog::trace("Creating ImCmd context");
@@ -1291,6 +1292,7 @@ void HDRViewApp::draw_about_dialog(bool &open)
     ImGui::PopStyleColor();
     if (visible)
     {
+        ImGui::DrawWindowShadow();
         open = false;
         ImGui::Spacing();
 
