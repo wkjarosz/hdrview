@@ -852,6 +852,7 @@ void HDRViewApp::setup_frame_callbacks()
         draw_developer_windows();
     };
     m_params.callbacks.CustomBackground = [this]() { draw_background(); };
+    m_params.callbacks.BeforeImGuiRender = [] { ImGui::DrawPopupShadows(); };
     m_params.callbacks.BeforeSwap       = [this]() { end_colorpass_frame(); };
 }
 

@@ -191,6 +191,15 @@ enum class DialogPosition
     None       ///< no positioning; the caller may call SetNextWindowPos/SetNextWindowSize
 };
 
+/// Draw a dialog's soft shadow around the current window, over whatever is behind it.
+void DrawWindowShadow();
+
+/// Draw a smaller shadow around every open menu, dropdown and other popup without one. Call it after the whole GUI.
+void DrawPopupShadows();
+
+/// Position the next window when it appears, and again whenever the size of the app's window changes.
+void SetNextDialogPos(DialogPosition position);
+
 /// Begin a modal dialog, opening it on request and positioning it, as ImGui::BeginPopupModal() does.
 /**
     This calls ImGui::OpenPopup(title) in the frame \p open becomes true (after HelloImGui's startup frames, so a

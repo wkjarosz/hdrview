@@ -14,6 +14,7 @@
 
 #include <hello_imgui/hello_imgui.h>
 #include <hello_imgui/hello_imgui_theme.h>
+#include <imgui_touch/imgui_touch.h>
 #include <spdlog/spdlog.h>
 
 #include <algorithm>
@@ -28,6 +29,60 @@
 #include "test_gui_support.h"
 
 using namespace hdrview_test;
+
+namespace
+{
+
+ImVec2 display_size() { return ImGui::GetMainViewport()->Size; }
+
+void resize_display(ImGuiTestContext *ctx, ImVec2 size)
+{
+    on_main_thread(ctx, [=] { HelloImGui::ChangeWindowSize({int(size.x), int(size.y)}); });
+    wait_until(ctx, [&] { return display_size().x == size.x && display_size().y == size.y; });
+    ctx->Yield(4);
+}
+
+/// The command palette on a touch screen, where the mouse plays the finger.
+struct TouchPalette
+{
+    ImGuiTestContext    *ctx;
+    ImGuiTouchScrollMode mode_before = ImGuiTouch::GetConfig().ScrollMode;
+    bool                &open        = *hdrview()->action("Command palette...").p_selected;
+
+    explicit TouchPalette(ImGuiTestContext *c) : ctx(c)
+    { ImGuiTouch::GetConfig().ScrollMode = ImGuiTouchScrollMode_Always; }
+    ~TouchPalette() { ImGuiTouch::GetConfig().ScrollMode = mode_before; }
+
+    ImGuiWindow *window() const { return ctx->WindowInfo("//Command palette...", ImGuiTestOpFlags_NoError).Window; }
+    bool         is_open() const { return window() && window()->Active; }
+
+    /// Opens the palette, types the filter, and returns the list, which is the only child window.
+    const ImGuiWindow *open_list(const char *filter)
+    {
+        open = true;
+        ctx->Yield(4);
+        ctx->KeyChars(filter);
+        ctx->Yield(4);
+        return is_open() && !window()->DC.ChildWindows.empty() ? window()->DC.ChildWindows[0] : nullptr;
+    }
+
+    void close()
+    {
+        open = false;
+        ctx->PopupCloseAll();
+        ctx->Yield(2);
+    }
+
+    /// Ends a press below the list, where it runs nothing.
+    void release_outside(const ImGuiWindow *list)
+    {
+        ctx->MouseTeleportToPos(float2(list->Rect().Max) + ImGui::GetFontSize() * float2(2.f, 8.f));
+        ctx->Yield(2);
+        ctx->MouseUp();
+    }
+};
+
+} // namespace
 
 void RegisterTests_View(ImGuiTestEngine *engine)
 {
@@ -490,5 +545,166 @@ void RegisterTests_View(ImGuiTestEngine *engine)
         press(ImGuiKey_Escape);
         IM_CHECK(!is_open());
 #endif
+    };
+
+    // the command palette fits in a window as narrow as a phone held upright, and so do its items
+    t           = IM_REGISTER_TEST(engine, "view", "command_palette_fits_narrow_window");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        const ImVec2 before = display_size();
+
+        resize_display(ctx, {375, 667});
+        bool &open = *hdrview()->action("Command palette...").p_selected;
+        open       = true;
+        ctx->Yield(4);
+        const ImGuiWindow *w    = ctx->WindowInfo("//Command palette...").Window;
+        const ImRect       rect = w ? w->Rect() : ImRect{};
+        const ImVec2       size = display_size();
+        // the list is the palette's only child window
+        const ImGuiWindow *list     = w && !w->DC.ChildWindows.empty() ? w->DC.ChildWindows[0] : nullptr;
+        const float        overflow = list ? list->ScrollMax.x : -1.f;
+        float              right    = 0.f;
+        if (list)
+            for (const ImDrawVert &v : list->DrawList->VtxBuffer) right = std::max(right, v.pos.x);
+        const float list_right = list ? list->Rect().Max.x : 0.f;
+
+        open = false;
+        ctx->PopupCloseAll();
+        ctx->Yield(2);
+        resize_display(ctx, before);
+
+        IM_CHECK(w != nullptr);
+        IM_CHECK_EQ(int(size.x), 375);
+        IM_CHECK_GE(rect.Min.x, 0.f);
+        IM_CHECK_LE(rect.Max.x, size.x);
+        IM_CHECK_EQ(overflow, 0.f);
+        IM_CHECK_LE(right, list_right);
+    };
+
+    // an open dialog stays centered when the app's window changes size, as when a phone is rotated
+    t           = IM_REGISTER_TEST(engine, "view", "dialogs_stay_centered");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        const ImVec2 before = display_size();
+        for (const auto &[action_name, title] :
+             {std::pair{"Command palette...", "//Command palette..."}, {"Reset settings...", "//Reset settings"}})
+        {
+            resize_display(ctx, {375, 667});
+            auto &action = hdrview()->action(action_name);
+            action.callback();
+            if (action.p_selected)
+                *action.p_selected = true;
+            ctx->Yield(4);
+
+            resize_display(ctx, {667, 375});
+            const ImGuiWindow *w    = ctx->WindowInfo(title, ImGuiTestOpFlags_NoError).Window;
+            const bool         open = w && w->Active;
+            const ImRect       rect = w ? w->Rect() : ImRect{};
+            const ImVec2       size = display_size();
+
+            if (action.p_selected)
+                *action.p_selected = false;
+            ctx->PopupCloseAll();
+            resize_display(ctx, before);
+
+            IM_CHECK(open);
+            IM_CHECK_LE(std::abs(rect.GetCenter().x - 0.5f * size.x), 1.f);
+            IM_CHECK_LE(rect.Max.y, size.y);
+        }
+    };
+
+    // With a phone's keyboard open, when the touch layer scrolls to keep the text in view: the command palette ends
+    // above the keyboard, a swipe scrolls its list without running the command under the finger when it lifts, and an
+    // item that a finger holds stays under it.
+    t           = IM_REGISTER_TEST(engine, "view", "command_palette_swipe");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        IM_CHECK_RETV(load_fixture(ctx), ); // a command that needs an image is only listed with one
+
+        TouchPalette palette{ctx};
+        const float  em           = ImGui::GetFontSize();
+        const float  keyboard_top = display_size().y - 15.f * em;
+        ImGuiTouch::SetKeyboardInsets({0.f, 15.f * em});
+
+        float bottom = FLT_MAX, scroll = 0.f, moved = 0.f;
+        bool  kept = false, held = false;
+        if (const auto *list = palette.open_list(""))
+        {
+            bottom = palette.window()->Rect().Max.y;
+
+            const float2 center = list->Rect().GetCenter();
+            ctx->MouseTeleportToPos(center);
+            ctx->MouseDown();
+            for (int i = 1; i <= 5; ++i)
+            {
+                ctx->MouseTeleportToPos(center - float2(0.f, i * em));
+                ctx->Yield(2);
+            }
+            ctx->MouseUp();
+            ctx->Yield(4);
+            scroll = list->Scroll.y;
+            kept   = palette.is_open();
+
+            ctx->MouseTeleportToPos(center);
+            ctx->MouseDown();
+            const float y = list->Scroll.y; // the press ends the momentum of the swipe
+            // the touch layer passes a press on to the item once it lasts longer than a tap
+            held  = wait_until(ctx, [&] { return ImGui::GetIO().MouseDownDuration[0] > 0.5f; });
+            moved = list->Scroll.y - y;
+            palette.release_outside(list);
+            ctx->Yield(4);
+        }
+        palette.close();
+        ImGuiTouch::SetKeyboardInsets({});
+
+        IM_CHECK_LE(bottom, keyboard_top);
+        IM_CHECK_GE(scroll, 4.9f * em); // as far as the finger moved, or farther with inertia
+        IM_CHECK(kept);
+        IM_CHECK(held);
+        IM_CHECK_EQ(moved, 0.f);
+    };
+
+    // a tap on an item of the command palette runs its command, and a press that ends elsewhere leaves the filter's
+    // text and focus, so that typing continues it
+    t           = IM_REGISTER_TEST(engine, "view", "command_palette_tap");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        IM_CHECK_RETV(load_fixture(ctx), );
+
+        TouchPalette palette{ctx};
+        const float2 first_item = ImGui::GetFontSize() * float2(5.f, 1.2f); // from the corner of the list
+
+        const float zoom = hdrview()->zoom_level();
+        bool        ran  = false;
+        if (const auto *list = palette.open_list("Zoom in"))
+        {
+            ctx->MouseTeleportToPos(float2(list->Rect().Min) + first_item);
+            ctx->MouseClick();
+            ctx->Yield(6);
+            ran = !palette.is_open() && hdrview()->zoom_level() != zoom;
+        }
+        palette.close();
+
+        const float zoom_before = hdrview()->zoom_level();
+        bool        typed = false, wants_text = false;
+        if (const auto *list = palette.open_list("Zoom "))
+        {
+            ctx->MouseTeleportToPos(float2(list->Rect().Min) + first_item);
+            ctx->MouseDown();
+            ctx->Yield(2);
+            wants_text = ImGui::GetIO().WantTextInput;
+            palette.release_outside(list);
+            ctx->Yield(10);
+            ctx->KeyChars("in");
+            ctx->Yield(2);
+            ctx->KeyPress(ImGuiKey_Enter);
+            ctx->Yield(6);
+            typed = !palette.is_open() && hdrview()->zoom_level() > zoom_before;
+        }
+        palette.close();
+
+        IM_CHECK(ran);
+        IM_CHECK(wants_text);
+        IM_CHECK(typed);
     };
 }

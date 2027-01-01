@@ -14,6 +14,7 @@
 #include "version.h"
 #include <hello_imgui/dpi_aware.h>
 #include <hello_imgui/hello_imgui.h>
+#include <imgui_touch/imgui_touch.h>
 
 #include <OpenEXRConfig.h>
 
@@ -838,10 +839,9 @@ void HDRViewApp::draw_command_palette(bool &open)
 
     auto viewport = ImGui::GetMainViewport();
 
-    // Center window horizontally, align near top vertically
-    ImGui::SetNextWindowPos(ImVec2(viewport->Pos.x + viewport->Size.x / 2, viewport->Pos.y + 5.f * EmSize()),
-                            ImGuiCond_Appearing, ImVec2(0.5f, 0.0f));
-    ImGui::SetNextWindowSize(ImVec2{EmSize(30), 0}, ImGuiCond_Always);
+    ImGui::SetNextDialogPos(ImGui::DialogPosition::TopCenter);
+    // narrower in a window that is too small for it, such as on a phone held upright
+    ImGui::SetNextWindowSize(ImVec2{min(EmSize(30), viewport->Size.x - EmSize(1)), 0}, ImGuiCond_Always);
 
     ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
     // half the usual padding, since the list of commands has its own
@@ -853,6 +853,7 @@ void HDRViewApp::draw_command_palette(bool &open)
     ImGui::PopStyleColor();
     if (visible)
     {
+        ImGui::DrawWindowShadow();
         if (ImGui::IsWindowAppearing())
         {
             spdlog::trace("Creating ImCmd context");
@@ -1222,6 +1223,9 @@ void HDRViewApp::draw_command_palette(bool &open)
             ImGui::EndTable();
         }
 
+        // the on-screen keyboard of a phone covers the bottom of the viewport
+        ImCmd::SetNextCommandPaletteBottom(viewport->Pos.y + viewport->Size.y - ImGuiTouch::GetKeyboardInsets().Bottom -
+                                           0.5f * EmSize());
         ImCmd::CommandPalette("Command palette", "Filter commands...");
 
         if (!ImCmd::IsAnyItemSelected())
@@ -1290,6 +1294,7 @@ void HDRViewApp::draw_about_dialog(bool &open)
     ImGui::PopStyleColor();
     if (visible)
     {
+        ImGui::DrawWindowShadow();
         open = false;
         ImGui::Spacing();
 
