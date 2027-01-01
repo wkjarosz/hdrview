@@ -17,6 +17,7 @@
 #include "imgui_test_engine/imgui_te_context.h"
 #include "imgui_test_engine/imgui_te_engine.h"
 
+#include <hello_imgui/hello_imgui.h>
 #include <hello_imgui/hello_imgui_theme.h>
 
 #include <cmath>
@@ -306,6 +307,99 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         ctx->SetRef("");
         ctx->Yield(4);
         IM_CHECK(palette_shown(ctx));
+    };
+
+    t = IM_REGISTER_TEST(engine, "tools", "the palette moves with the panels and leaves their separators free");
+
+    // On every frame that shows the palette, we store its position and that of the central node.
+    static vector<std::pair<float2, float2>> positions;
+    t->GuiFunc = [](ImGuiTestContext *)
+    {
+        const ImGuiWindow *w    = ImGui::FindWindowByName("##ToolPalette");
+        const auto         dock = HelloImGui::GetRunnerParams()->dockingParams.dockSpaceIdFromName("MainDockSpace");
+        if (w && w->WasActive && dock)
+            positions.push_back({w->Pos, ImGui::DockBuilderGetCentralNode(*dock)->Pos});
+    };
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        show_palette(ctx);
+        auto        &windows = HelloImGui::GetRunnerParams()->dockingParams.dockableWindows;
+        vector<bool> visible;
+        for (const auto &window : windows) visible.push_back(window.isVisible);
+        const OnExit restore{[&windows, &visible]
+                             {
+                                 for (size_t i = 0; i < windows.size(); ++i) windows[i].isVisible = visible[i];
+                             }};
+        hdrview()->action("Show entire GUI").callback();
+        ctx->Yield(6);
+        const float2 shown_at = ctx->WindowInfo(palette_window_ref).Window->Pos;
+        IM_CHECK_GT(shown_at.x, 50.f); // there are panels to its left
+
+        // At the edge of the viewport, the palette leaves the mouse to the separator, which still resizes the panels.
+        auto palette_hovered = [ctx](float2 pos)
+        {
+            ctx->MouseMoveToPos(pos);
+            ctx->Yield(2);
+            const ImGuiWindow *w = ImGui::GetCurrentContext()->HoveredWindow;
+            return w && strcmp(w->Name, "##ToolPalette") == 0;
+        };
+        const float2 edge = hdrview()->app_pos_at_vp_pos({2.f, 0.f}) + float2{0.f, 3.f * palette_bar()};
+        IM_CHECK(palette_hovered(edge + float2{8.f, 0.f}));
+        IM_CHECK(!palette_hovered(edge));
+        // the buttons react up to their left edge
+        const ImRect button = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(1)).c_str()).RectFull;
+        IM_CHECK(palette_hovered({button.Min.x, button.GetCenter().y}));
+        for (float delta : {30.f, -30.f})
+        {
+            const float before = hdrview()->app_pos_at_vp_pos(float2{0.f}).x;
+            ctx->MouseMoveToPos({before + 2.f, edge.y});
+            ctx->MouseDown(ImGuiMouseButton_Left);
+            ctx->MouseMoveToPos({before + 2.f + delta, edge.y});
+            ctx->MouseUp(ImGuiMouseButton_Left);
+            ctx->Yield(4);
+            IM_CHECK_EQ(hdrview()->app_pos_at_vp_pos(float2{0.f}).x, before + delta);
+        }
+
+        // dragged out of the viewport, the palette stops at the viewport's edges and slides along them
+        {
+            const float2       border{ImGui::GetStyle().WindowBorderSize, 0.f};
+            const float2       lo   = hdrview()->app_pos_at_vp_pos(float2{0.f}) - border;
+            const float2       hi   = lo + hdrview()->viewport_size() + 2.f * border;
+            const float2       from = palette_grab_point(ctx);
+            const ImGuiWindow *w    = ctx->WindowInfo(palette_window_ref).Window;
+            ctx->MouseMoveToPos(from);
+            ctx->MouseDown(ImGuiMouseButton_Left);
+            ctx->MouseMoveToPos(from + float2{-30.f, 20.f});
+            ctx->Yield(2);
+            IM_CHECK((float2{w->Pos} == lo + float2{0.f, 20.f}));
+            ctx->MouseMoveToPos(hi + float2{10.f, 5.f});
+            ctx->Yield(2);
+            IM_CHECK(float2{w->Pos} + float2{w->Size} == hi);
+            ctx->MouseMoveToPos(from);
+            ctx->MouseUp(ImGuiMouseButton_Left);
+            ctx->Yield(3);
+        }
+
+        // hiding the GUI and showing it again never draws the palette anywhere else
+        positions.clear();
+        ctx->KeyPress(ImGuiMod_Shift | ImGuiKey_Tab);
+        ctx->Yield(6);
+        IM_CHECK(!ctx->WindowInfo(palette_window_ref, ImGuiTestOpFlags_NoError).Window);
+        ctx->KeyPress(ImGuiMod_Shift | ImGuiKey_Tab);
+        ctx->Yield(6);
+        IM_CHECK(float2{ctx->WindowInfo(palette_window_ref).Window->Pos} == shown_at);
+        for (const auto &p : positions) IM_CHECK(p.first == shown_at);
+
+        // when only the panels are hidden and shown, the palette stays at the edge of the central node
+        positions.clear();
+        ctx->KeyPress(ImGuiKey_Tab);
+        ctx->Yield(6);
+        // with no separator there, the whole palette takes the mouse
+        IM_CHECK(palette_hovered(hdrview()->app_pos_at_vp_pos({2.f, 0.f}) + float2{0.f, 3.f * palette_bar()}));
+        ctx->KeyPress(ImGuiKey_Tab);
+        ctx->Yield(6);
+        const float2 border{ImGui::GetStyle().WindowBorderSize, 0.f};
+        for (const auto &p : positions) IM_CHECK(p.first == p.second - border);
     };
 
     // Each editing tool makes one undo entry per drag, named after the tool, and undo restores every sample. The

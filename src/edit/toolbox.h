@@ -61,13 +61,14 @@ struct Toolbox
         The palette contains the tools, the color wells and, in its title bar, a button that changes its size. The title
         bar runs down the left edge of a horizontal palette. The user can drag the palette to another corner.
 
-        \param viewport_min  The viewport's top left corner, in window coordinates
-        \param viewport_size The viewport's size
-        \param button        Draws the button that selects a tool
-        \param tonemap       An image value as the viewport would show it, for the color wells
+        \param viewport_min   The viewport's top left corner, in window coordinates
+        \param viewport_size  The viewport's size
+        \param over_separator Whether the mouse could resize a panel, which then has priority over the palette's padding
+        \param button         Draws the button that selects a tool
+        \param tonemap        An image value as the viewport would show it, for the color wells
     */
-    void draw_palette(float2 viewport_min, float2 viewport_size, const std::function<void(MouseMode)> &button,
-                      const std::function<float4(float4)> &tonemap);
+    void draw_palette(float2 viewport_min, float2 viewport_size, bool over_separator,
+                      const std::function<void(MouseMode)> &button, const std::function<float4(float4)> &tonemap);
 };
 
 /// Whether Space is held for panning, which overrides the selected tool.

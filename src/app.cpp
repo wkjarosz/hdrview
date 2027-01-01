@@ -10,6 +10,7 @@
 #include "image.h"
 #include "imgui.h"
 #include "imgui_ext.h"
+#include "imgui_internal.h"
 #include "platform_utils.h"
 #include <hello_imgui/dpi_aware.h>
 #include <hello_imgui/hello_imgui.h>
@@ -743,6 +744,20 @@ void HDRViewApp::drain_main_thread_queue()
     }
 }
 
+/// Whether the mouse is close enough to a separator beside the central node \p node to resize a panel.
+/**
+    The dockspace's window lets the mouse through in the central node, except in the margins where separators react.
+*/
+static bool mouse_over_separator(const ImGuiDockNode *node)
+{
+    const ImGuiWindow *host = node ? node->HostWindow : nullptr;
+    if (!host || host->HitTestHoleSize.x == 0)
+        return false;
+    const float2 lo = float2{host->Pos} + float2{int2{host->HitTestHoleOffset.x, host->HitTestHoleOffset.y}};
+    const float2 hi = lo + float2{int2{host->HitTestHoleSize.x, host->HitTestHoleSize.y}};
+    return !ImRect(lo, hi).Contains(ImGui::GetIO().MousePos);
+}
+
 void HDRViewApp::setup_frame_callbacks()
 {
     m_params.callbacks.ShowGui = [this]()
@@ -757,12 +772,23 @@ void HDRViewApp::setup_frame_callbacks()
         m_ipc_listen_requested = m_ipc_server.is_listening();
 #endif
 
+        // a tool's icon is that of its selected variant, e.g. the annotate tool shows the shape it draws
+        for (const auto &tool : m_toolbox.tools) action(tool->info().name).icon = tool->info().icon;
+
+        // The dockspace was laid out after draw_background() computed the viewport. We recompute the viewport so that
+        // the palette moves on the same frame as the panels. We draw the palette before we run any action, because
+        // panels that an action shows take up space only from the next frame on.
+        calculate_viewport();
+        const auto dock           = m_params.dockingParams.dockSpaceIdFromName("MainDockSpace");
+        const bool over_separator = dock && mouse_over_separator(ImGui::DockBuilderGetCentralNode(*dock));
+        m_toolbox.draw_palette(
+            m_viewport_min, m_viewport_size, over_separator, [this](MouseMode m)
+            { ImGui::IconButton(action(mouse_mode_action_name(m))); }, [this](float4 v) { return tonemap_value(v); });
+
         process_shortcuts();
 
         for (auto &d : m_dialogs) d->draw(d->open);
 
-        // a tool's icon is that of its selected variant, e.g. the annotate tool shows the shape it draws
-        for (const auto &tool : m_toolbox.tools) action(tool->info().name).icon = tool->info().icon;
         ToolContext ctx = tool_context();
         annotate_tool(m_toolbox).frame(ctx);
         draw_background_menu(*this, m_bg_mode, m_bg_color);
@@ -822,10 +848,6 @@ void HDRViewApp::setup_frame_callbacks()
         if (m_loading_session && m_image_loader.num_pending_images() == 0)
             finish_loading_session();
 
-        m_toolbox.draw_palette(
-            m_viewport_min, m_viewport_size,
-            [this](MouseMode m) { ImGui::IconButton(action(mouse_mode_action_name(m))); },
-            [this](float4 v) { return tonemap_value(v); });
         draw_tweak_window();
         draw_developer_windows();
     };
