@@ -374,6 +374,58 @@ if (typeof window === 'undefined') {
             };
         };
 
+        // A phone's keyboard types into a hidden field of imgui_touch, which forwards the field's changes to Dear ImGui.
+        // These are workarounds for its handling of that field, and use its internal state, window.imguiTouchKeyboard.
+        function fixTouchKeyboard() {
+            // calls the handler for an event of the field
+            function listen(type, handler, capture) {
+                document.addEventListener(type, function (e) {
+                    if (window.imguiTouchKeyboard && e.target.id === 'imguiTouchTextInput')
+                        handler(window.imguiTouchKeyboard, e);
+                }, capture);
+            }
+
+            // When something other than an InputText() requests text, such as the command palette while a finger scrolls
+            // its list, imgui_touch fills the field with blanks and may leave them there. We type only into InputText(),
+            // so we turn off this "keys mode" and the field keeps its text.
+            listen('focusin', function (keyboard) {
+                if (keyboard.setWithKeysMode) return;
+                keyboard.setWithKeysMode = keyboard.set;
+                keyboard.set = function (want, id, x, y, h, displayW) {
+                    keyboard.setWithKeysMode(want, id, x, y, h, displayW, false);
+                };
+            });
+
+            // Backspace in an empty field changes nothing, so we forward the key: it goes back a step in the command
+            // palette. We skip one that closely follows a change or another Backspace, as when the key is held.
+            var lastEditTime = -Infinity;
+            listen('keydown', function (keyboard, e) {
+                if (e.key !== 'Backspace') return;
+                if (e.target.value === '' && e.timeStamp - lastEditTime > 400) keyboard.keys.push('Backspace');
+                lastEditTime = e.timeStamp;
+            }, true);
+
+            // iOS deletes a swiped word as several changes at once. For each change, imgui_touch moves the caret at once
+            // but only queues the Backspace keys, so several changes would delete at the last caret. We merge them into a
+            // single change: the first listener runs before the one of imgui_touch, and the second after it.
+            var textBeforeEdits = '';
+            listen('input', function (keyboard, e) {
+                if (!keyboard.edits.length) textBeforeEdits = keyboard.mirror;
+                lastEditTime = e.timeStamp;
+            }, true);
+            listen('input', function (keyboard) {
+                if (keyboard.edits.length < 2) return;
+                var before = textBeforeEdits, after = keyboard.mirror, shorter = Math.min(before.length, after.length);
+                var start = 0, end = 0;  // the lengths of the common beginning and end
+                while (start < shorter && before[start] === after[start]) start++;
+                while (end < shorter - start && before[before.length - 1 - end] === after[after.length - 1 - end]) end++;
+                keyboard.edits = [{
+                    at: start, removed: before.length - start - end, inserted: after.slice(start, after.length - end)
+                }];
+            });
+        }
+        fixTouchKeyboard();
+
         // drag-n-drop functions
         function initDragAndDrop() {
             // add a drag'n'drop handler to the WebGL canvas
