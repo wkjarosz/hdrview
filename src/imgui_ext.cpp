@@ -102,8 +102,8 @@ void SpdLogWindow::draw(ImFont *console_font, float size)
 
     // the buttons after the filter are closer to each other than to it, as parts of one control
     const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x - 3.f * gap -
-                            5.f * button_size.x + ImGui::GetStyle().FrameBorderSize); // the wrap switch has two buttons
+    SetNextFilterWidth(ImGui::GetStyle().ItemSpacing.x + 3.f * gap + 5.f * button_size.x -
+                       ImGui::GetStyle().FrameBorderSize); // the wrap switch has two buttons
     ImGui::SetNextItemAllowOverlap();
     if (ImGui::InputTextWithHint(
             "##log filter",
@@ -265,6 +265,7 @@ void SpdLogWindow::draw(ImFont *console_font, float size)
         ImGui::PopStyleVar();
     }
     ImGui::EndChild();
+    IgnoreContentWidth();
 }
 
 void SpdLogWindow::clear() { m_ringbuffer_sink->clear_messages(); }
@@ -386,6 +387,19 @@ ImVec2 IconButtonSize()
 {
     return {ImGui::GetFrameHeight(), ImGui::GetFrameHeight()};
     // return {IconSize().x + 2 * ImGui::GetStyle().ItemInnerSpacing.x, 0.f};
+}
+
+void SetNextFilterWidth(float after)
+{
+    // Dear ImGui measures a negative width from the right edge, so the filter would grow again in a narrow window. The
+    // minimum has room for the filter's icon, a few letters and the button that clears it.
+    SetNextItemWidth(std::max(4.f * IconButtonSize().x, GetContentRegionAvail().x - after));
+}
+
+void IgnoreContentWidth()
+{
+    ImGuiWindow *w       = GetCurrentWindow();
+    w->DC.CursorMaxPos.x = std::min(w->DC.CursorMaxPos.x, w->WorkRect.Max.x);
 }
 
 /// The fill of a toggle that is on while the mouse hovers over it: a lighter shade of its resting color.

@@ -976,8 +976,8 @@ void HDRViewApp::draw_file_window()
     const float button_gap = ImGui::GetStyle().ItemInnerSpacing.x;
 
     bool show_button = m_file_filter.IsActive() || m_channel_filter.IsActive(); // save here to avoid flicker
-    ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x - 4.f * button_size.x +
-                            ImGui::GetStyle().FrameBorderSize - 2.f * button_gap);
+    ImGui::SetNextFilterWidth(ImGui::GetStyle().ItemSpacing.x + 4.f * button_size.x + 2.f * button_gap -
+                              ImGui::GetStyle().FrameBorderSize);
     ImGui::SetNextItemAllowOverlap();
     if (ImGui::InputTextWithHint("##file filter", ICON_MY_FILTER " Filter 'file pattern:channel pattern'",
                                  filter_buffer, IM_ARRAYSIZE(filter_buffer)))
@@ -1378,4 +1378,5 @@ void HDRViewApp::draw_file_window()
             m_playback_speed = clamp(m_playback_speed, 1.f / 20.f, 60.f);
     }
     // ImGui::EndDisabled();
+    ImGui::IgnoreContentWidth();
 }

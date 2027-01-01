@@ -103,6 +103,17 @@ constexpr ImGuiTableFlags ListTableFlags = ImGuiTableFlags_NoSavedSettings | ImG
 
 ImVec2 IconSize();
 ImVec2 IconButtonSize();
+
+/// Give the next item, a text filter, the width that the items after it on the same row leave free.
+/**
+    \p after is the width of those items, with the spacing before each one. The filter has a minimum width, so in a
+    narrow window the last items of the row are cut off.
+*/
+void SetNextFilterWidth(float after);
+
+/// Exclude what is cut off at the window's right edge from its content size, so that the window does not scroll to it.
+void IgnoreContentWidth();
+
 /// A square button that shows an icon; with \p v, a toggle, filled with ImGuiCol_ButtonActive while it is on.
 bool   IconButton(const char *icon, bool *v = nullptr, const ImVec2 &size = ImVec2(-1, -1));
 
