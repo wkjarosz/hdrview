@@ -16,6 +16,7 @@
 #include "imgui_internal.h"
 #include "imgui_test_engine/imgui_te_context.h"
 #include "imgui_test_engine/imgui_te_engine.h"
+#include "imgui_test_engine/imgui_te_internal.h"
 
 #include <hello_imgui/hello_imgui.h>
 #include <hello_imgui/hello_imgui_theme.h>
@@ -349,6 +350,22 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         // the buttons react up to their left edge
         const ImRect button = ctx->ItemInfo(palette_tool_ref(mouse_mode_action_name(1)).c_str()).RectFull;
         IM_CHECK(palette_hovered({button.Min.x, button.GetCenter().y}));
+        // The palette takes a right click that comes on the same frame as the mouse, as at the end of a long press.
+        {
+            ImGuiWindow *w = ctx->WindowInfo(palette_window_ref).Window;
+            ctx->MouseMoveToPos(edge - float2{60.f, 0.f});
+            ctx->Yield(2);
+            ctx->Inputs->MousePosValue     = palette_grab_point(ctx);
+            ctx->Inputs->MouseButtonsValue = 1 << ImGuiMouseButton_Right;
+            ctx->Yield();
+            ctx->Inputs->MouseButtonsValue = 0;
+            ctx->Yield(2);
+            const auto &popups = ImGui::GetCurrentContext()->OpenPopupStack;
+            IM_CHECK_EQ(popups.Size, 1);
+            IM_CHECK_EQ(popups[0].PopupId, w->GetID("window_context"));
+            ctx->PopupCloseAll();
+            ctx->Yield(2);
+        }
         for (float delta : {30.f, -30.f})
         {
             const float before = hdrview()->app_pos_at_vp_pos(float2{0.f}).x;
@@ -372,9 +389,14 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             ctx->MouseMoveToPos(from + float2{-30.f, 20.f});
             ctx->Yield(2);
             IM_CHECK((float2{w->Pos} == lo + float2{0.f, 20.f}));
+            // an outline behind the palette shows the corner it would snap to
+            float top = w->Pos.y;
+            for (const ImDrawVert &vertex : w->DrawList->VtxBuffer) top = std::min(top, vertex.pos.y);
+            IM_CHECK_LT(top, lo.y + 2.f);
             ctx->MouseMoveToPos(hi + float2{10.f, 5.f});
             ctx->Yield(2);
             IM_CHECK(float2{w->Pos} + float2{w->Size} == hi);
+            IM_CHECK_EQ(hdrview()->toolbox().palette.corner, 3);
             ctx->MouseMoveToPos(from);
             ctx->MouseUp(ImGuiMouseButton_Left);
             ctx->Yield(3);

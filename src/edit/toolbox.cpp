@@ -266,9 +266,9 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, bool over_
     if (!palette.shown)
         return;
 
-    // We anchor the palette to a corner of the viewport. The user can drag it anywhere within the viewport; on release,
-    // we snap it to the nearest corner. The side borders go over the separators beside the viewport, where we don't
-    // draw them.
+    // We anchor the palette to a corner of the viewport. The user can drag it anywhere within the viewport while
+    // an outline shows the nearest corner, to which we snap it on release. The side borders go over the separators
+    // beside the viewport, where we don't draw them.
     const float2 border{ImGui::GetStyle().WindowBorderSize, 0.f};
     const float2 lo = viewport_min - border, hi = viewport_min + viewport_size + border;
     const float2 pivot{(palette.corner & 1) ? 1.f : 0.f, (palette.corner & 2) ? 1.f : 0.f};
@@ -299,7 +299,9 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, bool over_
     // it the mouse in the palette's padding, but not over the buttons.
     const float2 inset = float2{pad} - border;
     const ImRect buttons(viewport_min + inset, viewport_min + viewport_size - inset);
-    const bool   yield = over_separator && !palette.dragging && !buttons.Contains(ImGui::GetIO().MousePos);
+    const ImVec2 mouse = ImGui::GetIO().MousePos; // may be invalid, e.g. between touches
+    const bool   yield =
+        over_separator && !palette.dragging && ImRect(lo, hi).Contains(mouse) && !buttons.Contains(mouse);
 
     // Dear ImGui has no title bar for a side, so we draw our own in both layouts. A window without a stock title bar
     // can be dragged by any empty spot, our bar included. AlwaysAutoResize fits the window to its buttons. NoDocking is
@@ -323,6 +325,15 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, bool over_
     const ImRect      box = w->Rect();
     const ImDrawFlags round =
         palette.dragging ? ImDrawFlags_RoundAll : ImDrawFlags_RoundTopLeft << (3 - palette.corner);
+    if (palette.dragging)
+    {
+        const float2 corner = lo + pivot * (hi - lo - float2{w->Size});
+        ImRect       target(corner, corner + float2{w->Size});
+        target.ClipWith(ImRect(viewport_min, viewport_min + viewport_size));
+        target.Expand(-1.f); // the outline is centered on the rectangle, so this keeps its whole width in the viewport
+        w->DrawList->AddRect(target.Min, target.Max, ImGui::GetColorU32(ImGui::AccentColor()), w->WindowRounding, 2.f,
+                             ImDrawFlags_RoundTopLeft << (3 - palette.corner));
+    }
     w->DrawList->AddRectFilled(box.Min, box.Max, ImGui::GetColorU32(ImGuiCol_WindowBg) | IM_COL32_A_MASK,
                                w->WindowRounding, round);
     w->DrawList->AddRect(box.Min, box.Max, ImGui::GetColorU32(ImGuiCol_Border), w->WindowRounding, w->WindowBorderSize,
@@ -388,9 +399,10 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, bool over_
     // A click alone does not undock the palette.
     if (ImGui::GetCurrentContext()->MovingWindow == ImGui::GetCurrentWindow())
         palette.dragging |= ImGui::IsMouseDragging(ImGuiMouseButton_Left);
-    else if (palette.dragging)
+    else
+        palette.dragging = false;
+    if (palette.dragging)
     {
-        palette.dragging    = false;
         const float2 center = float2{ImGui::GetWindowPos()} + 0.5f * float2{ImGui::GetWindowSize()};
         const float2 rel    = center - viewport_min;
         palette.corner      = (rel.x > 0.5f * viewport_size.x ? 1 : 0) | (rel.y > 0.5f * viewport_size.y ? 2 : 0);
