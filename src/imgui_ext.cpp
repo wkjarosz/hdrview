@@ -1516,12 +1516,37 @@ void DrawWindowShadow()
     w->StateStorage.SetInt(shadow_frame_id(), GetFrameCount());
 }
 
-void DrawMenuShadows()
+void DrawPopupShadows()
 {
     for (const ImGuiWindow *w : GetCurrentContext()->Windows)
         if ((w->Flags & ImGuiWindowFlags_Popup) && w->Active && !w->Hidden &&
             w->StateStorage.GetInt(shadow_frame_id(), -1) != GetFrameCount())
             draw_shadow(w, k_menu_shadow);
+}
+
+void SetNextDialogPos(DialogPosition position)
+{
+    const ImGuiViewport *viewport = ImGui::GetMainViewport();
+
+    // several dialogs may call this in a frame, so we remember the frame of the change
+    static ImVec2 s_size;
+    static int    s_resized_frame = -1;
+    if (s_size.x != viewport->Size.x || s_size.y != viewport->Size.y)
+    {
+        s_size          = viewport->Size;
+        s_resized_frame = ImGui::GetFrameCount();
+    }
+    const ImGuiCond cond = s_resized_frame == ImGui::GetFrameCount() ? ImGuiCond_Always : ImGuiCond_Appearing;
+
+    switch (position)
+    {
+    case DialogPosition::TopCenter:
+        ImGui::SetNextWindowPos(ImVec2(viewport->GetCenter().x, viewport->Pos.y + 5.f * HelloImGui::EmSize()), cond,
+                                ImVec2(0.5f, 0.0f));
+        break;
+    case DialogPosition::Center: ImGui::SetNextWindowPos(viewport->GetCenter(), cond, ImVec2(0.5f, 0.5f)); break;
+    case DialogPosition::None: break;
+    }
 }
 
 bool BeginModalDialog(const char *title, bool &open, DialogPosition position, ImGuiWindowFlags flags, bool *folded,
@@ -1537,17 +1562,7 @@ bool BeginModalDialog(const char *title, bool &open, DialogPosition position, Im
             *folded = false; // a dialog always opens unfolded
     }
 
-    switch (position)
-    {
-    case DialogPosition::TopCenter:
-        ImGui::SetNextWindowPos(ImVec2(ImGui::GetMainViewport()->Size.x / 2, 5.f * HelloImGui::EmSize()),
-                                ImGuiCond_Appearing, ImVec2(0.5f, 0.0f));
-        break;
-    case DialogPosition::Center:
-        ImGui::SetNextWindowPos(ImGui::GetMainViewport()->GetCenter(), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-        break;
-    case DialogPosition::None: break;
-    }
+    SetNextDialogPos(position);
 
     // When folded, the dialog keeps its width and shrinks to its title bar, as a collapsed window does, apart from
     // the strip below it that Dear ImGui keeps for the rounded corners. We keep the unfolded width: a zero width

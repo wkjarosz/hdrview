@@ -838,9 +838,7 @@ void HDRViewApp::draw_command_palette(bool &open)
 
     auto viewport = ImGui::GetMainViewport();
 
-    // Center window horizontally, align near top vertically
-    ImGui::SetNextWindowPos(ImVec2(viewport->Pos.x + viewport->Size.x / 2, viewport->Pos.y + 5.f * EmSize()),
-                            ImGuiCond_Appearing, ImVec2(0.5f, 0.0f));
+    ImGui::SetNextDialogPos(ImGui::DialogPosition::TopCenter);
     // narrower in a window that is too small for it, such as on a phone held upright
     ImGui::SetNextWindowSize(ImVec2{min(EmSize(30), viewport->Size.x - EmSize(1)), 0}, ImGuiCond_Always);
 
