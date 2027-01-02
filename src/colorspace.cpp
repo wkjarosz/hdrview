@@ -1202,6 +1202,17 @@ float3 Oklab_to_linear_sRGB(const float3 &Lab)
     return mul(LMS_to_sRGB, root * root * root);
 }
 
+// Ottosson's constants for L_r
+static constexpr float k1_Lr = 0.206f, k2_Lr = 0.03f, k3_Lr = (1.f + k1_Lr) / (1.f + k2_Lr);
+
+float Oklab_L_to_Lr(float L)
+{
+    const float d = k3_Lr * L - k1_Lr;
+    return 0.5f * (d + std::sqrt(d * d + 4.f * k2_Lr * k3_Lr * L));
+}
+
+float Oklab_Lr_to_L(float Lr) { return Lr * (Lr + k1_Lr) / (k3_Lr * (Lr + k2_Lr)); }
+
 float3 rotate_hue_Oklch(const float3 &sRGB, float angle)
 {
     const float3 Lab = linear_sRGB_to_Oklab(sRGB_to_linear(sRGB));

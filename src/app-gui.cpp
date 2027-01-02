@@ -318,6 +318,7 @@ void HDRViewApp::draw_menus()
 {
     if (ImGui::BeginMenu("File"))
     {
+        MenuItem(action("New image..."));
         MenuItem(action("Open image..."));
         MenuItem(action("From clipboard"));
         MenuItem(action("Image loading options..."));

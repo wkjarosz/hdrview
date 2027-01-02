@@ -1904,6 +1904,7 @@ set(HDRVIEW_SOURCES
     src/image-colorspace-gui.cpp
     src/image-gui.cpp
     src/image-histogram.cpp
+    src/new_image.cpp
     src/opengl_check.cpp
     src/shader.cpp
     src/shader_gl.cpp

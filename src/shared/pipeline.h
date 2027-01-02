@@ -77,6 +77,22 @@ SHARED_FN vec4 blend(vec4 top, vec4 bottom, BlendMode mode)
 SHARED_FN vec4 expose(vec4 value, float gain, float offset)
 { return vec4(rgb_of(value) * gain + vec3(offset * value.w), value.w); }
 
+/// The linear background color behind a transparent pixel, where \p pixel is its position in screen pixels.
+/** \p mode is a BackgroundMode_, and \p custom is the color of BackgroundMode_Custom_Color. */
+SHARED_FN vec3 background_at(int mode, vec3 custom, vec2 pixel)
+{
+    if (mode == BackgroundMode_Black)
+        return vec3(0.0f);
+    if (mode == BackgroundMode_White)
+        return vec3(1.0f);
+    if (mode == BackgroundMode_Custom_Color)
+        return custom;
+    bool first = floor_mod(int(floor(pixel.x / 8.0f)) + int(floor(pixel.y / 8.0f)), 2) == 0;
+    if (mode == BackgroundMode_Dark_Checker)
+        return vec3(sRGB_to_linear(first ? 0.1f : 0.2f));
+    return vec3(sRGB_to_linear(first ? 0.5f : 0.55f));
+}
+
 /// The position of a color along the colormap of a colormap tonemap: 0 at its first color, 1 at its last.
 SHARED_FN float colormap_coordinate(vec3 rgb, Tonemap_ mode, bool reverse)
 {

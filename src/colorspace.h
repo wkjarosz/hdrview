@@ -390,6 +390,15 @@ float3 linear_sRGB_to_Oklab(const float3 &rgb);
 /// Inverse of linear_sRGB_to_Oklab().
 float3 Oklab_to_linear_sRGB(const float3 &Lab);
 
+/// Converts Oklab's lightness L to Ottosson's estimate L_r, which is close to the lightness of CIELAB.
+/**
+    Equal steps of L look too dark near black when white is the brightest color in view. Equal steps of L_r look more
+    even. See "a new lightness estimate for Oklab" in https://bottosson.github.io/posts/colorpicker/.
+*/
+float Oklab_L_to_Lr(float L);
+/// Inverse of Oklab_L_to_Lr().
+float Oklab_Lr_to_L(float Lr);
+
 /// Turns the hue of an sRGB-encoded color by \p angle radians in Oklch, which keeps its perceived lightness.
 /** Where the result is outside the sRGB gamut, we reduce its chroma until it fits. */
 float3 rotate_hue_Oklch(const float3 &sRGB, float angle);

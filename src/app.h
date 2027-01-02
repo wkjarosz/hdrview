@@ -1063,6 +1063,12 @@ void init_hdrview(optional<float> exposure, optional<float> gamma, optional<bool
 /// Return a pointer to the global singleton HDRViewApp instance
 HDRViewApp *hdrview();
 
+/// Call \p use with the size of the image that HDRViewApp::open_clipboard_image() would open, if there is one.
+/**
+    Reading the clipboard may take longer than a frame, in which case \p use runs in a later one.
+*/
+void read_clipboard_size(HDRViewApp &app, std::function<void(int2)> use);
+
 /// An image shader drawing into \p render_pass, with edit previews if \p preview, built in the background.
 std::unique_ptr<Shader> make_image_shader(RenderPass *render_pass, bool preview);
 /// Give \p shader, once ready, the quad it draws and its dither.

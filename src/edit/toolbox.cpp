@@ -114,12 +114,7 @@ void draw_color_wells(PaintColors &colors, const std::function<float4(float4)> &
             ImGuiColorEditFlags_Float | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoSidePreview;
         options.shown       = &shown;
         options.tooltip     = name;
-        options.popup_extra = [&exposure]
-        {
-            ImGui::SetNextItemWidth(-FLT_MIN);
-            ImGui::SliderFloat("##exposure", &exposure, -9.f, 9.f, "Exposure: %+5.2f");
-            ImGui::Tooltip("The color is multiplied by 2^exposure, so that it can be brighter than 1.");
-        };
+        options.exposure    = &exposure;
         ImGui::SetCursorScreenPos(at);
         ImGui::ColorSwatch(id, color, sw, options);
     };

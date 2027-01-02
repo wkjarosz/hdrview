@@ -137,7 +137,7 @@ struct ColorSwatchOptions
     ImGuiColorEditFlags   picker_flags = ImGuiColorEditFlags_AlphaBar;
     const ImVec4         *shown        = nullptr; ///< The color to draw, when it differs from the edited one
     const char           *tooltip      = nullptr; ///< Shown instead of Dear ImGui's readout of the color
-    std::function<void()> popup_extra;            ///< Draws extra widgets below the picker
+    float                *exposure     = nullptr; ///< An exposure in stops, edited with a slider below the picker
 };
 
 /// A square color swatch of a stated size, opening a picker when clicked.

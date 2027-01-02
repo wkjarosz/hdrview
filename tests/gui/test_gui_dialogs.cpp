@@ -8,6 +8,7 @@
 
 #include "app.h"
 #include "colorspace.h"
+#include "fonts.h"
 #include "image.h"
 #include "imageio/gainmap.h"
 #include "imageio/image_loader.h"
@@ -689,5 +690,150 @@ void RegisterTests_Dialogs(ImGuiTestEngine *engine)
         const auto tooltips = popups();
         IM_CHECK_EQ(int(tooltips.size()), 1);
         IM_CHECK_LT(std::abs(tooltips[0] - menu), 0.1f * menu);
+    };
+
+    // "New image..." starts from the current image's size, and a blank image counts as unsaved only once it is edited
+    t           = IM_REGISTER_TEST(engine, "dialogs", "new_image");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        auto      *app    = hdrview();
+        auto      &system = use_private_clipboard();
+        const auto paint  = app->toolbox().colors;
+        reset_images(ctx);
+        ctx->Yield(2);
+        const auto create = [ctx, app](const std::function<void()> &set_options)
+        {
+            const int before = app->num_images();
+            ctx->KeyPress(ImGuiMod_Ctrl | ImGuiKey_N);
+            ctx->Yield(2);
+            ctx->SetRef("New image...");
+            set_options();
+            ctx->ItemClick("Create");
+            ctx->Yield(2);
+            ctx->SetRef("");
+            IM_CHECK_EQ(app->num_images(), before + 1);
+        };
+        const auto pixel = [app](int2 p)
+        {
+            float4 v{-1.f};
+            auto   img = app->current_image();
+            for (size_t c = 0; c < std::min<size_t>(4, img->channels.size()); ++c) v[int(c)] = img->channels[c](p);
+            return v;
+        };
+
+        create([] {});
+        IM_CHECK_RETV(app->current_image() != nullptr, );
+        IM_CHECK(app->current_image()->size() == int2(1920, 1080));
+        IM_CHECK(pixel({1919, 1079}) == float4(1.f));
+        IM_CHECK(!app->current_image()->history.is_modified());
+
+        app->toolbox().colors.foreground          = float4{0.5f, 0.25f, 0.f, 1.f};
+        app->toolbox().colors.foreground_exposure = 3.f;
+        create(
+            [ctx]
+            {
+                ctx->ComboClick("Preset/Square (512 x 512)");
+                ctx->ComboClick("Channels/RGB");
+                ctx->ComboClick("Fill/Foreground color");
+                ctx->ComboClick("Color gamut/ACEScg AP1");
+            });
+        const auto img = app->current_image();
+        IM_CHECK(img->size() == int2(512, 512));
+        IM_CHECK_EQ(img->channels.size(), size_t(3));
+        IM_CHECK(pixel({0, 0}) == float4(4.f, 2.f, 0.f, -1.f));
+        IM_CHECK(img->chromaticities && named_color_gamut(*img->chromaticities) == ColorGamut_ACEScg_AP1);
+
+        // the size and gamut of the current image, with the channels and fill of the last dialog
+        create([] {});
+        IM_CHECK(app->current_image()->size() == int2(512, 512));
+        IM_CHECK(app->current_image()->chromaticities == img->chromaticities);
+        ctx->MenuClick(("//##MainMenuBar/" + edit_menu_item("Invert")).c_str());
+        IM_CHECK(wait_until(ctx, [app] { return app->current_image()->history.is_modified(); }));
+
+        // the dialog grows about its center, also where the user has moved it
+        create(
+            [ctx]
+            {
+                const auto rect = [ctx] { return ctx->WindowInfo("//New image...").Window->Rect(); };
+                for (const float2 offset : {float2(0.f), float2(-60.f, -20.f)})
+                {
+                    ctx->ComboClick("Fill/White");
+                    ctx->WindowMove("//New image...", float2(rect().Min) + offset);
+                    ctx->Yield(2);
+                    const ImRect before = rect();
+                    ctx->ComboClick("Fill/Gradient");
+                    ctx->Yield(2);
+                    IM_CHECK_GT(rect().GetHeight(), before.GetHeight() + 50.f);
+                    IM_CHECK_LE(std::abs(rect().GetCenter().x - before.GetCenter().x), 1.f);
+                    IM_CHECK_LE(std::abs(rect().GetCenter().y - before.GetCenter().y), 1.f);
+                }
+            });
+
+        // from the foreground color at the left to the background color at the right; switching to four corners keeps
+        // the gradient
+        for (const char *type : {"Gradient/Linear", "Gradient/Four corners"})
+        {
+            create(
+                [ctx, type]
+                {
+                    ctx->ComboClick("Fill/Gradient");
+                    ctx->ComboClick("Gradient/Linear");
+                    ctx->Yield(2);
+                    ctx->ComboClick(type);
+                });
+            IM_CHECK_LT(la::maxelem(la::abs(pixel({0, 0}).xyz() - float3{4.f, 2.f, 0.f})), 0.01f);
+            IM_CHECK_LT(la::maxelem(la::abs(pixel({511, 511}).xyz() - float3{1.f})), 0.01f);
+        }
+        // the dialog remembers the gradient's colors, whatever the paint colors are by then
+        create(
+            [ctx]
+            {
+                ctx->ComboClick("Gradient/Linear");
+                ctx->Yield(2);
+                ctx->ItemClick(ICON_MY_FLIP_HORIZ "##Swap");
+            });
+        app->toolbox().colors.foreground = float4{0.f, 0.f, 1.f, 1.f};
+        create([ctx] { ctx->ComboClick("Blend in/Stops (logarithmic)"); });
+        IM_CHECK_LT(la::maxelem(la::abs(pixel({0, 0}).xyz() - float3{1.f})), 0.01f);
+        IM_CHECK_LT(la::maxelem(la::abs(pixel({511, 511}).xyz() - float3{4.f, 2.f, 0.f})), 0.01f);
+        // one stop above 1 is halfway from 1 to 4
+        IM_CHECK_LT(std::abs(pixel({255, 255}).x - 2.f), 0.02f);
+
+        // the fields of a custom color and its picker, which has an exposure, edit the same values
+        create(
+            [ctx]
+            {
+                ctx->ComboClick("Fill/Custom");
+                ctx->ItemInputValue("##values/##X", 8.f);
+                ctx->ItemInputValue("##values/##Y", 2.f);
+                ctx->ItemInputValue("##values/##Z", 0.f);
+                ctx->ItemClick("Custom color/##swatch");
+                ctx->Yield(2);
+                ctx->SetRef("//$FOCUSED");
+                ctx->ItemInputValue("##exposure", 1.f); // it was 3, for the largest value, 8
+                ctx->KeyPress(ImGuiKey_Escape);
+                ctx->SetRef("New image...");
+            });
+        const float4 custom = pixel({0, 0});
+        IM_CHECK_LT(la::maxelem(la::abs(custom.xyz() - float3{2.f, 0.5f, 0.f})), 1e-4f);
+
+        // the clipboard image's size
+        app->set_selection(Box2i{int2{3, 5}, int2{20, 16}});
+        ctx->MenuClick("//##MainMenuBar/Edit/Copy");
+        app->set_selection(Box2i{});
+        create(
+            [ctx]
+            {
+                ctx->ComboClick("Preset/Clipboard image");
+                ctx->Yield(2);
+                ctx->ComboClick("Channels/RGBA"); // back to the defaults, since the dialog remembers these two
+                ctx->ComboClick("Fill/White");
+            });
+        IM_CHECK(app->current_image()->size() == int2(17, 11));
+
+        app->toolbox().colors = paint;
+        system                = {};
+        app->set_clipboard(nullptr);
+        reset_images(ctx);
     };
 }

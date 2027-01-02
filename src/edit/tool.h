@@ -23,6 +23,15 @@
 #include <utility>
 #include <vector>
 
+/// Scale \p color into [0, 1] if a component exceeds 1, and return the exposure in stops that reverses the scaling.
+inline float extract_exposure(float4 &color)
+{
+    const float most     = std::max({color.x, color.y, color.z});
+    const float exposure = most > 1.f ? std::log2(most) : 0.f;
+    color                = float4{color.xyz() * std::pow(2.f, -exposure), color.w};
+    return exposure;
+}
+
 /// The foreground and background colors the tools paint with.
 /**
     Each color is linear, in the primaries of the image it is painted on. Each also has an exposure in stops, so a

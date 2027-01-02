@@ -499,8 +499,12 @@ bool ColorSwatch(const char *id, float4 &color, float size, const ColorSwatchOpt
     if (ImGui::BeginPopup("##picker"))
     {
         changed = ImGui::ColorPicker4("##picker4", &color.x, options.picker_flags);
-        if (options.popup_extra)
-            options.popup_extra();
+        if (options.exposure)
+        {
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            changed |= ImGui::SliderFloat("##exposure", options.exposure, -9.f, 9.f, "Exposure: %+5.2f");
+            ImGui::Tooltip("The color is multiplied by 2^exposure, so that it can be brighter than 1.");
+        }
         ImGui::EndPopup();
     }
     ImGui::PopID();

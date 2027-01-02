@@ -5,12 +5,12 @@
 #include <algorithm>
 
 #include "chromaticity.h"
-#include "dithermatrix256.h"
 #include "fonts.h"
 #include "image.h"
 #include "imgui.h"
 #include "imgui_ext.h"
 #include "imgui_internal.h"
+#include "new_image.h"
 #include "platform_utils.h"
 #include <hello_imgui/dpi_aware.h>
 #include <hello_imgui/hello_imgui.h>
@@ -580,6 +580,7 @@ void HDRViewApp::setup_persistence_callbacks(optional<float> force_exposure, opt
         Image::cleanup_default_textures();
         Colormap::cleanup();
         cleanup_colorpass();
+        m_dialogs.clear(); // the "New image..." dialog has a texture
         m_shader.reset();
         m_preview_shader.reset();
         m_preview_build.reset();
@@ -871,6 +872,8 @@ void HDRViewApp::setup_dialogs(const vector<string> &in_files)
         make_unique<PopupDialog>("About", [this](bool &open) { draw_about_dialog(open); }, in_files.empty()));
     m_dialogs.push_back(
         make_unique<PopupDialog>("Command palette...", [this](bool &open) { draw_command_palette(open); }));
+    m_dialogs.push_back(make_unique<PopupDialog>("New image...", [dialog = make_shared<NewImageDialog>()](bool &open)
+                                                 { dialog->draw(open); }));
     m_dialogs.push_back(
         make_unique<PopupDialog>("Save as...", [this](bool &open) { draw_save_dialog(open, SaveMode_Data); }));
     m_dialogs.push_back(make_unique<PopupDialog>("Export rendition...",
@@ -941,157 +944,6 @@ void HDRViewApp::setup_dialogs(const vector<string> &in_files)
         make_unique<PopupDialog>("Applying filter...", [this](bool &open) { draw_filter_progress_dialog(open); }));
     m_dialogs.push_back(
         make_unique<PopupDialog>("Loading session...", [this](bool &open) { draw_loading_session_dialog(open); }));
-    m_dialogs.push_back(make_unique<PopupDialog>(
-        "Create dither image...",
-        [this](bool &open)
-        {
-            static int2  size = {256, 256};
-            static bool  tent = false;
-            static Box1f range{0.0f, 1.0f};
-            ImGui::SetNextWindowSize(ImVec2(350, 0), ImGuiCond_FirstUseEver);
-            if (ImGui::BeginModalDialog("Create dither image...", open, ImGui::DialogPosition::Center))
-            {
-                ImGui::InputInt2("Size", &size.x);
-                ImGui::CompactCheckbox("Tent dither", &tent);
-                ImGui::DragFloatRange2("Value range", &range.min.x, &range.max.x, 0.01f, -FLT_MAX, FLT_MAX, "min: %.3f",
-                                       "max: %.3f");
-
-                auto result = ImGui::DialogButtons("Create");
-                if (result == ImGui::DialogResult::Cancel)
-                    ImGui::CloseCurrentPopup();
-                else if (result == ImGui::DialogResult::Confirm)
-                {
-                    auto img = std::make_shared<Image>(size, 1);
-
-                    float dst_range = range.size().x;
-
-                    int block_size = std::max(1, 1024 * 1024 / size.x);
-
-                    parallel_for(blocked_range<int>(0, size.y, block_size),
-                                 [img, w = size.x, dst_range](int begin_y, int end_y, int, int)
-                                 {
-                                     for (int y = begin_y; y < end_y; ++y)
-                                         for (int x = 0; x < w; ++x)
-                                         {
-                                             float dither_val       = tent ? tent_dither(x, y) : box_dither(x, y);
-                                             img->channels[0](x, y) = (dither_val + 0.5f) * dst_range + range.min.x;
-                                         }
-                                 });
-
-                    img->filename = fmt::format("dither_{}x{}_{}_{:.3f}-{:.3f}", size.x, size.y, tent ? "tent" : "box",
-                                                range.min.x, range.max.x);
-                    img->path     = fs::u8path(img->filename);
-                    img->finalize();
-
-                    m_images.push_back(img);
-                    m_current = int(m_images.size()) - 1;
-                    update_visibility(); // this also calls set_image_textures();
-                    m_request_sort = true;
-
-                    ImGui::CloseCurrentPopup();
-                }
-                ImGui::EndPopup();
-            }
-        }));
-    m_dialogs.push_back(make_unique<PopupDialog>(
-        "Create gradient image...",
-        [this](bool &open)
-        {
-            static int2   res    = {256, 256};
-            static float  dither = 1.f;
-            static int    levels = 1;
-            static float4 c00{0.f, 0.f, 1.f, 1.f}, c10{1.f, 0.f, 0.f, 1.f}, c11{1.f, 1.f, 0.f, 1.f},
-                c01{0.f, 1.f, 0.f, 1.f};
-            ImGui::SetNextWindowSize(ImVec2(350, 0), ImGuiCond_FirstUseEver);
-            if (ImGui::BeginModalDialog("Create gradient image...", open, ImGui::DialogPosition::Center))
-            {
-                ImGui::InputInt2("Resolution", &res.x);
-                static int channel_mode = 1; // Default to RGB
-                static int num_channels = 3;
-                if (ImGui::Combo("Channels", &channel_mode, "Gray\0RGB\0RGBA\0"))
-                    num_channels = channel_mode == 0 ? 1 : channel_mode == 1 ? 3 : 4;
-                ImGui::SliderInt("Quantization levels", &levels, 2, 256);
-                ImGui::Tooltip("If >= 2, quantize the result to this many discrete levels.");
-                ImGui::BeginDisabled(levels <= 1);
-                ImGui::SliderFloat("Dither amount", &dither, 0.0f, 1.0f);
-                ImGui::EndDisabled();
-                auto flags = ImGuiColorEditFlags_NoInputs | ImGuiColorEditFlags_Float;
-                // ImGui::TextUnformatted("Top-left color");
-                // ImGui::SameLine();
-                ImGui::ColorEdit4("##Top-left color", &c00.x, flags);
-                ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
-                ImGui::ColorEdit4("Corner colors##Top-right color", &c10.x, flags);
-                // ImGui::SameLine();
-                // ImGui::TextUnformatted("Top-right color");
-                // ImGui::TextUnformatted("Bottom-left color");
-                // ImGui::SameLine();
-                ImGui::ColorEdit4("##Bottom-left color", &c01.x, flags);
-                ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
-                ImGui::ColorEdit4("##Bottom-right color", &c11.x, flags);
-                // ImGui::SameLine();
-                // ImGui::TextUnformatted("Bottom-right color");
-
-                ImGui::Spacing();
-                ImGui::Separator();
-                ImGui::Spacing();
-
-                auto result = ImGui::DialogButtons("Create");
-                if (result == ImGui::DialogResult::Cancel)
-                    ImGui::CloseCurrentPopup();
-                else if (result == ImGui::DialogResult::Confirm)
-                {
-                    auto img = std::make_shared<Image>(res, num_channels);
-
-                    int block_size = std::max(1, 1024 * 1024 / res.x);
-
-                    // from https://computergraphics.stackexchange.com/a/8777
-                    // Dithers and quantizes color value c in [0, 1] to the given number of levels.
-                    auto dither_quantize = [](float c, int levels, int x, int y, float amount)
-                    {
-                        float cmax = float(levels) - 1.f;
-                        float ci   = (c * cmax);
-
-                        // Symmetric triangular distribution on [-1, 1] for general case; uniform distribution on [-0.5,
-                        // 0.5] when near boundary
-                        float d = (ci - amount + 0.5f < 0.0 || ci + amount + 0.5f >= cmax + 1.0f)
-                                      ? box_dither(x, y)
-                                      : 2.f * tent_dither(x, y);
-                        return int(std::clamp(ci + amount * d + 0.5f, 0.0f, cmax));
-                    };
-
-                    parallel_for(blocked_range<int>(0, res.y, block_size),
-                                 [img, w = res.x, h = res.y, dither_quantize](int begin_y, int end_y, int, int)
-                                 {
-                                     for (int y = begin_y; y < end_y; ++y)
-                                         for (int x = 0; x < w; ++x)
-                                         {
-                                             float  u      = (x + 0.5f) / w;
-                                             float  v      = (y + 0.5f) / h;
-                                             float4 bilerp = c00 * (1 - u) * (1 - v) + c10 * u * (1 - v) +
-                                                             c01 * (1 - u) * v + c11 * u * v;
-
-                                             for (int c = 0; c < (int)img->channels.size(); ++c)
-                                                 img->channels[c](x, y) =
-                                                     levels > 1 ? dither_quantize(bilerp[c], levels, x, y, dither) /
-                                                                      (levels - 1.f)
-                                                                : bilerp[c];
-                                         }
-                                 });
-
-                    img->filename = fmt::format("gradient_{}x{}", res.x, res.y);
-                    img->path     = fs::u8path(img->filename);
-                    img->finalize();
-
-                    m_images.push_back(img);
-                    m_current = int(m_images.size()) - 1;
-                    update_visibility(); // this also calls set_image_textures();
-                    m_request_sort = true;
-
-                    ImGui::CloseCurrentPopup();
-                }
-                ImGui::EndPopup();
-            }
-        }));
 }
 
 void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtraInfo> &window_info)
@@ -1104,8 +956,9 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
         const auto if_img         = [this]() { return current_image() != nullptr; };
 
         // The emscripten GLFW port calls preventDefault() on every key it receives except cut/copy/paste, so on
-        // the web HDRView receives its chords, but only those the browser delivers. Ctrl/Cmd+Q, +W and +Shift+W
-        // never reach the page, so binding them would show a shortcut that quits the browser or closes the tab.
+        // the web HDRView receives its chords, but only those the browser delivers. Ctrl/Cmd+Q, +W, +Shift+W and +N
+        // never reach the page, so binding them would show a shortcut that quits the browser, closes the tab or opens a
+        // window.
 #if defined(__EMSCRIPTEN__)
         constexpr bool k_browser_reserved = true;
 #else
@@ -1119,6 +972,11 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                 spdlog::error("Action '{}' is registered more than once; the earlier one is unreachable.", a.names[0]);
             m_actions[a.names[0]] = a;
         };
+        add(Action{{"New image...", "Create blank image", "Create gradient image", "Create dither image"},
+                   ICON_MY_NEW_IMAGE,
+                   k_browser_reserved ? ImGuiKey_None : (ImGuiMod_Ctrl | ImGuiKey_N),
+                   0,
+                   [this]() { dialog("New image...").open = true; }});
         add(Action{{"Open image..."}, ICON_MY_OPEN_IMAGE, ImGuiMod_Ctrl | ImGuiKey_O, 0, [this]() { open_image(); }});
 
         // paste does the same when no image is open
@@ -1134,13 +992,6 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
                    0,
                    [this]() { copy_rendition_to_clipboard(); },
                    [this]() { return current_image() != nullptr; }});
-
-        add(Action{{"Create gradient image..."}, ICON_MY_DITHER, ImGuiKey_None, 0, [this]() {
-                       dialog("Create gradient image...").open = true;
-                   }});
-        add(Action{{"Create dither image..."}, ICON_MY_DITHER, ImGuiKey_None, 0, [this]() {
-                       dialog("Create dither image...").open = true;
-                   }});
 
         add(Action{{"Image loading options..."}, ICON_MY_SETTINGS_WINDOW, ImGuiKey_None, 0, [this]() {
                        dialog("Image loading options...").open = true;
