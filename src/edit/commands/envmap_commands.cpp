@@ -188,14 +188,16 @@ public:
             m_rotation     = la::rotation_quat(envmap_rotation(r.x, r.y, r.z));
         }
 
-        ImGui::CompactRadioButton("EWA", &m_sampling, EnvMapSampling_EWA);
-        ImGui::Tooltip("Filter each output pixel over the elliptical region it covers in the source, using "
-                       "mipmaps. Avoids aliasing without overblurring, even where the mapping stretches the image "
-                       "a lot (e.g. near the poles of a lat-long).");
-        ImGui::SameLine();
-        ImGui::CompactRadioButton("Point", &m_sampling, EnvMapSampling_Point);
-        ImGui::Tooltip("Average samples spread around each output pixel in a Gaussian. Can alias when shrinking "
-                       "the image by more than the number of samples per axis.");
+        ImGui::ChoiceButtons(
+            "Sampling", m_sampling,
+            {{"Point",
+              "Average samples spread around each output pixel in a Gaussian. This can cause aliasing when the image "
+              "shrinks by more than the number of samples per axis."},
+             {"EWA",
+              "Filter the elliptical region of the source that each output pixel covers, using mipmaps. This avoids "
+              "aliasing without overblurring, even where the mapping stretches the image a lot, such as near the poles "
+              "of a lat-long."}},
+            ImGui::CalcItemWidth());
 
         if (m_sampling == EnvMapSampling_EWA)
         {

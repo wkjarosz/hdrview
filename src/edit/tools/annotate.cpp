@@ -24,7 +24,7 @@
 using namespace std;
 using namespace HelloImGui;
 
-/// The icon the shape picker shows for \p shape.
+/// The icon of the button that selects \p shape.
 static const char *annotation_shape_icon(Annotation::Shape shape)
 {
     switch (shape)
@@ -225,13 +225,15 @@ AnnotateTool::AnnotateTool() :
 
 bool AnnotateTool::draw_options(ToolContext &ctx)
 {
-    // the Annotations panel's row of controls, for the active annotation or the next one drawn
+    // the Annotations panel's controls, for the active annotation or the next one drawn
     ctx.icon(ICON_MY_ANNOTATE);
+    draw_shape_picker();
+    ImGui::SameLine();
     const int active = this->active(ctx.edit.image);
     // The controls are in a table. Its vertical cell padding would push the row off the bar, which is one frame
     // tall.
     ImGui::PushStyleVarY(ImGuiStyleVar_CellPadding, 0.f);
-    draw_controls(ctx, active >= 0 ? ctx.edit.image->annotations[size_t(active)] : m_style, EmSize(18.f));
+    draw_controls(ctx, active >= 0 ? ctx.edit.image->annotations[size_t(active)] : m_style, EmSize(8.f));
     ImGui::PopStyleVar();
     ImGui::SameLine();
     ImGui::CompactCheckbox("Show in viewport", ctx.show_annotations);
@@ -939,7 +941,8 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
     ImGui::CompactCheckbox("Show annotations in viewport", &*ctx.show_annotations);
     ImGui::PopStyleVar();
 
-    // one row of controls, for the selected annotation or, when none is selected, the style of the next one
+    // the next shape, and then the style of the selected annotation or, when none is selected, of the next one
+    draw_shape_picker(ImGui::GetContentRegionAvail().x);
     Annotation &edited = active >= 0 ? list[size_t(active)] : m_style;
     draw_controls(ctx, edited);
 
@@ -1237,35 +1240,17 @@ void AnnotateTool::draw_panel(ToolContext &ctx)
     }
 }
 
-/// Draw the "Add:" label and the picker for the shape the tool draws next, in one table cell.
-void AnnotateTool::draw_shape_picker(bool named, bool labeled)
+void AnnotateTool::draw_shape_picker(float width)
 {
-    ImGui::TableNextColumn();
-    const auto &style = ImGui::GetStyle();
-    if (labeled)
-    {
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted("Add:");
-        ImGui::SameLine(0.f, style.ItemInnerSpacing.x);
-    }
-    ImGui::SetNextItemWidth(-FLT_MIN);
-    const Variant    &current = m_variants[size_t(m_variant)];
-    const std::string preview = named ? fmt::format("{} {}", current.icon, current.name) : current.icon;
-    if (ImGui::BeginCombo("##shape", preview.c_str()))
-    {
-        for (int n = 0; n < int(m_variants.size()); ++n)
-        {
-            // the list always shows names, even when the closed combo shows only the icon
-            const bool is_selected = n == m_variant;
-            if (ImGui::Selectable(fmt::format("{} {}", m_variants[size_t(n)].icon, m_variants[size_t(n)].name).c_str(),
-                                  is_selected))
-                set_variant(n);
-            if (is_selected)
-                ImGui::SetItemDefaultFocus();
-        }
-        ImGui::EndCombo();
-    }
-    ImGui::SetItemTooltip("Which shape the annotate tool draws next.");
+    std::vector<string> labels;
+    for (const Variant &v : m_variants) labels.push_back(v.icon + "##" + v.name);
+
+    std::vector<ImGui::Choice> choices;
+    for (size_t n = 0; n < m_variants.size(); ++n) choices.push_back({labels[n].c_str(), m_variants[n].name.c_str()});
+
+    int current = m_variant;
+    if (ImGui::ChoiceButtons("##shape", current, choices, width))
+        set_variant(current);
 }
 
 void AnnotateTool::draw_font_popup(const ToolContext &ctx, Annotation &a, const ImVec2 &frame_padding,
@@ -1369,48 +1354,15 @@ void AnnotateTool::draw_font_popup(const ToolContext &ctx, Annotation &a, const 
 
 void AnnotateTool::draw_controls(const ToolContext &ctx, Annotation &a, float width)
 {
-    const auto &style = ImGui::GetStyle();
-
-    // The picker shows the icon alone, or the icon and name when the row is wide enough. It switches between
-    // these two widths instead of growing with the panel. Both widths include the drop-down arrow, which is
-    // one frame wide.
-    const float arrow_w   = ImGui::GetFrameHeight();
-    const float combo_pad = 2.f * style.FramePadding.x + arrow_w;
-
-    float names_w = 0.f;
-    for (const Variant &v : m_variants) names_w = std::max(names_w, ImGui::CalcTextSize(v.name.c_str()).x);
-
-    const float combo_narrow = ImGui::IconSize().x + combo_pad;
-    const float combo_wide   = ImGui::IconSize().x + style.ItemInnerSpacing.x + names_w + combo_pad;
-
-    // "Add:" and the picker share a column. In separate columns, the cell padding would put the label farther
-    // from the picker than from the drag beside it.
-    const float add_text_w = ImGui::CalcTextSize("Add:").x + style.ItemInnerSpacing.x;
-    const float colors_w   = ImGui::GetFrameHeight();
-    const float width_min  = EmSize(3.5f);
-
-    // Spare width goes to the width drag until the row is wide enough for the picker to show names.
-    const float avail = width > 0.f ? width : ImGui::GetContentRegionAvail().x;
-    const bool  named = avail >= colors_w + width_min + add_text_w + combo_wide + 3.f * style.CellPadding.x;
-
-    // In a narrower row we also drop the "Add:" label, before the columns overlap; the picker's icon is enough
-    // to identify it.
-    const bool  labeled = avail >= colors_w + width_min + add_text_w + combo_narrow + 3.f * style.CellPadding.x;
-    const float add_w   = (labeled ? add_text_w : 0.f) + (named ? combo_wide : combo_narrow);
-
-    if (ImGui::BeginTable("##AnnotationControls", 3,
+    if (ImGui::BeginTable("##AnnotationControls", 2,
                           ImGuiTableFlags_NoSavedSettings | ImGuiTableFlags_NoPadOuterX |
                               ImGuiTableFlags_SizingFixedFit,
                           ImVec2(width, 0.f)))
     {
-        ImGui::TableSetupColumn("add", ImGuiTableColumnFlags_WidthFixed, add_w);
-        ImGui::TableSetupColumn("colors", ImGuiTableColumnFlags_WidthFixed, colors_w);
+        ImGui::TableSetupColumn("colors", ImGuiTableColumnFlags_WidthFixed, ImGui::GetFrameHeight());
         ImGui::TableSetupColumn("width", ImGuiTableColumnFlags_WidthStretch, 1.f);
         ImGui::TableNextRow();
 
-        draw_shape_picker(named, labeled);
-
-        // the picker sets the next shape, so only the colors and width are disabled for a locked annotation
         ImGui::BeginDisabled(a.locked);
         ImGui::TableNextColumn();
         bool restyled = ImGui::StrokeFillSwatches("Colors", a.stroke_color, a.fill_color);

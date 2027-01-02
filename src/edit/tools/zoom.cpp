@@ -36,7 +36,7 @@ public:
         ImGui::TextUnformatted("Drag");
         ImGui::SameLine(0.f, inner);
         ImGui::IconSwitch(
-            "Drag", region, {ICON_MY_SCRUB, ICON_MY_SELECT},
+            "##Drag", region, {ICON_MY_SCRUB, ICON_MY_SELECT},
             {"Scrubby zoom: drag right to zoom in and left to zoom out.", "Drag a box around the region to zoom to."});
         m_scrubby = !region;
 
@@ -44,7 +44,7 @@ public:
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Scroll");
         ImGui::SameLine(0.f, inner);
-        ImGui::IconSwitch("Scroll", *ctx.scroll_pans, {ICON_MY_ZOOM_TOOL, ICON_MY_PAN_ZOOM_TOOL},
+        ImGui::IconSwitch("##Scroll", *ctx.scroll_pans, {ICON_MY_ZOOM_TOOL, ICON_MY_PAN_ZOOM_TOOL},
                           {"Under any tool, scrolling zooms the view, and Shift+scrolling pans it.",
                            k_reads_trackpad_pinch
                                ? "Under any tool, scrolling pans the view, and pinching or Shift+scrolling zooms it."

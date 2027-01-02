@@ -438,21 +438,11 @@ public:
         ImGui::CompactCheckbox("Clip to SDR", &m_clip);
         ImGui::Tooltip("Clip what the curve gives to [0, 1], as an SDR image holds it.");
 
-        ImGui::BeginGroup(); // for the tooltip
-        // align the label with the radio buttons beside it
-        ImGui::AlignTextToFramePadding();
-        ImGui::TextUnformatted("Adjust");
-        const char *names[CurveMode_COUNT] = {"RGB", "Lightness", "Chromaticity"};
-        for (int i = 0; i < CurveMode_COUNT; ++i)
-        {
-            ImGui::SameLine();
-            ImGui::CompactRadioButton(names[i], &m_mode, i);
-        }
-        ImGui::EndGroup();
-        ImGui::OptionsTooltip("What the curve changes.",
-                              {{"RGB", "each of the three channels, and with them the saturation"},
-                               {"Lightness", "the lightness in L*a*b*, but not the colors"},
-                               {"Chromaticity", "the colors in L*a*b*, but not the lightness"}});
+        ImGui::ChoiceButtons("Adjust", m_mode,
+                             {{"RGB", "Change the three channels separately, which also changes the saturation."},
+                              {"Lightness", "Change the lightness in L*a*b*, but not the colors."},
+                              {"Chromaticity", "Change the colors in L*a*b*, but not the lightness."}},
+                             ImGui::CalcItemWidth());
     }
 
     std::optional<PointEdit> point_edit(const EditContext &ctx) const override

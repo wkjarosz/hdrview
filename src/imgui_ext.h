@@ -120,19 +120,28 @@ bool   IconButton(const char *icon, bool *v = nullptr, const ImVec2 &size = ImVe
 /// An option of ChoiceButtons().
 struct Choice
 {
-    const char *label;             ///< The text or icon on the button
-    const char *tooltip = nullptr; ///< The button's tooltip, or null for none
+    /// Draws an icon in a color, within the box between two corners.
+    using DrawIcon = std::function<void(ImDrawList *, float2, float2, ImU32)>;
+
+    const char *label;               ///< The text or icon on the button
+    const char *tooltip   = nullptr; ///< The button's tooltip, or null for none
+    bool        enabled   = true;    ///< Whether the user can select it
+    DrawIcon    draw_icon = nullptr; ///< The button's icon, for a \p label whose text is hidden by "##"
 };
+
+/// An icon that plots \p f, which maps [0, 1] to [0, 1].
+Choice::DrawIcon PlotIcon(std::function<float(float)> f);
 
 /// A row of touching buttons for selecting one of several options; the button of option \p current is on.
 /**
-    \param id      Scopes the IDs of the buttons, which are their labels
+    \param label   Drawn after the row unless it starts with "##"; it scopes the IDs of the buttons, which are their
+                   own labels
     \param current The index of the selected option
     \param choices The options, from left to right
     \param width   The width of the row, or 0 to fit the labels. All labels get the same padding.
     \return        Whether the user changed \p current
 */
-bool ChoiceButtons(const char *id, int &current, std::initializer_list<Choice> choices, float width = 0.f);
+bool ChoiceButtons(const char *label, int &current, const std::vector<Choice> &choices, float width = 0.f);
 
 /// ChoiceButtons() for two icons, as wide as two icon buttons: \p second is whether the second one is on.
 bool IconSwitch(const char *id, bool &second, const char *const (&icons)[2], const char *const (&tooltips)[2]);

@@ -536,6 +536,54 @@ private:
     bool  m_background = false; ///< Whether Alt was down as the drag began, for the background color
 };
 
+/// A square whose opacity falls along a gradient of type \p type.
+static ImGui::Choice::DrawIcon type_icon(int type)
+{
+    return [type](ImDrawList *draw_list, float2 lo, float2 hi, ImU32 color)
+    {
+        // The square spans [-1, 1]. We scale its coordinates up, because gradient_factor() blends over one pixel
+        // where an angle gradient jumps.
+        constexpr float scale = 1e3f;
+        const float2    start = type == shader::GRADIENT_LINEAR ? float2{-scale, 0.f} : float2{0.f};
+        const auto      shade = [&](float2 p)
+        {
+            const float t = shader::gradient_factor(type, shader::GRADIENT_CLAMP, start, float2{scale, 0.f}, scale * p);
+            return ImGui::GetColorU32(color, 1.f - 0.9f * t);
+        };
+
+        // even, so that the jump in an angle gradient lies between two rows of cells
+        constexpr int n = 12;
+        draw_list->PrimReserve(6 * n * n, 4 * n * n);
+        for (int y = 0; y < n; ++y)
+            for (int x = 0; x < n; ++x)
+            {
+                const auto first = (ImDrawIdx)draw_list->_VtxCurrentIdx;
+                for (int k : {0, 1, 2, 0, 2, 3}) draw_list->PrimWriteIdx((ImDrawIdx)(first + k));
+                for (float2 corner : {float2{0.f, 0.f}, float2{1.f, 0.f}, float2{1.f, 1.f}, float2{0.f, 1.f}})
+                {
+                    const float2 cell{float(x), float(y)};
+                    // we take the color just inside the cell, on its own side of the jump
+                    const float2 inside = cell + 0.5f + 0.98f * (corner - 0.5f);
+                    draw_list->PrimWriteVtx(lo + (hi - lo) * (cell + corner) / float(n),
+                                            ImGui::GetFontTexUvWhitePixel(), shade(2.f * inside / float(n) - 1.f));
+                }
+            }
+        draw_list->AddRect(lo, hi, color);
+    };
+}
+
+/// A plot of a gradient with the setting \p ends, from before its start to past its end.
+static ImGui::Choice::DrawIcon ends_icon(int ends)
+{
+    // the blend takes up the middle half of the plot in both directions
+    return ImGui::PlotIcon(
+        [ends](float x)
+        {
+            return 0.25f + 0.5f * shader::gradient_factor(shader::GRADIENT_LINEAR, ends, float2{0.25f, 0.f},
+                                                          float2{0.75f, 0.f}, float2{x, 0.f});
+        });
+}
+
 class GradientTool final : public LaidTool
 {
 public:
@@ -544,27 +592,38 @@ public:
     bool draw_options(ToolContext &ctx) override
     {
         ctx.icon(m_info.icon.c_str());
-        combo("##GradientType", "The shape of the gradient.", m_type, m_type,
-              {{"Linear gradient", "along the line from the start to the end"},
-               {"Radial gradient", "in circles outward from the start"},
-               {"Angle gradient", "one counterclockwise turn around the start, beginning at the line"}});
+        ImGui::ChoiceButtons(
+            "##GradientType", m_type,
+            {{"##Linear", "Linear gradient, along the line from the start to the end.", true,
+              type_icon(shader::GRADIENT_LINEAR)},
+             {"##Radial", "Radial gradient, in circles outward from the start.", true,
+              type_icon(shader::GRADIENT_RADIAL)},
+             {"##Angle", "Angle gradient, one counterclockwise turn around the start, beginning at the line.", true,
+              type_icon(shader::GRADIENT_ANGLE)}});
         ImGui::SameLine();
 
         const BlendSpace space = blend_space(ctx.edit.image.get());
-        combo("##GradientBlendSpace", "The space in which to blend the two colors.", m_blend_space, space,
-              {{"Linear light", "mix the colors as light does"},
-               {"sRGB", "blend the encoded values, as most other apps do"},
-               {"Perceptual", "make the change in color look even (RGB channels only)"},
-               {"Stops (logarithmic)", "change the exposure at a constant rate"}},
-              is_color(ctx.edit.image.get()) ? -1 : int(BlendSpace_Perceptual));
+        if (int shown = space;
+            ImGui::ChoiceButtons("##GradientBlendSpace", shown,
+                                 {{"Linear", "Mix the colors as light does."},
+                                  {"sRGB", "Blend the sRGB-encoded values, as most other apps do."},
+                                  {"Perceptual", "Make the change in color look even. This is only for RGB channels.",
+                                   is_color(ctx.edit.image.get())},
+                                  {"Log", "Change the exposure by the same number of stops at every step."}}))
+            m_blend_space = shown;
         ImGui::SameLine();
 
         percent_slider("##GradientOpacity", "Opacity:", m_opacity, "How much the gradient covers the image.");
-        combo("##GradientEnds", "How the colors blend between the ends and continue past them.", m_ends, ends(space),
-              {{"Clamp", "blend linearly, with constant colors past the ends"},
-               {"Extend", "continue the linear blend past the ends (not for perceptual or logarithmic blends)"},
-               {"Ease in/out", "start and stop the blend gradually, with constant colors past the ends"}},
-              can_extend(space) ? -1 : shader::GRADIENT_EXTEND);
+        if (int shown = ends(space); ImGui::ChoiceButtons(
+                "##GradientEnds", shown,
+                {{"##Clamp", "Clamp: blend linearly, with constant colors past the ends.", true,
+                  ends_icon(shader::GRADIENT_CLAMP)},
+                 {"##Extend",
+                  "Extend: continue the linear blend past the ends. This is only for linear and sRGB blends.",
+                  can_extend(space), ends_icon(shader::GRADIENT_EXTEND)},
+                 {"##Ease", "Ease in/out: start and stop the blend gradually, with constant colors past the ends.",
+                  true, ends_icon(shader::GRADIENT_EASE)}}))
+            m_ends = shown;
         ImGui::SameLine();
         draw_apply_options(ctx);
         return true;
@@ -661,28 +720,6 @@ private:
     /// How the gradient continues past its ends when we blend in \p space.
     int ends(BlendSpace space) const
     { return m_ends == shader::GRADIENT_EXTEND && !can_extend(space) ? shader::GRADIENT_CLAMP : m_ends; }
-
-    /// A dropdown as wide as its longest option, with a tooltip that explains each one.
-    /**
-        \p options are names and descriptions. We show option \p used, which may differ from the \p selected setting,
-        and disable option \p disabled, if it is not -1.
-    */
-    static void combo(const char *id, const char *description, int &selected, int used,
-                      std::initializer_list<std::pair<const char *, const char *>> options, int disabled = -1)
-    {
-        float width = 0.f;
-        for (const auto &option : options) width = std::max(width, ImGui::CalcTextSize(option.first).x);
-        ImGui::SetNextItemWidth(width + 2.f * ImGui::GetStyle().FramePadding.x + ImGui::GetFrameHeight());
-        if (ImGui::BeginCombo(id, options.begin()[used].first))
-        {
-            for (int i = 0; i < int(options.size()); ++i)
-                if (ImGui::Selectable(options.begin()[i].first, i == used,
-                                      i == disabled ? ImGuiSelectableFlags_Disabled : 0))
-                    selected = i;
-            ImGui::EndCombo();
-        }
-        ImGui::OptionsTooltip(description, options);
-    }
 
     int        m_type        = shader::GRADIENT_LINEAR; ///< GRADIENT_LINEAR, GRADIENT_RADIAL or GRADIENT_ANGLE
     BlendSpace m_blend_space = BlendSpace_Linear;

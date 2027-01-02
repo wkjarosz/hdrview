@@ -418,41 +418,53 @@ void Image::draw_histogram()
     static ImPlotCond plot_cond = ImPlotCond_Always;
     ImGui::SeparatorText("Histogram");
 
-    // ImGui::PushStyleVarY(ImGuiStyleVar_FramePadding, 0.f);
-    float combo_width = std::max(EmSize(5.f), 0.5f * (ImGui::GetContentRegionAvail().x - ImGui::IconButtonSize().x -
-                                                      2.f * ImGui::GetStyle().ItemSpacing.x) -
-                                                  (ImGui::CalcTextSize("X:").x + ImGui::GetStyle().ItemInnerSpacing.x));
-    ImGui::BeginGroup();
+    // the width of a scale button; the five of them fill the row beside the labels and the last button
+    const ImGuiStyle &style   = ImGui::GetStyle();
+    const float       labels  = ImGui::CalcTextSize("Y:").x + ImGui::CalcTextSize("X:").x;
+    const float       spacing = 2.f * (style.ItemInnerSpacing.x + style.ItemSpacing.x);
+    const float       button_width =
+        std::max(ImGui::GetFontSize() + 2.f * style.FramePadding.x,
+                 (ImGui::GetContentRegionAvail().x - labels - spacing - ImGui::IconButtonSize().x) / 5.f);
     ImGui::AlignTextToFramePadding();
-    ImGui::Text("Y:");
-    ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
-    ImGui::SetNextItemWidth(combo_width);
-    ImGui::Combo("##Y-axis type", &hdrview()->histogram_y_scale(), "Linear\0Log\0\0");
-    ImGui::EndGroup();
-    ImGui::OptionsTooltip("The scale of the Y axis.", {{"Linear", "proportional to the number of pixels"},
-                                                       {"Log", "the logarithm of the number of pixels"}});
+    ImGui::TextUnformatted("Y:");
+    ImGui::SameLine(0.f, style.ItemInnerSpacing.x);
+    ImGui::ChoiceButtons("##Y-axis type", hdrview()->histogram_y_scale(),
+                         {{"##Linear", "Linear: make the Y axis proportional to the number of pixels.", true,
+                           ImGui::PlotIcon([](float x) { return x; })},
+                          {"##Log", "Log: use the logarithm of the number of pixels for the Y axis.", true,
+                           ImGui::PlotIcon([](float x) { return 0.5f * std::log10(1.f + 99.f * x); })}},
+                         2.f * button_width);
     ImGui::SameLine();
 
-    ImGui::BeginGroup();
+    // We plot the scales from 0 to 1, but asinh from -1, since it also covers negative values.
+    const auto x_icon = [](AxisScale scale, double lo)
+    {
+        return ImGui::PlotIcon(
+            [scale, lo](float x)
+            {
+                const double bottom = axis_scale_fwd(lo, scale), top = axis_scale_fwd(1.0, scale);
+                return float((axis_scale_fwd(lo + (1.0 - lo) * x, scale) - bottom) / (top - bottom));
+            });
+    };
     ImGui::AlignTextToFramePadding();
-    ImGui::Text("X:");
-    ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
-    ImGui::SetNextItemWidth(combo_width);
-    ImGui::Combo("##X-axis type", &hdrview()->histogram_x_scale(), "Linear\0sRGB\0Asinh\0\0");
-    ImGui::EndGroup();
-    ImGui::OptionsTooltip(
-        "The scale of the X axis.",
-        {{"Linear", "proportional to the pixel value"},
-         {"sRGB", "the pixel value encoded with the sRGB transfer function"},
-         {"Asinh", "nearly logarithmic, but smooth through zero to negative values (useful for HDR images)"}});
+    ImGui::TextUnformatted("X:");
+    ImGui::SameLine(0.f, style.ItemInnerSpacing.x);
+    ImGui::ChoiceButtons(
+        "##X-axis type", hdrview()->histogram_x_scale(),
+        {{"##Linear", "Linear: make the X axis proportional to the pixel value.", true, x_icon(AxisScale_Linear, 0.0)},
+         {"##sRGB", "sRGB: encode the pixel value with the sRGB transfer function for the X axis.", true,
+          x_icon(AxisScale_SRGB, 0.0)},
+         {"##Asinh",
+          "Asinh: use a nearly logarithmic X axis that is smooth through zero to negative "
+          "values. This is useful for HDR images.",
+          true, x_icon(AxisScale_Asinh, -1.0)}},
+        3.f * button_width);
     ImGui::SameLine();
 
     if (ImGui::IconButton(plot_cond == ImPlotCond_Always ? ICON_MY_FIT_AXES : ICON_MY_MANUAL_AXES))
         plot_cond = (plot_cond == ImPlotCond_Always) ? ImPlotCond_Once : ImPlotCond_Always;
     ImGui::Tooltip((plot_cond == ImPlotCond_Always) ? "Click to allow manually panning/zooming in histogram"
                                                     : "Click to auto-fit histogram axes based on the exposure.");
-
-    // ImGui::PopStyleVar();
 
     auto        hovered_pixel = int2{hdrview()->pixel_at_app_pos(ImGui::GetIO().MousePos)};
     float4      color32       = raw_pixel(hovered_pixel);

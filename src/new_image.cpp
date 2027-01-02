@@ -279,7 +279,6 @@ void NewImageDialog::draw_gradient()
                                                "gradient's colors there."}},
                              width))
         m_linear = type == 0;
-    side_label(left, "Gradient");
 
     ImGui::ChoiceButtons("Blend in", m_desc.blend_space,
                          {{"Linear", "Mix the colors as light does."},
@@ -287,7 +286,6 @@ void NewImageDialog::draw_gradient()
                           {"Perceptual", "Make the change in color look even."},
                           {"Log", "Change the exposure by the same number of stops at every step."}},
                          width);
-    side_label(left, "Blend in");
 
     if (m_linear)
     {
@@ -426,11 +424,9 @@ void NewImageDialog::draw(bool &open)
         m_desc.size = la::max(m_desc.size, int2{1});
     ImGui::Tooltip("Width and height, in pixels.");
 
-    const float left = ImGui::GetCursorPosX();
     if (ImGui::ChoiceButtons("Channels", m_desc.channels, {{"Gray"}, {"RGB"}, {"RGBA"}}, ImGui::CalcItemWidth()) &&
         m_desc.channels != NewImageChannels_RGBA && m_fill == Fill_Transparent)
         m_fill = Fill_White;
-    side_label(left, "Channels");
 
     if (ImGui::BeginCombo("Color gamut", color_gamut_name(named_color_gamut(m_desc.gamut)),
                           ImGuiComboFlags_HeightLargest))

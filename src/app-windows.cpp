@@ -1025,7 +1025,7 @@ void HDRViewApp::draw_file_window()
 
     ImGui::SameLine(0.f, button_gap);
     bool right_align = !m_left_align_names;
-    if (ImGui::IconSwitch("Align names", right_align, {ICON_MY_ALIGN_NAMES_LEFT, ICON_MY_ALIGN_NAMES_RIGHT},
+    if (ImGui::IconSwitch("##Align names", right_align, {ICON_MY_ALIGN_NAMES_LEFT, ICON_MY_ALIGN_NAMES_RIGHT},
                           {"Left-align file names, cutting long names off at the right.",
                            "Right-align file names, cutting long names off at the left."}))
         m_left_align_names = !right_align;

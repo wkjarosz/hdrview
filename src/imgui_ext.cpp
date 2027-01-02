@@ -150,7 +150,7 @@ void SpdLogWindow::draw(ImFont *console_font, float size)
     ImGui::IconButton(ICON_MY_LOCK, &m_auto_scroll);
     ImGui::Tooltip(m_auto_scroll ? "Turn auto scrolling off." : "Turn auto scrolling on.");
     ImGui::SameLine(0.f, gap);
-    ImGui::IconSwitch("Wrap", m_wrap_text, {ICON_MY_TEXT_WRAP_OFF, ICON_MY_TEXT_WRAP_ON},
+    ImGui::IconSwitch("##Wrap", m_wrap_text, {ICON_MY_TEXT_WRAP_OFF, ICON_MY_TEXT_WRAP_ON},
                       {"Show each message on one line.", "Wrap long messages."});
 
     auto window_flags = m_wrap_text
@@ -446,7 +446,22 @@ bool IconButton(const char *icon, bool *v, const ImVec2 &size)
     return ret;
 }
 
-bool ChoiceButtons(const char *id, int &current, std::initializer_list<Choice> choices, float width)
+Choice::DrawIcon PlotIcon(std::function<float(float)> f)
+{
+    return [f = std::move(f)](ImDrawList *draw_list, float2 lo, float2 hi, ImU32 color)
+    {
+        constexpr int n = 33;
+        ImVec2        points[n];
+        for (int i = 0; i < n; ++i)
+        {
+            const float x = float(i) / float(n - 1);
+            points[i]     = la::lerp(float2{lo.x, hi.y}, float2{hi.x, lo.y}, float2{x, f(x)});
+        }
+        draw_list->AddPolyline(points, n, color, 1.5f);
+    };
+}
+
+bool ChoiceButtons(const char *label, int &current, const std::vector<Choice> &choices, float width)
 {
     // The buttons share the borders between them, or have a thin gap between them in a theme without borders. Only the
     // row's outer corners are rounded.
@@ -455,22 +470,25 @@ bool ChoiceButtons(const char *id, int &current, std::initializer_list<Choice> c
     const int         n       = int(choices.size());
     const int         before  = current;
 
+    const auto content_width = [](const Choice &c)
+    { return c.draw_icon ? ImGui::GetFontSize() : ImGui::CalcTextSize(c.label, nullptr, true).x; };
+
     float padding = 2.f * style.FramePadding.x;
     if (width > 0.f)
     {
-        float text = 0.f;
-        for (const Choice &c : choices) text += ImGui::CalcTextSize(c.label, nullptr, true).x;
-        padding = (width + float(n - 1) * overlap - text) / float(n);
+        float content = 0.f;
+        for (const Choice &c : choices) content += content_width(c);
+        padding = (width + float(n - 1) * overlap - content) / float(n);
     }
 
-    ImGui::PushID(id);
+    ImGui::PushID(label);
     ImDrawList *draw_list = ImGui::GetWindowDrawList();
     const float left      = ImGui::GetCursorPosX();
     float       x         = 0.f; // the left edge of the next button, relative to the row's
     for (int i = 0; i < n; ++i)
     {
-        const Choice &c     = choices.begin()[i];
-        const float   right = x + ImGui::CalcTextSize(c.label, nullptr, true).x + padding;
+        const Choice &c     = choices[size_t(i)];
+        const float   right = x + content_width(c) + padding;
         if (i > 0)
         {
             ImGui::SameLine(0.f, 0.f);
@@ -481,14 +499,23 @@ bool ChoiceButtons(const char *id, int &current, std::initializer_list<Choice> c
         bool              on      = before == i;
         const float       w       = std::round(right) - std::round(x);
         draw_list->PushDrawFlag(corners ? corners : ImDrawFlags_RoundNone, true);
-        // A frame's translucent bevel extends one pixel past its right edge, where the next button draws its own, so we
-        // clip every button but the last there.
+        // A frame's translucent bevel extends one pixel past its right edge. The next button draws its own bevel there,
+        // so we clip every button but the last at that edge.
         ImVec2 clip_max = draw_list->GetClipRectMax();
         if (i < n - 1)
             clip_max.x = ImGui::GetCursorScreenPos().x + w;
         draw_list->PushClipRect(draw_list->GetClipRectMin(), clip_max, true);
+        ImGui::BeginDisabled(!c.enabled);
         if (ImGui::IconButton(c.label, &on, ImVec2(w, -1.f)))
             current = i;
+        if (c.draw_icon)
+        {
+            const float2 center = 0.5f * (float2(ImGui::GetItemRectMin()) + float2(ImGui::GetItemRectMax()));
+            const float  half   = 0.4f * ImGui::GetFontSize();
+            c.draw_icon(draw_list, center - half, center + half,
+                        ImGui::GetColorU32(before == i ? ToggleIconColor() : ImGui::GetStyleColorVec4(ImGuiCol_Text)));
+        }
+        ImGui::EndDisabled();
         draw_list->PopClipRect();
         draw_list->PopDrawFlag();
         if (c.tooltip)
@@ -496,6 +523,12 @@ bool ChoiceButtons(const char *id, int &current, std::initializer_list<Choice> c
         x = right - overlap;
     }
     ImGui::PopID();
+    if (const char *end = ImGui::FindRenderedTextEnd(label); end != label)
+    {
+        ImGui::SameLine(0.f, style.ItemInnerSpacing.x);
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(label, end);
+    }
     return current != before;
 }
 
