@@ -1908,6 +1908,24 @@ void Tooltip(const char *description, const std::function<void()> &more)
     }
 }
 
+void OptionsTooltip(const char *description, std::initializer_list<std::pair<const char *, const char *>> options)
+{
+    Tooltip(description,
+            [&options]
+            {
+                ImGui::PushTextWrapPos(HelloImGui::EmSize(35.f));
+                for (const auto &[name, what] : options)
+                {
+                    ImGui::PushFont(hdrview()->font("sans bold"), 0.f);
+                    ImGui::Text("%s:", name);
+                    ImGui::PopFont();
+                    ImGui::SameLine();
+                    ImGui::TextUnformatted(what);
+                }
+                ImGui::PopTextWrapPos();
+            });
+}
+
 // Beginning the Property Editor
 bool PE::Begin(const char *label, ImGuiTableFlags flag)
 {

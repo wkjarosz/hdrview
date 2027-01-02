@@ -76,16 +76,17 @@ struct BumpEdit
     int2   borders{0}; ///< The BorderMode across and down
 };
 
-/// A gradient over the shown group, as the image shader previews it; see gradient_sample() in src/shared/edits.h.
+/// A gradient over the shown group, as the image shader previews it; see gradient_color() in src/shared/edits.h.
 struct GradientEdit
 {
-    int    type    = 0;          ///< One of the GRADIENT_ constants in src/shared/edits.h
-    bool   clamped = true;       ///< Whether the colors stay constant before the start and past the end
-    bool   smooth  = false;      ///< Whether to ease between the colors with smootherstep rather than linearly
-    float2 start{0.f}, end{0.f}; ///< In image coordinates
-    float4 from{0.f}, to{0.f};   ///< The colors at the start and at the end, straight
-    float  opacity    = 1.f;
-    int    alpha_slot = -1; ///< Which of the group's channels is an alpha premultiplying the others, or -1
+    int      type = 0;                 ///< One of the GRADIENT_ constants in src/shared/edits.h
+    int      ends = 0;                 ///< GRADIENT_CLAMP, GRADIENT_EXTEND or GRADIENT_EASE
+    float2   start{0.f}, end{0.f};     ///< In image coordinates
+    float4   from{0.f}, to{0.f};       ///< The colors at the start and at the end, straight and in blend_space
+    int      blend_space = 0;          ///< A BlendSpace
+    float3x3 LMS_to_RGB{la::identity}; ///< As in BlendTransform
+    float    opacity    = 1.f;
+    int      alpha_slot = -1; ///< Which of the group's channels is an alpha premultiplying the others, or -1
 };
 
 /// One stamp of a brush over the shown group, as the image shader previews it; see brush_sample().

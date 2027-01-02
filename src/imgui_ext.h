@@ -477,6 +477,8 @@ void Tooltip(const char *description, bool questionMark = false, float wrap_widt
 void Tooltip(const char *description, const char *, float wrap_width = -1.f) = delete;
 /// The tooltip of the last item: \p description, followed by whatever \p more draws, such as a table.
 void Tooltip(const char *description, const std::function<void()> &more);
+/// The tooltip of the last item: \p description, followed by a line for each option, with its name in bold.
+void OptionsTooltip(const char *description, std::initializer_list<std::pair<const char *, const char *>> options);
 
 /// ImPlot::DragLineX() with the thicker handles at the line's ends centered on it.
 /** By default, Dear ImGui draws the whole thickness of such a handle to one side of the line. */

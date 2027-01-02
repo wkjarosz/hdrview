@@ -396,8 +396,31 @@ float3 Oklab_to_linear_sRGB(const float3 &Lab);
     even. See "a new lightness estimate for Oklab" in https://bottosson.github.io/posts/colorpicker/.
 */
 float Oklab_L_to_Lr(float L);
-/// Inverse of Oklab_L_to_Lr().
-float Oklab_Lr_to_L(float Lr);
+using shader::Oklab_Lr_to_L;
+
+/// The space in which we blend the colors of a gradient.
+using BlendSpace = int;
+enum BlendSpace_ : BlendSpace
+{
+    BlendSpace_Linear     = shader::BLEND_LINEAR,     ///< linear light
+    BlendSpace_sRGB       = shader::BLEND_SRGB,       ///< values encoded with the sRGB transfer function
+    BlendSpace_Perceptual = shader::BLEND_PERCEPTUAL, ///< Oklab, with its lightness replaced by Oklab_L_to_Lr()
+    BlendSpace_Log        = shader::BLEND_LOG,        ///< the logarithm of each channel, for steps of equal exposure
+    BlendSpace_COUNT
+};
+
+/// Converts linear colors to and from a BlendSpace. The alpha is unchanged.
+struct BlendTransform
+{
+    /// \p RGB_to_sRGB converts from the colors' primaries to linear sRGB.
+    BlendTransform(BlendSpace space, const float3x3 &RGB_to_sRGB);
+
+    float4 encode(const float4 &c) const;
+    float4 decode(const float4 &c) const { return shader::from_blend_space(c, space, LMS_to_RGB); }
+
+    BlendSpace space;
+    float3x3   RGB_to_LMS, LMS_to_RGB; ///< Between the colors' primaries and the cone responses Oklab is defined on
+};
 
 /// Turns the hue of an sRGB-encoded color by \p angle radians in Oklch, which keeps its perceived lightness.
 /** Where the result is outside the sRGB gamut, we reduce its chroma until it fits. */

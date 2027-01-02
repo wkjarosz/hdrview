@@ -10,6 +10,7 @@
 #include "app.h"
 #include "edit/edit_ops.h"
 #include "fonts.h"
+#include "new_image.h"
 #include "test_gui_registry.h"
 #include "test_gui_support.h"
 #include "theme.h"
@@ -25,6 +26,7 @@
 #include <cmath>
 #include <cstring>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -542,7 +544,47 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                 IM_CHECK(!img->history.has_undo());
                 ctx->ItemClick("//##Top_2123243/Auto-apply");
                 IM_CHECK(holds(float2{0.7f}, colors.exposed(true)));
+
+                // Halfway from black to white is a different value in each blend space: sRGB encodes it as 0.5, and
+                // Ottosson gives 50% lightness. Only linear light and sRGB can extend the blend past its end.
+                app->toolbox().colors   = PaintColors{};
+                const auto check_middle = [&](BlendSpace space, float middle, bool extends)
+                {
+                    settings["blend space"] = space;
+                    settings["ends"]        = shader::GRADIENT_EXTEND;
+                    app->toolbox()[c.mode].load(settings);
+                    const auto shown = app->current_image();
+                    const int2 start{0.3f * float2{shown->size()}}, half{0.15f * float2{shown->size()}};
+                    const auto at = [app](int2 p) { return app->app_pos_at_pixel(float2(p) + 0.5f); };
+                    drag(ctx, at(start), at(start + 2 * half) - at(start));
+                    ctx->ItemClick("//##Top_2123243/Apply");
+                    const auto &group = shown->groups[size_t(shown->selected_group)];
+                    const auto &first = shown->channels[size_t(group.channels[0])];
+                    IM_CHECK_LT(std::abs(first(start + half) - middle), 1e-3f);
+                    IM_CHECK_EQ(first(start + 3 * half) > 1.01f, extends);
+                    on_main_thread(ctx, [app] { app->undo(); });
+                };
+                on_main_thread(ctx, [app] { app->undo(); });
+                check_middle(BlendSpace_Linear, 0.5f, true);
+                check_middle(BlendSpace_sRGB, 0.21404f, true);
+                check_middle(BlendSpace_Perceptual, 0.18419f, false);
+
+                // a gray image has no color for a perceptual blend, so we blend in linear light
+                NewImage gray;
+                gray.size     = img->size();
+                gray.channels = NewImageChannels_Gray;
+                on_main_thread(ctx, [&] { app->add_image_beside_current(make_new_image(gray), ""); });
+                ctx->Yield(3);
+                check_middle(BlendSpace_Perceptual, 0.5f, true);
+                on_main_thread(ctx, [app] { app->close_image_immediately(); });
+                ctx->Yield(3);
+                IM_CHECK(app->current_image() == img);
+
+                app->toolbox().colors = colors;
+                settings              = brush;
                 app->toolbox()[c.mode].load(settings);
+                drag(ctx, from, to - from);
+                ctx->ItemClick("//##Top_2123243/Apply");
             }
             IM_CHECK_EQ(img->history.size(), 1);
             IM_CHECK_STR_EQ(img->history.undo_name().c_str(), name);

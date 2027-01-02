@@ -544,16 +544,28 @@ public:
     bool draw_options(ToolContext &ctx) override
     {
         ctx.icon(m_info.icon.c_str());
-        ImGui::SetNextItemWidth(HelloImGui::EmSize(8));
-        ImGui::Combo("##GradientType", &m_type, "Linear gradient\0Radial gradient\0Angle gradient\0");
+        combo("##GradientType", "The shape of the gradient.", m_type, m_type,
+              {{"Linear gradient", "along the line from the start to the end"},
+               {"Radial gradient", "outward from the start, in circles"},
+               {"Angle gradient", "around the start, a full turn from the direction of the end"}});
         ImGui::SameLine();
-        ImGui::SetNextItemWidth(HelloImGui::EmSize(8));
-        ImGui::Combo("##GradientFalloff", &m_falloff, "Linear\0Smoothstep\0");
-        ImGui::Tooltip("Set how the color values should interpolate between each other.");
+
+        const BlendSpace space = blend_space(ctx.edit.image.get());
+        combo("##GradientBlendSpace", "The space in which to blend the two colors.", m_blend_space, space,
+              {{"Linear light", "mix the colors as real light mixes"},
+               {"sRGB", "blend the encoded values, as most other apps do"},
+               {"Perceptual", "change the color evenly to the eye. Requires an RGB image."},
+               {"Stops (logarithmic)", "change the exposure at a constant rate"}},
+              is_color(ctx.edit.image.get()) ? -1 : int(BlendSpace_Perceptual));
         ImGui::SameLine();
 
         percent_slider("##GradientOpacity", "Opacity:", m_opacity, "How much the gradient covers the image.");
-        ImGui::CompactCheckbox("Clamp to endpoints", &m_clamp);
+        combo("##GradientEnds", "How the colors blend between the ends and continue past them.", m_ends, ends(space),
+              {{"Clamp", "blend linearly, and keep the end colors past the ends"},
+               {"Extend", "blend linearly, and extend the blend linearly past the ends. Not available for perceptual "
+                          "or logarithmic blends."},
+               {"Ease in/out", "start and stop the blend gradually, and keep the end colors past the ends"}},
+              can_extend(space) ? -1 : shader::GRADIENT_EXTEND);
         ImGui::SameLine();
         draw_apply_options(ctx);
         return true;
@@ -575,32 +587,36 @@ public:
     void save(json &j) const override
     {
         LaidTool::save(j);
-        j["falloff"]            = m_falloff;
-        j["type"]               = m_type;
-        j["opacity"]            = m_opacity;
-        j["clamp to endpoints"] = m_clamp;
+        j["type"]        = m_type;
+        j["blend space"] = m_blend_space;
+        j["ends"]        = m_ends;
+        j["opacity"]     = m_opacity;
     }
 
     void load(const json &j) override
     {
         LaidTool::load(j);
-        m_falloff = std::clamp(j.value("falloff", 0), 0, 1);
-        m_type    = std::clamp(j.value("type", 0), 0, shader::GRADIENT_ANGLE);
-        m_opacity = std::clamp(j.value("opacity", 1.f), 0.f, 1.f);
-        m_clamp   = j.value("clamp to endpoints", true);
+        m_type        = std::clamp(j.value("type", 0), 0, shader::GRADIENT_ANGLE);
+        m_blend_space = std::clamp(j.value("blend space", 0), 0, BlendSpace_COUNT - 1);
+        m_ends        = std::clamp(j.value("ends", 0), 0, shader::GRADIENT_EASE);
+        m_opacity     = std::clamp(j.value("opacity", 1.f), 0.f, 1.f);
     }
 
 protected:
     GradientEdit gradient(const ToolContext &ctx) const
     {
+        const Image         &img = *ctx.edit.image;
+        const BlendTransform blend(blend_space(&img), img.M_to_sRGB);
+
         GradientEdit g;
-        g.type       = m_type;
-        g.clamped    = m_clamp;
-        g.smooth     = m_falloff != 0;
-        g.start      = float2(from_pixel());
-        g.end        = float2(to_pixel());
-        g.from       = ctx.colors->exposed(false);
-        g.to         = ctx.colors->exposed(true);
+        g.type        = m_type;
+        g.ends        = ends(blend.space);
+        g.start       = float2(from_pixel());
+        g.end         = float2(to_pixel());
+        g.from        = blend.encode(ctx.colors->exposed(false));
+        g.to          = blend.encode(ctx.colors->exposed(true));
+        g.blend_space = blend.space;
+        g.LMS_to_RGB  = blend.LMS_to_RGB;
         g.opacity    = m_opacity;
         g.alpha_slot = premultiplying_alpha_slot(*ctx.edit.image);
         return g;
@@ -617,11 +633,12 @@ protected:
         modify_group(edit, m_info.name,
                      [&g](const float4 &c, int2 p)
                      {
-                         const float t =
-                             shader::gradient_factor(g.type, g.clamped, g.smooth, g.start, g.end, float2(p));
-                         float4 out = c;
-                         for (int k = 0; k < 4; ++k)
-                             out[k] = shader::gradient_sample(c[k], k, t, g.from, g.to, g.opacity, float(g.alpha_slot));
+                         using namespace shader;
+                         const float  t     = gradient_factor(g.type, g.ends, g.start, g.end, float2(p));
+                         const float4 color = gradient_color(t, g.from, g.to, g.blend_space, g.LMS_to_RGB, g.opacity);
+                         const float4 params{float(g.alpha_slot), 0.f, 0.f, 0.f};
+                         float4       out = c;
+                         for (int k = 0; k < 4; ++k) out[k] = edit_sample(EDIT_FILL_BLEND, c[k], k, color, params);
                          return out;
                      });
     }
@@ -631,10 +648,47 @@ protected:
     float4 end_color(const ToolContext &ctx, bool end) const override { return ctx.colors->exposed(end); }
 
 private:
-    int   m_type    = shader::GRADIENT_LINEAR; ///< One of the GRADIENT_ constants in src/shared/edits.h
-    int   m_falloff = 0;
-    float m_opacity = 1.f;
-    bool  m_clamp   = true;
+    /// Whether \p img's selected group is a color, which a perceptual blend requires.
+    static bool is_color(const Image *img)
+    { return img && group_is_rgb(img->groups[img->active_group_index(Target_Primary)].type); }
+
+    /// The space we blend in: linear light instead of a perceptual blend if \p img's selected group is not a color.
+    BlendSpace blend_space(const Image *img) const
+    { return m_blend_space == BlendSpace_Perceptual && !is_color(img) ? int(BlendSpace_Linear) : m_blend_space; }
+
+    /// Whether a blend in \p space gives usable colors past its ends. Perceptual and logarithmic blends diverge there.
+    static bool can_extend(BlendSpace space) { return space == BlendSpace_Linear || space == BlendSpace_sRGB; }
+
+    /// How the gradient continues past its ends when we blend in \p space.
+    int ends(BlendSpace space) const
+    { return m_ends == shader::GRADIENT_EXTEND && !can_extend(space) ? shader::GRADIENT_CLAMP : m_ends; }
+
+    /// A dropdown as wide as its longest option, with a tooltip that explains each one.
+    /**
+        \p options are names and descriptions. We show option \p used, which may differ from the \p selected setting,
+        and disable option \p disabled, if it is not -1.
+    */
+    static void combo(const char *id, const char *description, int &selected, int used,
+                      std::initializer_list<std::pair<const char *, const char *>> options, int disabled = -1)
+    {
+        float width = 0.f;
+        for (const auto &option : options) width = std::max(width, ImGui::CalcTextSize(option.first).x);
+        ImGui::SetNextItemWidth(width + 2.f * ImGui::GetStyle().FramePadding.x + ImGui::GetFrameHeight());
+        if (ImGui::BeginCombo(id, options.begin()[used].first))
+        {
+            for (int i = 0; i < int(options.size()); ++i)
+                if (ImGui::Selectable(options.begin()[i].first, i == used,
+                                      i == disabled ? ImGuiSelectableFlags_Disabled : 0))
+                    selected = i;
+            ImGui::EndCombo();
+        }
+        ImGui::OptionsTooltip(description, options);
+    }
+
+    int        m_type        = shader::GRADIENT_LINEAR; ///< GRADIENT_LINEAR, GRADIENT_RADIAL or GRADIENT_ANGLE
+    BlendSpace m_blend_space = BlendSpace_Linear;
+    int        m_ends        = shader::GRADIENT_CLAMP; ///< GRADIENT_CLAMP, GRADIENT_EXTEND or GRADIENT_EASE
+    float      m_opacity     = 1.f;
 };
 
 } // namespace
