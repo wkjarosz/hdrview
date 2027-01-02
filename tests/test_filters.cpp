@@ -353,10 +353,11 @@ TEST_CASE("A blur reads the nearest edge sample beyond the image")
 
 TEST_CASE("The sliding-window box matches a direct box average")
 {
-    // the running sum is easiest to get wrong at the ends of each line, so it is checked against the definition
-    Array2Df src{int2{24, 18}};
+    // the running sum is easiest to get wrong at the ends of each line, so it is checked against the definition;
+    // the image is wider than the blocks of columns we sum at a time
+    Array2Df src{int2{150, 18}};
     for (int y = 0; y < 18; ++y)
-        for (int x = 0; x < 24; ++x) src(x, y) = float((x * 7 + y * 13) % 11) * 0.1f;
+        for (int x = 0; x < 150; ++x) src(x, y) = float((x * 7 + y * 13) % 11) * 0.1f;
 
     for (int2 r : {int2{1, 1}, int2{3, 2}, int2{0, 4}, int2{5, 0}})
     {
@@ -364,7 +365,7 @@ TEST_CASE("The sliding-window box matches a direct box average")
         CAPTURE(r.y);
         const Array2Df out = box_blurred(src, whole(src), r.x, r.y, 1);
         for (int y = 0; y < 18; ++y)
-            for (int x = 0; x < 24; ++x)
+            for (int x = 0; x < 150; ++x)
             {
                 CAPTURE(x);
                 CAPTURE(y);
