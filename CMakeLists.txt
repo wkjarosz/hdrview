@@ -397,7 +397,7 @@ if(APPLE AND NOT EMSCRIPTEN)
 
   # display_headroom_cocoa.mm and trackpad_pinch_cocoa.mm get what GLFW's Cocoa backend leaves unreported: the
   # display's properties, and a trackpad's pinch
-  list(APPEND EXTRA_SOURCES src/renderpass_metal.mm src/shader_metal.mm src/texture_metal.mm
+  list(APPEND EXTRA_SOURCES src/renderpass_metal.mm src/shader_metal.mm src/texture_metal.mm src/gpu_blur_metal.mm
        src/display_headroom_cocoa.mm src/trackpad_pinch_cocoa.mm
   )
 
@@ -1883,6 +1883,8 @@ set(HDRVIEW_SOURCES
     src/edit/envmap.cpp
     src/edit/preview.cpp
     src/edit/poisson.cpp
+    src/gpu_blur_gl.cpp
+    src/gpu_blur_bench.cpp
     src/edit/filters.cpp
     src/edit/edit_ops.cpp src/edit/subject.cpp
     src/edit/brush.cpp

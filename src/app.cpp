@@ -6,6 +6,7 @@
 
 #include "chromaticity.h"
 #include "fonts.h"
+#include "gpu_blur.h"
 #include "image.h"
 #include "imgui.h"
 #include "imgui_ext.h"
@@ -506,6 +507,9 @@ void HDRViewApp::setup_persistence_callbacks(optional<float> force_exposure, opt
 
     m_params.iniFolderType      = IniFolderType::AppUserConfigFolder;
     m_params.iniFilename        = "HDRView/settings.ini";
+    // the benchmark must not change the user's settings
+    if (getenv("HDRVIEW_GPU_BENCH"))
+        m_params.iniDisable = true;
     m_params.callbacks.PostInit = [this, force_exposure, force_gamma, force_dither, force_apple_keys, force_verbosity]
     {
 #if defined(__EMSCRIPTEN__)
@@ -795,6 +799,7 @@ void HDRViewApp::setup_frame_callbacks()
         ToolContext ctx = tool_context();
         annotate_tool(m_toolbox).frame(ctx);
         draw_background_menu(*this, m_bg_mode, m_bg_color);
+        gpu_blur_benchmark_frame();
         if (m_images.empty() && m_image_loader.num_pending_images() == 0)
             draw_welcome_screen(m_toolbox.area_beside_palette(Box2f{m_viewport_min, m_viewport_min + m_viewport_size}),
                                 !m_image_loader.recent_files().empty());
