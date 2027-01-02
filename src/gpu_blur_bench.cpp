@@ -2,7 +2,7 @@
 
 #include "edit/filters.h"
 #include "imgui.h"
-#include "timer.h"
+#include <smallthreadpool.h>
 
 #include <hello_imgui/hello_imgui.h>
 #include <spdlog/fmt/fmt.h>
@@ -66,6 +66,21 @@ float max_error(const Image4 &a, const Image4 &b)
     return worst;
 }
 
+/// The smallest, mean and largest sample, which shows that an image is not blank.
+std::string range_of(const Image4 &a)
+{
+    float  lo = a[0](0, 0), hi = lo;
+    double sum = 0., n = 0.;
+    for (const auto &c : a)
+        for (int i = 0; i < c.num_elements(); ++i, ++n)
+        {
+            lo = std::min(lo, c.data()[i]);
+            hi = std::max(hi, c.data()[i]);
+            sum += c.data()[i];
+        }
+    return fmt::format("{:.4f} / {:.4f} / {:.2f}", lo, sum / n, hi);
+}
+
 struct Benchmark
 {
     std::vector<int>         sizes;
@@ -91,9 +106,9 @@ struct Benchmark
             print("GPU: " + gpu_name());
             print("RGBA, 32-bit float, times in ms. The GPU total leaves out the upload, since the channels are");
             print("already textures.");
-            print(
-                " size sigma | CPU exact  CPU fast | upload   blur  readback  GPU total | largest error, and with one");
-            print("           |                     |                                    | tap 0.1% too large");
+            print(" size sigma | CPU exact  CPU fast | upload   blur   read unpack  GPU total | largest error, and "
+                  "with one");
+            print("           |                     |                                       | tap 0.1% too large");
         }
         const int2   size{sizes[step / std::size(k_sigmas)]};
         const float  sigma = k_sigmas[step % std::size(k_sigmas)];
@@ -102,7 +117,7 @@ struct Benchmark
         ++step;
 
         Image4 cpu, gpu;
-        Timer  timer;
+        PreciseTimer timer;
         for (size_t c = 0; c < 4; ++c) cpu[c] = gaussian_blurred(src[c], region, sigma, sigma);
         const double exact = timer.elapsed();
         timer.reset();
@@ -126,9 +141,11 @@ struct Benchmark
         Image4       off;
         GpuBlurTimes unused;
         gpu_blur(src, wrong, off, unused);
-        print(fmt::format("{:5d} {:5.0f} | {:9.1f} {:9.1f} | {:6.1f} {:6.1f} {:9.1f} {:10.1f} | {:.2e} {:.2e}", size.x,
-                          sigma, exact, fast, t.upload, t.blur, t.readback, t.blur + t.readback, max_error(cpu, gpu),
-                          max_error(cpu, off)));
+        print(fmt::format("{:5d} {:5.0f} | {:9.1f} {:9.1f} | {:6.1f} {:6.1f} {:6.1f} {:6.1f} {:10.1f} | {:.2e} {:.2e}",
+                          size.x, sigma, exact, fast, t.upload, t.blur, t.read, t.unpack, t.blur + t.read + t.unpack,
+                          max_error(cpu, gpu), max_error(cpu, off)));
+        print("            min / mean / max: input " + range_of(src) + ", CPU " + range_of(cpu) + ", GPU " +
+              range_of(gpu));
     }
 };
 
@@ -138,6 +155,24 @@ Benchmark &benchmark()
     return b;
 }
 } // namespace
+
+void unpack_channels(const float *rgba, int2 size, std::array<Array2Df, 4> &dst)
+{
+    for (auto &c : dst)
+        if (c.width() != size.x || c.height() != size.y)
+            c = Array2Df{size};
+    stp::parallel_for(stp::blocked_range<int>(0, size.y, 64),
+                      [&](int y0, int y1, int, int)
+                      {
+                          for (int c = 0; c < 4; ++c)
+                              for (int y = y0; y < y1; ++y)
+                              {
+                                  const float *in  = rgba + 4 * size_t(y) * size_t(size.x) + c;
+                                  float       *out = &dst[size_t(c)](0, y);
+                                  for (int x = 0; x < size.x; ++x) out[x] = in[4 * x];
+                              }
+                      });
+}
 
 void gpu_blur_benchmark_frame()
 {
@@ -154,6 +189,9 @@ void gpu_blur_benchmark_frame()
     static int frame = 0;
     if (!requested)
         return;
+
+    // the frame rate must not drop while nobody moves the mouse
+    HelloImGui::GetRunnerParams()->fpsIdling.enableIdling = false;
 
     // one test per few frames, so that the window shows the results so far
     Benchmark &b = benchmark();

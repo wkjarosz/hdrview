@@ -1,7 +1,6 @@
 #if defined(HELLOIMGUI_HAS_OPENGL)
 
 #include "gpu_blur.h"
-#include "timer.h"
 
 #include <hello_imgui/hello_imgui_include_opengl.h>
 
@@ -142,7 +141,7 @@ std::string gpu_blur(const std::array<Array2Df, 4> &src, const std::vector<float
         glReadPixels(0, 0, 1, 1, GL_RGBA, GL_FLOAT, pixel);
     };
 
-    Timer  timer;
+    PreciseTimer timer;
     GLuint channel[4];
     for (int c = 0; c < 4; ++c) channel[c] = make_texture(GL_R32F, GL_RED, size, src[size_t(c)].data());
     GLuint weights = make_texture(GL_R32F, GL_RED, int2{int(taps.size()), 1}, taps.data());
@@ -194,13 +193,11 @@ std::string gpu_blur(const std::array<Array2Df, 4> &src, const std::vector<float
         timer.reset();
         std::vector<float> rgba(size_t(size.x) * size_t(size.y) * 4);
         glReadPixels(0, 0, size.x, size.y, GL_RGBA, GL_FLOAT, rgba.data());
-        for (int c = 0; c < 4; ++c)
-        {
-            dst[size_t(c)] = Array2Df{size};
-            float *out     = dst[size_t(c)].data();
-            for (size_t i = 0, n = rgba.size() / 4; i < n; ++i) out[i] = rgba[4 * i + size_t(c)];
-        }
-        times.readback = timer.elapsed();
+        times.read = timer.elapsed();
+
+        timer.reset();
+        unpack_channels(rgba.data(), size, dst);
+        times.unpack = timer.elapsed();
         if (const GLenum e = glGetError(); e != GL_NO_ERROR)
             error = "OpenGL error " + std::to_string(e);
     }

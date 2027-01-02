@@ -1,7 +1,6 @@
 #if defined(HELLOIMGUI_HAS_METAL)
 
 #include "gpu_blur.h"
-#include "timer.h"
 
 #include <hello_imgui/internal/backend_impls/rendering_metal.h>
 
@@ -88,7 +87,7 @@ std::string gpu_blur(const std::array<Array2Df, 4> &src, const std::vector<float
         const MTLSize    extent = MTLSizeMake(NSUInteger(size.x), NSUInteger(size.y), 1);
         const MTLOrigin  origin = MTLOriginMake(0, 0, 0);
 
-        Timer                     timer;
+        PreciseTimer              timer;
         id<MTLTexture>            channel[4];
         id<MTLCommandBuffer>      commands = [queue commandBuffer];
         id<MTLBlitCommandEncoder> blit     = [commands blitCommandEncoder];
@@ -164,14 +163,11 @@ std::string gpu_blur(const std::array<Array2Df, 4> &src, const std::vector<float
         [blit endEncoding];
         [commands commit];
         [commands waitUntilCompleted];
-        const float *rgba = (const float *)result.contents;
-        for (int c = 0; c < 4; ++c)
-        {
-            dst[size_t(c)] = Array2Df{size};
-            float *out     = dst[size_t(c)].data();
-            for (size_t i = 0, n = bytes / sizeof(float); i < n; ++i) out[i] = rgba[4 * i + size_t(c)];
-        }
-        times.readback = timer.elapsed();
+        times.read = timer.elapsed();
+
+        timer.reset();
+        unpack_channels((const float *)result.contents, size, dst);
+        times.unpack = timer.elapsed();
     }
     return "";
 }

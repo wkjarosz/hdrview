@@ -5,12 +5,30 @@
 
 #include "array2d.h"
 #include <array>
+#include <chrono>
 #include <string>
 #include <vector>
 
 /// How long each step of a GPU blur took, in milliseconds.
 struct GpuBlurTimes
-{ double upload = 0., blur = 0., readback = 0.; };
+{
+    double upload = 0., blur = 0.;
+    double read   = 0.; ///< Copying the result to the CPU
+    double unpack = 0.; ///< Splitting the interleaved result into channels
+};
+
+/// A timer with fractional milliseconds.
+struct PreciseTimer
+{
+    std::chrono::steady_clock::time_point start = std::chrono::steady_clock::now();
+
+    void   reset() { start = std::chrono::steady_clock::now(); }
+    double elapsed() const
+    { return std::chrono::duration<double, std::milli>(std::chrono::steady_clock::now() - start).count(); }
+};
+
+/// Split the interleaved \p rgba into the four channels \p dst.
+void unpack_channels(const float *rgba, int2 size, std::array<Array2Df, 4> &dst);
 
 /// Blur the four channels \p src on the GPU with the separable kernel \p taps, and read the result back into \p dst.
 /**
