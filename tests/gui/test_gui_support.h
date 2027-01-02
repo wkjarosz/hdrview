@@ -170,7 +170,7 @@ inline bool window_closed(ImGuiTestContext *ctx, const std::string &name)
 /// Whether two points agree to within \p eps along each axis.
 inline bool approx(float2 a, float2 b, float eps = 1e-2f) { return la::maxelem(la::abs(a - b)) < eps; }
 
-/// Every combination of the two flip axes, so no test below checks only the unflipped case.
+/// Sets each combination of the two flip axes, and restores the original one when destroyed.
 struct FlipState
 {
     bool &h       = *hdrview()->action("Mirror view horizontally").p_selected;
@@ -304,10 +304,6 @@ inline std::optional<float2> preview_point(ImGuiTestContext *ctx, const char *di
     if (!window)
         return std::nullopt;
 
-    // Searched rather than guessed at a few fixed fractions: where the preview falls in the viewport is a
-    // property of the window's size and of what is being previewed -- a shift covers about what the image
-    // does, a remap is its output fitted to the view -- so no one set of fractions lands on both. The scan
-    // works outwards from the middle, where a preview is, so the point comes back with room around it.
     constexpr int k_steps = 9;
     auto          scan    = [&]() -> std::optional<float2>
     {

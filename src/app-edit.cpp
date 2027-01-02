@@ -359,6 +359,16 @@ void HDRViewApp::open_clipboard_image()
     read_clipboard_then(*this, [this](ClipboardRead read) { open_clipboard_file(*this, read); });
 }
 
+void read_clipboard_size(HDRViewApp &app, std::function<void(int2)> use)
+{
+    read_clipboard_then(app,
+                        [&app, use = std::move(use)](ClipboardRead read)
+                        {
+                            if (take_clipboard_file(app, read))
+                                use(app.clipboard()->size());
+                        });
+}
+
 void HDRViewApp::invoke_edit_command(EditCommand &cmd)
 {
     m_toolbox.finish();

@@ -88,7 +88,9 @@ endif()
 # cmake-format: on
 
 # copy assets to the build directory
-set(MY_RESOURCE_FILES "assets/app_settings/icon.png" "assets/app_settings/icon-256.png")
+set(MY_RESOURCE_FILES "assets/app_settings/icon.png" "assets/app_settings/icon-256.png"
+                      "assets/app_settings/icon-320.png"
+)
 if(EMSCRIPTEN)
   file(
     GLOB_RECURSE ADDITIONAL_RESOURCE_FILES
@@ -545,7 +547,7 @@ list(APPEND HDRVIEW_DEPENDENCIES "implot")
 CPMAddPackage(
   NAME imgui_command_palette
   GITHUB_REPOSITORY wkjarosz/imgui-command-palette
-  GIT_TAG 0991cfef4ff052caae468f73c0a4c4e13883ff0e
+  GIT_TAG 719882c2f65d61b257d9b87888b1db319efaeb14
   DOWNLOAD_ONLY YES
   SYSTEM YES
 )
@@ -1904,6 +1906,7 @@ set(HDRVIEW_SOURCES
     src/image-colorspace-gui.cpp
     src/image-gui.cpp
     src/image-histogram.cpp
+    src/new_image.cpp
     src/opengl_check.cpp
     src/shader.cpp
     src/shader_gl.cpp
@@ -1913,6 +1916,7 @@ set(HDRVIEW_SOURCES
     src/theme.cpp
     src/annotations.cpp
     src/vector_overlay.cpp
+    src/welcome.cpp
     ${EXTRA_SOURCES}
 )
 
@@ -2059,7 +2063,8 @@ if(HDRVIEW_BUILD_TESTS AND NOT EMSCRIPTEN)
                                 tests/test_alpha.cpp tests/test_image_groups.cpp tests/test_assets.cpp tests/test_long_paths.cpp tests/test_loader_limits.cpp tests/test_streams.cpp tests/test_library_versions.cpp tests/test_colour_reference.cpp tests/test_hdr_metadata.cpp tests/test_settings_json.cpp
                                 tests/test_short_names.cpp tests/test_path_helpers.cpp tests/test_index_helpers.cpp tests/test_psd_metadata.cpp tests/test_endian_utils.cpp
                                 tests/test_qoi_io.cpp tests/test_icc_cicp.cpp tests/test_dds_io.cpp tests/test_line_helpers.cpp tests/test_orientation_windows.cpp tests/test_undo.cpp tests/test_edit_commands.cpp tests/test_paint.cpp tests/test_filters.cpp tests/test_envmap.cpp tests/test_poisson.cpp tests/test_export_roundtrip.cpp tests/test_apple.cpp tests/test_heif_io.cpp tests/test_j2k_io.cpp tests/test_jxl_io.cpp tests/test_xmp.cpp tests/test_exif.cpp
-                                tests/test_vector_overlay.cpp tests/test_annotations.cpp
+                                tests/test_vector_overlay.cpp tests/test_annotations.cpp tests/test_new_image.cpp
+                                tests/test_imgui_ext.cpp
                                 ${HDRVIEW_IPC_TESTS}
   )
   hdrview_setup_target(hdrview_tests)

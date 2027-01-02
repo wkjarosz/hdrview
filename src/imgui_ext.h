@@ -137,7 +137,7 @@ struct ColorSwatchOptions
     ImGuiColorEditFlags   picker_flags = ImGuiColorEditFlags_AlphaBar;
     const ImVec4         *shown        = nullptr; ///< The color to draw, when it differs from the edited one
     const char           *tooltip      = nullptr; ///< Shown instead of Dear ImGui's readout of the color
-    std::function<void()> popup_extra;            ///< Draws extra widgets below the picker
+    float                *exposure     = nullptr; ///< An exposure in stops, edited with a slider below the picker
 };
 
 /// A square color swatch of a stated size, opening a picker when clicked.
@@ -194,11 +194,17 @@ enum class DialogPosition
 /// Draw a dialog's soft shadow around the current window, over whatever is behind it.
 void DrawWindowShadow();
 
-/// Draw a smaller shadow around every open menu, dropdown and other popup without one. Call it after the whole GUI.
+/// Draw a smaller shadow around every tooltip, menu and other popup without one. Call it after the whole GUI.
 void DrawPopupShadows();
 
-/// Position the next window when it appears, and again whenever the size of the app's window changes.
-void SetNextDialogPos(DialogPosition position);
+/// Position the next window, called \p name, when it appears and whenever the size of the app's window changes.
+/**
+    While the user drags the window, we stop it at the top edge of the viewport. Above that, its draggable part would
+    be out of reach.
+
+    With \p grow_from_center, a change in the window's own size leaves its center in place instead of its top edge.
+*/
+void SetNextDialogPos(const char *name, DialogPosition position, bool grow_from_center = false);
 
 /// Begin a modal dialog, opening it on request and positioning it, as ImGui::BeginPopupModal() does.
 /**
@@ -555,6 +561,12 @@ void HyperlinkText(const char *label, const char *url = nullptr);
 
 // Like ImGui::GetKeyChordName, but returns the translated name of the key chord.
 const char *GetKeyChordNameTranslated(ImGuiKeyChord key_chord);
+
+/// Draw each key of a chord in a rounded box, as on a keyboard, aligned horizontally within the available width.
+/**
+    On macOS, we draw the modifier keys as icons, in the order that macOS lists them in menus.
+*/
+void KeyCaps(ImGuiKeyChord key_chord, float align_x = 0.f);
 // Used for global key chords, e.g. for menu shortcuts.
 bool GlobalShortcut(const ImGuiKeyChord &chord, ImGuiInputFlags flags = 0);
 

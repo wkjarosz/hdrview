@@ -2,7 +2,7 @@
     \author Wojciech Jarosz
 
     View-menu actions (zoom, the toggles, the exposure and gamma steps, the tonemap reset) and the toolbar's
-    exposure slider, the status bar's log button, hiding all windows, and the background's menu.
+    exposure slider, the status bar's log button, hiding all windows, the background's menu, and the command palette.
 */
 
 #include "app.h"
@@ -25,6 +25,7 @@
 
 #include "imgui_test_engine/imgui_te_context.h"
 #include "imgui_test_engine/imgui_te_engine.h"
+#include "imgui_test_engine/imgui_te_internal.h"
 
 #include "test_gui_support.h"
 
@@ -106,12 +107,13 @@ void RegisterTests_View(ImGuiTestEngine *engine)
 
         // every start, exact or not, lands on the stop next to it, and one step back returns to the
         // interval it came from
-        for (float from : {0.25f, 0.5f, 1.f, 2.f, 4.f, 0.75f, 1.5f, 2.3f, 3.f, 6.9f})
+        const struct
         {
-            IM_CHECK_SILENT(from >= HDRViewApp::MIN_ZOOM && from <= HDRViewApp::MAX_ZOOM);
-            const float above = std::exp2(std::floor(std::log2(from)) + 1.f);
-            const float below = std::exp2(std::ceil(std::log2(from)) - 1.f);
-
+            float from, below, above;
+        } cases[] = {{0.25f, 0.125f, 0.5f}, {0.75f, 0.5f, 1.f}, {1.f, 0.5f, 2.f},
+                     {2.3f, 2.f, 4.f},      {4.f, 2.f, 8.f},    {6.9f, 4.f, 8.f}};
+        for (const auto &[from, below, above] : cases)
+        {
             hdrview()->set_zoom(from);
             hdrview()->zoom_in();
             IM_CHECK_EQ(hdrview()->zoom(), above);
@@ -424,49 +426,9 @@ void RegisterTests_View(ImGuiTestEngine *engine)
         ctx->Yield(2);
     };
 
-    // Filtering the options of a two-step command finds the option typed. The second theme is the default, so the
-    // tests that follow start from it.
-    t           = IM_REGISTER_TEST(engine, "view", "the command palette filters a command's options");
-    t->TestFunc = [](ImGuiTestContext *ctx)
-    {
-        for (int theme : {Theme::MODO_LIGHT_THEME, Theme::DARK_THEME})
-        {
-            const auto accent_and_background = []
-            {
-                return std::array{ImGui::GetStyle().Colors[ImGuiCol_ButtonActive],
-                                  ImGui::GetStyle().Colors[ImGuiCol_WindowBg]};
-            };
-            std::array<ImVec4, 2> expected;
-            on_main_thread(ctx,
-                           [&]
-                           {
-                               const ImGuiStyle style = ImGui::GetStyle();
-                               Theme            t;
-                               t.set(theme);
-                               expected          = accent_and_background();
-                               ImGui::GetStyle() = style;
-                           });
-
-            ctx->SetRef("##MainMenuBar");
-            ctx->MenuClick("Windows/Command palette...");
-            ctx->SetRef("");
-            for (const char *text : {"Set theme", Theme::name(theme)})
-            {
-                ctx->KeyChars(text);
-                ctx->Yield(2);
-                ctx->KeyPress(ImGuiKey_Enter);
-                ctx->Yield(3);
-            }
-            wait_until(ctx, [] { return !*hdrview()->action("Command palette...").p_selected; });
-
-            const auto found = accent_and_background();
-            for (size_t i = 0; i < found.size(); ++i) IM_CHECK(float4(found[i]) == float4(expected[i]));
-        }
-    };
-
-    // Backspace returns from a command's prompt to the filter text and highlighted item it was started from, and
-    // Escape dismisses the palette from any step
-    t           = IM_REGISTER_TEST(engine, "view", "the command palette goes back a step");
+    // With the keyboard: a prompt's filter finds the option typed, Backspace returns from a prompt to the filter text
+    // and highlighted item it was started from, and Escape dismisses the palette from any step
+    t           = IM_REGISTER_TEST(engine, "view", "command_palette_keyboard");
     t->TestFunc = [](ImGuiTestContext *ctx)
     {
         const auto press = [ctx](ImGuiKey key)
@@ -505,11 +467,20 @@ void RegisterTests_View(ImGuiTestEngine *engine)
         IM_CHECK(!prompting());
         IM_CHECK_STR_EQ(filter().c_str(), "Set theme");
 
-        // the default theme, so that running the command changes nothing but its place at the top of the list
-        press(ImGuiKey_Enter);
-        type(Theme::name(Theme::DARK_THEME));
-        press(ImGuiKey_Enter);
-        IM_CHECK(!is_open());
+        // the default theme comes last, for the tests that follow
+        for (int theme : {Theme::MODO_LIGHT_THEME, Theme::DARK_THEME})
+        {
+            if (!is_open())
+            {
+                open();
+                type("Set theme");
+            }
+            press(ImGuiKey_Enter);
+            type(Theme::name(theme));
+            press(ImGuiKey_Enter);
+            IM_CHECK(!is_open());
+            IM_CHECK_STR_EQ(hdrview()->user_settings()["theme"].get<std::string>().c_str(), Theme::name(theme));
+        }
 
         // From an item reached with the arrow keys: running another command twice leaves its state alone and puts it
         // above "Set theme", the only one of the two that prompts.
@@ -547,38 +518,80 @@ void RegisterTests_View(ImGuiTestEngine *engine)
 #endif
     };
 
-    // the command palette fits in a window as narrow as a phone held upright, and so do its items
-    t           = IM_REGISTER_TEST(engine, "view", "command_palette_fits_narrow_window");
+    // With the mouse, in a window as narrow as a phone held upright: the command palette and its items fit, and it
+    // highlights the item under the mouse, and only that one, in the same frame as the mouse moves. In every frame of a
+    // drag, its bottom edge stays in place, only its list has a scrollbar, and it stops at the top of the viewport.
+    t           = IM_REGISTER_TEST(engine, "view", "command_palette_mouse");
     t->TestFunc = [](ImGuiTestContext *ctx)
     {
-        const ImVec2 before = display_size();
-
+        bool        &open = *hdrview()->action("Command palette...").p_selected;
+        const OnExit restore{[ctx, &open, before = display_size()]
+                             {
+                                 open = false;
+                                 ctx->PopupCloseAll();
+                                 ctx->Yield(2);
+                                 resize_display(ctx, before);
+                             }};
         resize_display(ctx, {375, 667});
-        bool &open = *hdrview()->action("Command palette...").p_selected;
-        open       = true;
-        ctx->Yield(4);
-        const ImGuiWindow *w    = ctx->WindowInfo("//Command palette...").Window;
-        const ImRect       rect = w ? w->Rect() : ImRect{};
-        const ImVec2       size = display_size();
-        // the list is the palette's only child window
-        const ImGuiWindow *list     = w && !w->DC.ChildWindows.empty() ? w->DC.ChildWindows[0] : nullptr;
-        const float        overflow = list ? list->ScrollMax.x : -1.f;
-        float              right    = 0.f;
-        if (list)
-            for (const ImDrawVert &v : list->DrawList->VtxBuffer) right = std::max(right, v.pos.x);
-        const float list_right = list ? list->Rect().Max.x : 0.f;
+        open = true;
+        ctx->Yield(6);
+        const ImGuiWindow *w = ctx->WindowInfo("//Command palette...").Window;
+        IM_CHECK_RETV(w != nullptr && w->DC.ChildWindows.Size == 1, );
+        const ImGuiWindow *list = w->DC.ChildWindows[0];
 
-        open = false;
-        ctx->PopupCloseAll();
+        IM_CHECK_GE(w->Rect().Min.x, 0.f);
+        IM_CHECK_LE(w->Rect().Max.x, 375.f);
+        IM_CHECK_EQ(list->ScrollMax.x, 0.f);
+        float right = 0.f;
+        for (const ImDrawVert &v : list->DrawList->VtxBuffer) right = std::max(right, v.pos.x);
+        IM_CHECK_LE(right, list->Rect().Max.x);
+
+        const float row   = ImGui::GetTextLineHeightWithSpacing();
+        const ImU32 color = ImGui::GetColorU32(ImGuiCol_HeaderHovered);
+        ctx->MouseTeleportToPos(list->InnerRect.GetCenter());
         ctx->Yield(2);
-        resize_display(ctx, before);
+        // we move in both directions, because the items are drawn from top to bottom, and test both ends of an item
+        for (float y : {1.1f, 4.9f, 2.1f, 7.9f, 7.1f, 3.5f, 0.5f})
+        {
+            const ImVec2 mouse         = {list->InnerRect.GetCenter().x, list->DC.CursorStartPos.y + (y - 0.1f) * row};
+            ctx->Inputs->MousePosValue = mouse;
+            ctx->Yield();
+            float top = FLT_MAX, bottom = -FLT_MAX;
+            for (const ImDrawVert &v : list->DrawList->VtxBuffer)
+                if (v.col == color)
+                {
+                    top    = std::min(top, v.pos.y);
+                    bottom = std::max(bottom, v.pos.y);
+                }
+            IM_CHECK(top <= mouse.y && mouse.y <= bottom && bottom - top < 1.5f * row);
+        }
 
-        IM_CHECK(w != nullptr);
-        IM_CHECK_EQ(int(size.x), 375);
-        IM_CHECK_GE(rect.Min.x, 0.f);
-        IM_CHECK_LE(rect.Max.x, size.x);
-        IM_CHECK_EQ(overflow, 0.f);
-        IM_CHECK_LE(right, list_right);
+        const float  bottom = w->Rect().Max.y, top = w->Pos.y;
+        const float2 grip  = float2(w->Pos) + 2.f; // in the padding, which has no item
+        float        error = 0.f, lowest = top, highest = top;
+        bool         scrollbar = false;
+        ctx->MouseTeleportToPos(grip);
+        ctx->Yield(2);
+        ctx->MouseDown();
+        ctx->Yield(2);
+        for (float y : {20.f, 60.f, 100.f, 70.f, 10.f, -top - 50.f, 10.f})
+        {
+            // MouseTeleportToPos() also runs a frame, which would hide a delay of one frame
+            ctx->Inputs->MousePosValue = grip + float2(0.f, y);
+            for (int i = 0; i < 3; ++i)
+            {
+                ctx->Yield();
+                error   = std::max(error, std::abs(w->Rect().Max.y - bottom));
+                lowest  = std::max(lowest, w->Pos.y);
+                highest = std::min(highest, w->Pos.y);
+                scrollbar |= w->ScrollbarY;
+            }
+        }
+        ctx->MouseUp();
+        IM_CHECK_EQ(lowest, top + 100.f);
+        IM_CHECK_LE(error, 1.f);
+        IM_CHECK(!scrollbar);
+        IM_CHECK_EQ(highest, ImGui::GetMainViewport()->Pos.y);
     };
 
     // an open dialog stays centered when the app's window changes size, as when a phone is rotated
@@ -613,10 +626,11 @@ void RegisterTests_View(ImGuiTestEngine *engine)
         }
     };
 
-    // With a phone's keyboard open, when the touch layer scrolls to keep the text in view: the command palette ends
-    // above the keyboard, a swipe scrolls its list without running the command under the finger when it lifts, and an
-    // item that a finger holds stays under it.
-    t           = IM_REGISTER_TEST(engine, "view", "command_palette_swipe");
+    // With a finger: above a phone's keyboard, for which the touch layer scrolls to keep the text in view, a swipe
+    // scrolls the command palette's list without running the command under the finger when it lifts, and an item that a
+    // finger holds stays under it. A tap on an item runs its command, and a press that ends elsewhere leaves the
+    // filter's text and focus, so that typing continues it.
+    t           = IM_REGISTER_TEST(engine, "view", "command_palette_touch");
     t->TestFunc = [](ImGuiTestContext *ctx)
     {
         IM_CHECK_RETV(load_fixture(ctx), ); // a command that needs an image is only listed with one
@@ -662,16 +676,7 @@ void RegisterTests_View(ImGuiTestEngine *engine)
         IM_CHECK(kept);
         IM_CHECK(held);
         IM_CHECK_EQ(moved, 0.f);
-    };
 
-    // a tap on an item of the command palette runs its command, and a press that ends elsewhere leaves the filter's
-    // text and focus, so that typing continues it
-    t           = IM_REGISTER_TEST(engine, "view", "command_palette_tap");
-    t->TestFunc = [](ImGuiTestContext *ctx)
-    {
-        IM_CHECK_RETV(load_fixture(ctx), );
-
-        TouchPalette palette{ctx};
         const float2 first_item = ImGui::GetFontSize() * float2(5.f, 1.2f); // from the corner of the list
 
         const float zoom = hdrview()->zoom_level();
@@ -706,5 +711,92 @@ void RegisterTests_View(ImGuiTestEngine *engine)
         IM_CHECK(ran);
         IM_CHECK(wants_text);
         IM_CHECK(typed);
+    };
+
+    // without an image, the welcome screen is centered beside the tool palette, with its commands below the icon in a
+    // tall viewport and to the right of it in a wide one
+    t           = IM_REGISTER_TEST(engine, "view", "welcome_screen_layout");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        reset_images(ctx);
+        auto        &palette        = hdrview()->toolbox().palette;
+        const auto   palette_before = palette;
+        const ImVec2 size_before    = display_size();
+        palette.shown               = true;
+        palette.columns             = 1;
+
+        for (const bool wide : {false, true})
+        {
+            resize_display(ctx, wide ? ImVec2(1200.f, 420.f) : ImVec2(900.f, 800.f));
+            for (const bool vertical : {true, false})
+                for (const int corner : {0, 3})
+                {
+                    palette.vertical = vertical;
+                    palette.corner   = corner;
+                    ctx->Yield(4);
+
+                    const ImGuiWindow *w = ctx->WindowInfo("//##Welcome").Window;
+                    IM_CHECK_RETV(w != nullptr && w->Active && !w->DC.ChildWindows.empty(), );
+                    const ImRect title = w->DC.ChildWindows[0]->Rect(), welcome = w->Rect();
+                    const ImRect row = ctx->ItemInfo("//##Welcome/**/Open image...").RectFull;
+                    IM_CHECK(wide ? title.Max.x < row.Min.x : title.Max.y < row.Min.y);
+
+                    // the space on each side of the welcome screen, across the palette
+                    const int    axis = vertical ? 0 : 1;
+                    const ImRect bar  = ctx->WindowInfo("//##ToolPalette").Window->Rect();
+                    const float2 lo = hdrview()->app_pos_at_vp_pos(float2{0.f}), hi = lo + hdrview()->viewport_size();
+                    const float  before = welcome.Min[axis] - (corner == 0 ? bar.Max[axis] : lo[axis]);
+                    const float  after  = (corner == 0 ? hi[axis] : bar.Min[axis]) - welcome.Max[axis];
+                    IM_CHECK_GT(before, 0.f);
+                    IM_CHECK_LE(std::abs(before - after), 2.f);
+                }
+        }
+        palette = palette_before;
+        resize_display(ctx, size_before);
+    };
+
+    // a click on a command of the welcome screen runs it, and an open image hides the welcome screen
+    t           = IM_REGISTER_TEST(engine, "view", "welcome_screen_commands");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        IM_CHECK_RETV(load_fixture(ctx), ); // which also adds it to the recent files
+        const auto shown = [ctx]
+        {
+            const ImGuiWindow *w = ctx->WindowInfo("//##Welcome", ImGuiTestOpFlags_NoError).Window;
+            return w && w->Active;
+        };
+        IM_CHECK(!shown());
+        reset_images(ctx);
+        ctx->Yield(2);
+        IM_CHECK(shown());
+
+        const auto &popups = ImGui::GetCurrentContext()->OpenPopupStack;
+        // the background color applies only beside an image, so its menu does not open here
+        for (const float2 &at : {float2{0.5f, 0.5f}, float2{0.5f, 0.98f}})
+        {
+            ctx->MouseMoveToPos(hdrview()->app_pos_at_vp_pos(at * hdrview()->viewport_size()));
+            ctx->MouseClick(ImGuiMouseButton_Right);
+            ctx->Yield(2);
+            IM_CHECK_EQ(popups.Size, 0);
+        }
+
+        for (const char *name : {"Show help", "Command palette..."})
+        {
+            IM_CHECK_EQ(popups.Size, 0);
+            ctx->ItemClick((std::string("//##Welcome/**/") + name).c_str());
+            ctx->Yield(2);
+            IM_CHECK_EQ(popups.Size, 1);
+            *hdrview()->action(name).p_selected = false;
+            ctx->PopupCloseAll();
+            ctx->Yield(2);
+        }
+
+        ctx->ItemClick("//##Welcome/**/Open recent");
+        ctx->Yield(2);
+        IM_CHECK_EQ(popups.Size, 1);
+        ctx->KeyPress(ImGuiKey_Enter); // opens the most recent file, which the command palette lists first
+        IM_CHECK(wait_until(ctx, [] { return hdrview()->num_images() == 1; }));
+        ctx->Yield(2);
+        IM_CHECK(!shown());
     };
 }

@@ -26,9 +26,6 @@ int main(int, char **)
 #endif
 
     init_hdrview({}, {}, {}, {}, {}, {});
-    // the About dialog auto-opens when no files were passed on the command line, always the case here, and
-    // would sit on top of the menu bar and toolbar
-    *hdrview()->action("Show help").p_selected = false;
     hdrview()->enable_gui_test_engine(&RegisterAllGuiTests);
     hdrview()->run();
 

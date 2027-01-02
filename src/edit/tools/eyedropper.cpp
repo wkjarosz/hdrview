@@ -101,10 +101,7 @@ public:
             return;
 
         // we keep the well's color within [0, 1] and move the excess into its exposure
-        const float most     = std::max({color.x, color.y, color.z});
-        const float exposure = most > 1.f ? std::log2(most) : 0.f;
-        const float scale    = std::pow(2.f, -exposure);
-        color                = float4{color.x * scale, color.y * scale, color.z * scale, 1.f};
+        const float exposure = extract_exposure(color);
 
         if (ImGui::GetIO().KeyAlt)
         {

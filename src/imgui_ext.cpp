@@ -499,8 +499,12 @@ bool ColorSwatch(const char *id, float4 &color, float size, const ColorSwatchOpt
     if (ImGui::BeginPopup("##picker"))
     {
         changed = ImGui::ColorPicker4("##picker4", &color.x, options.picker_flags);
-        if (options.popup_extra)
-            options.popup_extra();
+        if (options.exposure)
+        {
+            ImGui::SetNextItemWidth(-FLT_MIN);
+            changed |= ImGui::SliderFloat("##exposure", options.exposure, -9.f, 9.f, "Exposure: %+5.2f");
+            ImGui::Tooltip("The color is multiplied by 2^exposure, so that it can be brighter than 1.");
+        }
         ImGui::EndPopup();
     }
     ImGui::PopID();
@@ -1179,6 +1183,104 @@ const char *GetKeyChordNameTranslated(ImGuiKeyChord key_chord)
 //     return g.TempKeychordName;
 // }
 
+void KeyCaps(ImGuiKeyChord key_chord, float align_x)
+{
+    ImGuiWindow *window = GetCurrentWindow();
+    if (window->SkipItems)
+        return;
+
+    // Dear ImGui swaps Ctrl and Super on macOS, so ImGuiMod_Ctrl is the Cmd key
+    using Modifier                   = std::pair<ImGuiKeyChord, const char *>;
+    static const Modifier s_mac[4]   = {{ImGuiMod_Super, ICON_MY_KEY_CONTROL},
+                                        {ImGuiMod_Alt, ICON_MY_KEY_OPTION},
+                                        {ImGuiMod_Shift, ICON_MY_KEY_SHIFT},
+                                        {ImGuiMod_Ctrl, ICON_MY_KEY_COMMAND}};
+    static const Modifier s_other[4] = {
+        {ImGuiMod_Ctrl, "Ctrl"}, {ImGuiMod_Super, "Super"}, {ImGuiMod_Alt, "Alt"}, {ImGuiMod_Shift, "Shift"}};
+
+    struct Label
+    {
+        const char *text;
+        float       size;    ///< font size
+        ImRect      visible; ///< extent of the visible part, which is off-center within the text's layout box
+    };
+    std::vector<Label> labels;
+    const float        em  = GetFontSize();
+    const auto         add = [&](const char *text)
+    {
+        unsigned int codepoint = 0;
+        ImTextCharFromUtf8(&codepoint, text, nullptr);
+        // the icons, which are in Unicode's private use area, are taller than letters, so we draw them smaller
+        const bool   is_icon = codepoint >= 0xE000;
+        const float  size    = (is_icon ? 0.8f : 1.f) * em;
+        ImFontBaked *baked   = GetFont()->GetFontBaked(size);
+        ImRect       visible(FLT_MAX, FLT_MAX, -FLT_MAX, -FLT_MAX);
+        float        advance = 0.f;
+        for (const char *c = text; *c;)
+        {
+            c += ImTextCharFromUtf8(&codepoint, c, nullptr);
+            const ImFontGlyph *glyph = baked->FindGlyph(ImWchar(codepoint));
+            visible.Add(ImRect(advance + glyph->X0, glyph->Y0, advance + glyph->X1, glyph->Y1));
+            advance += glyph->AdvanceX;
+        }
+        if (!is_icon)
+        {
+            // center all text by the height of a capital letter, so that it has the same baseline on every key
+            const ImFontGlyph *capital = baked->FindGlyph('H');
+            visible.Min.y              = capital->Y0;
+            visible.Max.y              = capital->Y1;
+        }
+        const float scale = size / baked->Size;
+        labels.push_back({text, size, ImRect(visible.Min * scale, visible.Max * scale)});
+    };
+    for (const auto &[mod, text] : GetIO().ConfigMacOSXBehaviors ? s_mac : s_other)
+        if (key_chord & mod)
+            add(text);
+    if (const ImGuiKey key = ImGuiKey(key_chord & ~ImGuiMod_Mask_))
+    {
+        // GetKeyName() spells out the punctuation keys, e.g. "Slash"
+        static const std::pair<ImGuiKey, const char *> s_symbols[] = {
+            {ImGuiKey_Apostrophe, "'"},   {ImGuiKey_Comma, ","},       {ImGuiKey_Minus, "-"},
+            {ImGuiKey_Period, "."},       {ImGuiKey_Slash, "/"},       {ImGuiKey_Semicolon, ";"},
+            {ImGuiKey_Equal, "="},        {ImGuiKey_LeftBracket, "["}, {ImGuiKey_Backslash, "\\"},
+            {ImGuiKey_RightBracket, "]"}, {ImGuiKey_GraveAccent, "`"}};
+        const auto symbol =
+            std::find_if(std::begin(s_symbols), std::end(s_symbols), [key](const auto &s) { return s.first == key; });
+        add(symbol != std::end(s_symbols) ? symbol->second : GetKeyName(key));
+    }
+
+    // a box is at least as wide as it is high
+    const float height = 1.5f * em, gap = 0.25f * em;
+    const auto  box_width = [&](const Label &l) { return std::max(height, l.visible.GetWidth() + 0.9f * em); };
+    float       width     = -gap;
+    for (const Label &l : labels) width += box_width(l) + gap;
+    width = std::max(width, 0.f);
+
+    AlignCursor(width, align_x);
+    const ImVec2 pos = window->DC.CursorPos;
+    const ImRect row(pos, pos + ImVec2(width, height));
+    ItemSize(row, 0.5f * (height - em)); // text on the same line is centered beside the keys
+    if (!ItemAdd(row, 0))
+        return;
+
+    ImDrawList *dl       = window->DrawList;
+    const float rounding = 0.3f * em, edge = 0.1f * em;
+    float       x = pos.x;
+    dl->PushDrawFlag(ImDrawFlags_TextNoPixelSnap, true);
+    for (const Label &l : labels)
+    {
+        const ImRect box(ImVec2(x, pos.y), ImVec2(x + box_width(l), pos.y + height));
+        // the strip below this, in the border color, is the front edge of the key
+        const ImRect top(box.Min, box.Max - ImVec2(0.f, edge));
+        dl->AddRectFilled(box.Min, box.Max, GetColorU32(ImGuiCol_Border), rounding);
+        dl->AddRectFilled(top.Min, top.Max, GetColorU32(ImGuiCol_Button), rounding);
+        dl->AddRect(box.Min, box.Max, GetColorU32(ImGuiCol_Border), rounding);
+        dl->AddText(GetFont(), l.size, top.GetCenter() - l.visible.GetCenter(), GetColorU32(ImGuiCol_Text), l.text);
+        x = box.Max.x + gap;
+    }
+    dl->PopDrawFlag();
+}
+
 bool GlobalShortcut(const ImGuiKeyChord &chord, ImGuiInputFlags flags)
 {
     return ImGui::Shortcut(chord, flags | ImGuiInputFlags_RouteGlobal);
@@ -1437,10 +1539,10 @@ struct ShadowLayer
     float sigma, offset, opacity; ///< the first two in units of the font size
 };
 
-// As on macOS, a wide shadow shifted downward gives a window its height, and a narrow one outlines its edge. The wide
-// shadow of a menu is fitted to the one macOS draws.
+// A wide shadow shifted downward makes a window look raised, and a narrow one outlines its edge. The wide shadow of a
+// popup is smaller than that of a dialog.
 constexpr ShadowLayer k_dialog_shadow[] = {{1.9f, 1.5f, 0.6f}, {0.12f, 0.04f, 0.3f}};
-constexpr ShadowLayer k_menu_shadow[]   = {{0.5f, 0.27f, 0.29f}, {0.12f, 0.04f, 0.3f}};
+constexpr ShadowLayer k_popup_shadow[]  = {{1.2f, 0.9f, 0.45f}, {0.12f, 0.04f, 0.3f}};
 
 void draw_shadow(const ImGuiWindow *w, const ShadowLayer (&layers)[2])
 {
@@ -1519,12 +1621,12 @@ void DrawWindowShadow()
 void DrawPopupShadows()
 {
     for (const ImGuiWindow *w : GetCurrentContext()->Windows)
-        if ((w->Flags & ImGuiWindowFlags_Popup) && w->Active && !w->Hidden &&
+        if ((w->Flags & (ImGuiWindowFlags_Popup | ImGuiWindowFlags_Tooltip)) && w->Active && !w->Hidden &&
             w->StateStorage.GetInt(shadow_frame_id(), -1) != GetFrameCount())
-            draw_shadow(w, k_menu_shadow);
+            draw_shadow(w, k_popup_shadow);
 }
 
-void SetNextDialogPos(DialogPosition position)
+void SetNextDialogPos(const char *name, DialogPosition position, bool grow_from_center)
 {
     const ImGuiViewport *viewport = ImGui::GetMainViewport();
 
@@ -1537,6 +1639,17 @@ void SetNextDialogPos(DialogPosition position)
         s_resized_frame = ImGui::GetFrameCount();
     }
     const ImGuiCond cond = s_resized_frame == ImGui::GetFrameCount() ? ImGuiCond_Always : ImGuiCond_Appearing;
+
+    const ImGuiWindow *window = ImGui::FindWindowByName(name);
+    if (position != DialogPosition::None && cond == ImGuiCond_Appearing && window && window->WasActive &&
+        !window->Hidden)
+    {
+        if (window->Pos.y < viewport->Pos.y)
+            ImGui::SetNextWindowPos(ImVec2(window->Pos.x, viewport->Pos.y));
+        else if (grow_from_center)
+            ImGui::SetNextWindowPos(window->Rect().GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        return;
+    }
 
     switch (position)
     {
@@ -1553,7 +1666,7 @@ bool BeginModalDialog(const char *title, bool &open, DialogPosition position, Im
                       bool closable)
 {
     // HelloImGui renders a few frames to compute sizes before the first real frame, so we delay opening a dialog
-    // that is open at startup (e.g. the About box on first launch) until then.
+    // until then.
     if (open && ImGui::GetFrameCount() > 2)
     {
         ImGui::OpenPopup(title);
@@ -1562,7 +1675,8 @@ bool BeginModalDialog(const char *title, bool &open, DialogPosition position, Im
             *folded = false; // a dialog always opens unfolded
     }
 
-    SetNextDialogPos(position);
+    // A dialog that can fold keeps its title bar in place when its height changes.
+    SetNextDialogPos(title, position, position == DialogPosition::Center && !folded);
 
     // When folded, the dialog keeps its width and shrinks to its title bar, as a collapsed window does, apart from
     // the strip below it that Dear ImGui keeps for the rounded corners. We keep the unfolded width: a zero width

@@ -364,18 +364,7 @@ vec4 edit_preview(vec4 value, vec2 uv, bool in_img)
 void main()
 {
     vec2 pixel      = vec2(gl_FragCoord.x, -gl_FragCoord.y);
-    vec4 background = vec4(fsp.bg_color.rgb, 1.0);
-    if (fsp.bg_mode == BackgroundMode_Black)
-        background.rgb = vec3(0.0);
-    else if (fsp.bg_mode == BackgroundMode_White)
-        background.rgb = vec3(1.0);
-    else if (fsp.bg_mode == BackgroundMode_Dark_Checker || fsp.bg_mode == BackgroundMode_Light_Checker)
-    {
-        float dark_gray    = (fsp.bg_mode == BackgroundMode_Dark_Checker) ? 0.1 : 0.5;
-        float light_gray   = (fsp.bg_mode == BackgroundMode_Dark_Checker) ? 0.2 : 0.55;
-        float checkerboard = mod(floor(pixel.x / 8.0) + floor(pixel.y / 8.0), 2.0) == 0.0 ? dark_gray : light_gray;
-        background.rgb     = sRGB_to_linear(vec3(checkerboard));
-    }
+    vec4 background = vec4(background_at(fsp.bg_mode, fsp.bg_color.rgb, pixel), 1.0);
 
     float zebra1 = (mod(float(int(floor((pixel.x + pixel.y - 30.0 * fsp.time) / 8.0))), 2.0) == 0.0) ? 0.0 : 1.0;
     float zebra2 = (mod(float(int(floor((pixel.x - pixel.y - 30.0 * fsp.time) / 8.0))), 2.0) == 0.0) ? 0.0 : 1.0;

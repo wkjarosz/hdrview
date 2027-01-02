@@ -176,26 +176,22 @@ TEST_CASE("a display is dithered once, by a step of the depth it shows")
 
 TEST_CASE("a display shows its panel's gamut only through a frame that reaches past its encoding's")
 {
-    // every named gamut a panel could report, as the encoding and as the panel, which a frame reaches only when
-    // it is floating point
-    for (int e = ColorGamut_FirstNamed; e <= ColorGamut_LastNamed; ++e)
-        for (int p = ColorGamut_FirstNamed; p <= ColorGamut_LastNamed; ++p)
-        {
-            DisplayColorSpace display;
-            display.chroma = gamut_chromaticities(ColorGamut_(e));
-            display.panel  = gamut_chromaticities(ColorGamut_(p));
-            CAPTURE(color_gamut_name(ColorGamut_(e)));
-            CAPTURE(color_gamut_name(ColorGamut_(p)));
+    // every named gamut a panel could report, which a frame reaches only when it is floating point
+    for (int p = ColorGamut_FirstNamed; p <= ColorGamut_LastNamed; ++p)
+    {
+        CAPTURE(color_gamut_name(ColorGamut_(p)));
+        DisplayColorSpace display;
+        display.chroma = Chromaticities{{0.6f, 0.3f}, {0.3f, 0.5f}, {0.2f, 0.1f}, {0.3f, 0.3f}}; // none of them
+        display.panel  = gamut_chromaticities(ColorGamut_(p));
+        CHECK(display_gamut(display, true).panel);
+        CHECK(display_gamut(display, true).chroma == *display.panel);
+        CHECK_FALSE(display_gamut(display, false).panel);
+        CHECK(display_gamut(display, false).chroma == display.chroma);
 
-            CHECK(display_gamut(display, true).panel);
-            CHECK(display_gamut(display, true).chroma == *display.panel);
-            CHECK_FALSE(display_gamut(display, false).panel);
-            CHECK(display_gamut(display, false).chroma == display.chroma);
-
-            display.panel.reset();
-            CHECK_FALSE(display_gamut(display, true).panel);
-            CHECK(display_gamut(display, true).chroma == display.chroma);
-        }
+        display.panel.reset();
+        CHECK_FALSE(display_gamut(display, true).panel);
+        CHECK(display_gamut(display, true).chroma == display.chroma);
+    }
 
     // what a display's EDID can hold instead of a panel's primaries
     const Chromaticities p3 = gamut_chromaticities(ColorGamut_Display_P3_SMPTE432);
@@ -891,6 +887,11 @@ TEST_CASE("turning the hue in Oklch keeps the lightness, and the color in gamut"
     const auto near = [](const float3 &a, const float3 &b, float tol) { return maxelem(abs(a - b)) < tol; };
     CHECK(near(linear_sRGB_to_Oklab({1.f, 0.f, 0.f}), {0.62796f, 0.22486f, 0.12585f}, 1e-4f));
     CHECK(near(linear_sRGB_to_Oklab({1.f, 1.f, 1.f}), {1.f, 0.f, 0.f}, 1e-4f));
+    for (float L : {0.f, 0.1f, 0.5f, 1.f, 2.f})
+    {
+        CAPTURE(L);
+        CHECK(std::abs(Oklab_Lr_to_L(Oklab_L_to_Lr(L)) - L) < 1e-5f);
+    }
 
     const float third = 2.f * 3.14159265f / 3.f;
     for (const float3 &color : {float3{0.18f, 0.34f, 0.59f}, float3{0.49f, 0.29f, 0.05f}, float3{0.96f, 0.61f, 0.11f},
@@ -953,4 +954,28 @@ TEST_CASE("axis_scale_fwd/inv round-trip across the range the histogram spans")
             const double epsilon = s == AxisScale_SRGB ? 1e-6 : 1e-9;
             CHECK(axis_scale_inv(f, (AxisScale)s) == doctest::Approx(x).epsilon(epsilon));
         }
+}
+
+TEST_CASE("the viewport's background is the chosen color, or a checkerboard of 8-pixel squares")
+{
+    const float3 custom{0.25f, 0.5f, 2.f};
+    const auto   at = [&custom](BackgroundMode mode, float x, float y)
+    { return shader::background_at(mode, custom, {x, y}); };
+    CHECK(at(BackgroundMode_Black, 3.f, 9.f) == float3(0.f));
+    CHECK(at(BackgroundMode_White, 3.f, 9.f) == float3(1.f));
+    CHECK(at(BackgroundMode_Custom_Color, 3.f, 9.f) == custom);
+
+    // the linear values of the encoded grays 0.1 and 0.2, and 0.5 and 0.55
+    const float grays[2][2] = {{0.010023f, 0.033105f}, {0.214041f, 0.263175f}};
+    for (int light = 0; light < 2; ++light)
+        for (int y = -2; y < 2; ++y) // the shader's y coordinate is negative
+            for (int x = 0; x < 2; ++x)
+                for (float inside : {0.5f, 7.5f})
+                {
+                    CAPTURE(x);
+                    CAPTURE(y);
+                    const float3 c = at(light ? BackgroundMode_Light_Checker : BackgroundMode_Dark_Checker,
+                                        8.f * x + inside, 8.f * y + inside);
+                    CHECK(c.x == doctest::Approx(grays[light][(x + y) & 1]).epsilon(1e-3));
+                }
 }

@@ -106,6 +106,20 @@ ImagePtr load_bytes(Loader &&loader, const std::string &bytes, const char *name,
     return images.size() == 1 ? images.front() : nullptr;
 }
 
+/// A PSD's header, with \p mode one of PSDMetadata::ColorMode.
+inline std::string psd_header(uint32_t width, uint32_t height, uint16_t depth, uint16_t mode, uint16_t channels)
+{
+    std::string o = "8BPS";
+    put<uint16_t>(o, 1, Endian::Big); // version
+    o.append(6, '\0');                // reserved
+    put(o, channels, Endian::Big);
+    put(o, height, Endian::Big);
+    put(o, width, Endian::Big);
+    put(o, depth, Endian::Big);
+    put(o, mode, Endian::Big);
+    return o;
+}
+
 /// One IFD entry: a tag, its TIFF type, a count, and either an inline value or the bytes of its values.
 struct TiffEntry
 {

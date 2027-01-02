@@ -28,6 +28,7 @@
 #define ICON_MAX_16_MY         ICON_MAX_16_FA
 #define ICON_MAX_MY            ICON_MAX_FA
 
+#define ICON_MY_NEW_IMAGE           ICON_FA_FILE_CIRCLE_PLUS
 #define ICON_MY_OPEN_IMAGE          ICON_FA_FOLDER_OPEN
 #define ICON_MY_ABOUT               ICON_FA_CIRCLE_INFO
 #define ICON_MY_FIT_AXES            ICON_FA_ARROWS_LEFT_RIGHT_TO_LINE
@@ -216,6 +217,7 @@
 #define ICON_MAX_16_MY         ICON_MAX_16_LC
 #define ICON_MAX_MY            ICON_MAX_LC
 
+#define ICON_MY_NEW_IMAGE           ICON_LC_IMAGE_PLUS
 #define ICON_MY_OPEN_IMAGE          ICON_LC_FOLDER_OPEN
 #define ICON_MY_ABOUT               ICON_LC_INFO
 #define ICON_MY_FIT_AXES            ICON_LC_LOCK
@@ -403,6 +405,7 @@
 #define ICON_MAX_16_MY         ICON_MAX_16_MS
 #define ICON_MAX_MY            ICON_MAX_MS
 
+#define ICON_MY_NEW_IMAGE           ICON_MS_ADD_PHOTO_ALTERNATE
 #define ICON_MY_OPEN_IMAGE          ICON_MS_FOLDER_OPEN
 #define ICON_MY_ABOUT               ICON_MS_HELP
 #define ICON_MY_FIT_AXES            ICON_MS_LOCK
@@ -592,6 +595,7 @@
 #define ICON_MAX_16_MY         ICON_MAX_16_MD
 #define ICON_MAX_MY            ICON_MAX_MD
 
+#define ICON_MY_NEW_IMAGE           ICON_MD_ADD_PHOTO_ALTERNATE
 #define ICON_MY_OPEN_IMAGE          ICON_MD_FOLDER
 #define ICON_MY_ABOUT               ICON_MD_INFO
 #define ICON_MY_FIT_AXES            ICON_MD_ZOOM_IN_MAP
@@ -779,6 +783,7 @@
 #define ICON_MAX_16_MY         ICON_MAX_16_MDI
 #define ICON_MAX_MY            ICON_MAX_MDI
 
+#define ICON_MY_NEW_IMAGE           ICON_MDI_IMAGE_PLUS
 #define ICON_MY_OPEN_IMAGE          ICON_MDI_FOLDER_OPEN
 #define ICON_MY_ABOUT               ICON_MDI_INFORMATION
 #define ICON_MY_FIT_AXES            ICON_MDI_FIT_TO_PAGE_OUTLINE

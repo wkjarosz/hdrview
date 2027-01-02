@@ -6,6 +6,7 @@
 
 #include "edit/toolbox.h"
 
+#include "colorspace.h"
 #include "imgui_ext.h"
 #include "imgui_internal.h"
 
@@ -86,9 +87,10 @@ float2 oriented(float2 v, bool vertical) { return vertical ? v : float2{v.y, v.x
 
 /// Draw the foreground and background color wells, each opening an HDR color picker.
 /**
-    Each well shows its color as the viewport would, through \p tonemap. In a palette \p across buttons wide, the wells
-    are as large as a button and follow each other along the palette if \p across is one. Otherwise, they overlap in a
-    square as wide as the palette, with a button that swaps the two colors in a corner they leave free.
+    Each well shows its color as the viewport would, through \p tonemap. One small button swaps the two colors, and
+    another resets them to black and white. In a palette \p across buttons wide, the wells are as large as a button and
+    follow each other along the palette if \p across is one, after the two small buttons side by side. Otherwise, the
+    wells overlap in a square as wide as the palette, with the small buttons in the two corners they leave free.
 */
 void draw_color_wells(PaintColors &colors, const std::function<float4(float4)> &tonemap, int across, bool vertical,
                       float gap)
@@ -101,10 +103,16 @@ void draw_color_wells(PaintColors &colors, const std::function<float4(float4)> &
     const float2 step = overlap ? float2{size - sw} : oriented({0.f, sw + gap}, vertical);
     const float2 pos  = ImGui::GetCursorScreenPos();
 
+    const float  small      = overlap ? size - sw : std::floor(0.5f * size);
+    const float2 default_at = overlap ? pos + float2{0.f, sw} : pos;
+    const float2 swap_at    = pos + (overlap ? float2{sw, 0.f} : oriented({size - small, 0.f}, vertical));
+    const float2 wells      = overlap ? pos : pos + oriented({0.f, small + gap}, vertical);
+
     auto well = [&tonemap, sw](const char *id, const char *name, float2 at, float4 &color, float &exposure)
     {
         // the color as the viewport would show it, with its exposure applied
-        const float4 t = tonemap(float4{float3{color.x, color.y, color.z} * std::pow(2.f, exposure), 1.f});
+        const float4 t =
+            linear_to_sRGB(tonemap(float4{float3{color.x, color.y, color.z} * std::pow(2.f, exposure), 1.f}));
         const ImVec4 shown(t.x, t.y, t.z, color.w);
 
         ImGui::ColorSwatchOptions options;
@@ -112,12 +120,7 @@ void draw_color_wells(PaintColors &colors, const std::function<float4(float4)> &
             ImGuiColorEditFlags_Float | ImGuiColorEditFlags_AlphaBar | ImGuiColorEditFlags_NoSidePreview;
         options.shown       = &shown;
         options.tooltip     = name;
-        options.popup_extra = [&exposure]
-        {
-            ImGui::SetNextItemWidth(-FLT_MIN);
-            ImGui::SliderFloat("##exposure", &exposure, -9.f, 9.f, "Exposure: %+5.2f");
-            ImGui::Tooltip("The color is multiplied by 2^exposure, so that it can be brighter than 1.");
-        };
+        options.exposure    = &exposure;
         ImGui::SetCursorScreenPos(at);
         ImGui::ColorSwatch(id, color, sw, options);
     };
@@ -125,34 +128,44 @@ void draw_color_wells(PaintColors &colors, const std::function<float4(float4)> &
     ImGui::BeginGroup();
     // the background first, so that the foreground is drawn over its corner and gets the clicks there
     ImGui::SetNextItemAllowOverlap();
-    well("background", "Background color", pos + step, colors.background, colors.background_exposure);
-    well("foreground", "Foreground color", pos, colors.foreground, colors.foreground_exposure);
+    well("background", "Background color", wells + step, colors.background, colors.background_exposure);
+    well("foreground", "Foreground color", wells, colors.foreground, colors.foreground_exposure);
 
-    // the swap button, in the corner that overlapping wells leave free
-    if (overlap)
+    ImGui::SetCursorScreenPos(swap_at);
+    if (ImGui::InvisibleButton("##swap", ImVec2(small, small)))
+        colors.swap();
+
+    // a quarter-circle arc with an arrowhead at each end
+    ImDrawList  *dl   = ImGui::GetWindowDrawList();
+    const ImU32  col  = ImGui::GetColorU32(ImGui::IsItemHovered() ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+    const float  head = 0.13f * small;
+    const float  r    = 0.3f * small;
+    const float2 c    = swap_at + float2{0.4f * small, 0.6f * small};
+    const float2 up = c + float2{0.f, -r}, right = c + float2{r, 0.f};
+    dl->PathArcTo(c, r, -1.5707963f, 0.f);
+    dl->PathStroke(col, std::max(1.f, 0.08f * small));
+    dl->AddTriangleFilled(up + float2{-head, 0.f}, up + float2{0.f, -head}, up + float2{0.f, head}, col);
+    // both triangles have the same winding, since the antialiased fill's size depends on it
+    dl->AddTriangleFilled(right + float2{0.f, head}, right + float2{-head, 0.f}, right + float2{head, 0.f}, col);
+    ImGui::Tooltip("Swap the foreground and background colors (X).");
+
+    ImGui::SetCursorScreenPos(default_at);
+    if (ImGui::InvisibleButton("##default", ImVec2(small, small)))
+        colors.reset();
+
+    // the two wells in miniature, in whole pixels
+    const ImU32  outline = ImGui::GetColorU32(ImGui::IsItemHovered() ? ImGuiCol_Text : ImGuiCol_TextDisabled);
+    const float  side = std::round(0.45f * small), offset = std::round(0.25f * small);
+    const float2 first = default_at + la::round(float2{0.5f * (small - side - offset)});
+    for (const auto &[lo, fill] : {std::pair{first + offset, IM_COL32_WHITE}, std::pair{first, IM_COL32_BLACK}})
     {
-        const float corner = size - sw;
-        ImGui::SetCursorScreenPos(pos + float2{sw, 0.f});
-        if (ImGui::InvisibleButton("##swap", ImVec2(corner, corner)))
-            colors.swap();
-
-        // a quarter-circle arc from above the background well to beside the foreground one, an arrowhead at each end
-        ImDrawList  *dl    = ImGui::GetWindowDrawList();
-        const ImU32  col   = ImGui::GetColorU32(ImGui::IsItemHovered() ? ImGuiCol_Text : ImGuiCol_TextDisabled);
-        const float  head  = 0.13f * corner;
-        const float  r     = 0.3f * corner;
-        const float2 c     = pos + float2{sw + 0.4f * corner, 0.6f * corner};
-        const float2 up    = c + float2{0.f, -r}, right = c + float2{r, 0.f};
-        dl->PathArcTo(c, r, -1.5707963f, 0.f);
-        dl->PathStroke(col, std::max(1.f, 0.08f * corner));
-        dl->AddTriangleFilled(up + float2{-head, 0.f}, up + float2{0.f, -head}, up + float2{0.f, head}, col);
-        // both triangles have the same winding, since the antialiased fill's size depends on it
-        dl->AddTriangleFilled(right + float2{0.f, head}, right + float2{-head, 0.f}, right + float2{head, 0.f}, col);
-        ImGui::Tooltip("Swap the foreground and background colors (X).");
+        dl->AddRectFilled(lo, lo + side, outline);
+        dl->AddRectFilled(lo + 1.f, lo + side - 1.f, fill);
     }
+    ImGui::Tooltip("Reset the foreground to black and the background to white (D).");
 
     ImGui::SetCursorScreenPos(pos);
-    ImGui::Dummy(step + float2{sw});
+    ImGui::Dummy(wells - pos + step + float2{sw});
     ImGui::EndGroup();
 }
 
@@ -259,6 +272,21 @@ void draw_size_button(int &columns, bool vertical, const ImRect &bar)
                                                : "Collapse the palette to its title bar.");
 }
 } // namespace
+
+Box2f Toolbox::area_beside_palette(Box2f viewport) const
+{
+    const ImGuiWindow *w = ImGui::FindWindowByName("##ToolPalette");
+    if (!w || !palette.shown || palette.columns == 0)
+        return viewport;
+
+    const int  axis   = palette.vertical ? 0 : 1;
+    const bool at_end = palette.corner & (axis + 1); // at the right or bottom edge
+    if (at_end)
+        viewport.max[axis] -= w->Size[axis];
+    else
+        viewport.min[axis] += w->Size[axis];
+    return viewport;
+}
 
 void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, bool over_separator,
                            const std::function<void(MouseMode)> &button, const std::function<float4(float4)> &tonemap)

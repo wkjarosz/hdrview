@@ -6,6 +6,7 @@
     to the nearest corner when dropped, and can be widened to two buttons, collapsed and hidden.
 */
 
+#include "../test_support.h"
 #include "app.h"
 #include "edit/edit_ops.h"
 #include "fonts.h"
@@ -180,6 +181,31 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                 IM_CHECK_EQ(float2{first.Min}[across] - lo[across], hi[across] - float2{last_across.Max}[across]);
             };
 
+            // one small button swaps the two colors, and another resets them, as the D key does
+            auto check_color_buttons = [ctx]
+            {
+                auto      &colors          = hdrview()->toolbox().colors;
+                const auto before          = colors;
+                colors.foreground_exposure = 2.f;
+                const float4 fg = colors.exposed(false), bg = colors.exposed(true);
+                ctx->ItemClick(PALETTE "/##swap");
+                IM_CHECK(colors.exposed(false) == bg);
+                IM_CHECK(colors.exposed(true) == fg);
+                for (const bool use_key : {false, true})
+                {
+                    colors.foreground = colors.background = float4{0.2f, 0.4f, 0.6f, 0.5f};
+                    colors.foreground_exposure = colors.background_exposure = 2.f;
+                    if (use_key)
+                        ctx->KeyPress(ImGuiKey_D);
+                    else
+                        ctx->ItemClick(PALETTE "/##default");
+                    ctx->Yield();
+                    IM_CHECK(colors.exposed(false) == float4(0.f, 0.f, 0.f, 1.f));
+                    IM_CHECK(colors.exposed(true) == float4(1.f));
+                }
+                colors = before;
+            };
+
             // in one column, the wells continue the column of tools: the same size, and the same distance apart
             const float2 narrow{w->Size};
             const float  narrow_well = well("background").GetWidth();
@@ -190,6 +216,15 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                 IM_CHECK(float2{back.GetSize()} == float2{a.GetSize()});
                 IM_CHECK(float2{back.Min} - float2{fore.Min} == float2{b.Min} - float2{a.Min});
                 IM_CHECK_GT(float2{b.Min}[along], float2{a.Max}[along]);
+
+                // the small buttons are side by side, between the last tool and the wells
+                const ImRect last = tool(MouseMode_COUNT - 1), swap = ctx->ItemInfo(PALETTE "/##swap").RectFull,
+                             reset = ctx->ItemInfo(PALETTE "/##default").RectFull;
+                IM_CHECK_EQ(float2{swap.Min}[along], float2{reset.Min}[along]);
+                IM_CHECK_LE(float2{reset.Max}[across], float2{swap.Min}[across]);
+                IM_CHECK_EQ(float2{swap.Min}[along] - float2{last.Max}[along],
+                            float2{fore.Min}[along] - float2{swap.Max}[along]);
+                check_color_buttons();
             }
 
             // the title bar's button widens the palette to two buttons, with larger wells
@@ -207,15 +242,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                 check_centered(first, second, well("background"));
             }
 
-            // in the wide palette, a button in the corner the wells leave free swaps the two colors
-            auto      &colors          = hdrview()->toolbox().colors;
-            const auto before          = colors;
-            colors.foreground_exposure = 2.f;
-            const float4 fg = colors.exposed(false), bg = colors.exposed(true);
-            ctx->ItemClick(PALETTE "/##swap");
-            IM_CHECK(colors.exposed(false) == bg);
-            IM_CHECK(colors.exposed(true) == fg);
-            colors = before;
+            check_color_buttons();
 
             // the next click leaves only the title bar, and every frame until then shows the wide palette unchanged
             frames.clear();
@@ -437,14 +464,6 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                                  app->toolbox().colors = PaintColors{};
                                  app->roi()          = Box2i{};
                              }};
-
-        auto samples = [](const ImagePtr &img)
-        {
-            std::vector<float> out;
-            for (const auto &ch : img->channels)
-                for (int i = 0; i < ch.num_elements(); ++i) out.push_back(ch(i));
-            return out;
-        };
 
         // fixed brush settings, so that the user's saved settings do not change what a stroke does
         const json brush = {{"size", 6},    {"hardness", 1.f},  {"flow", 1.f},    {"opacity", 1.f},
@@ -964,13 +983,6 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             finger(2, center + 1.5f * half, ImGuiTouchPhase_Ended);
             ctx->Yield(3);
             IM_CHECK_GT(app->zoom(), 1.2f * zoom);
-        };
-        auto samples = [](const ImagePtr &img)
-        {
-            std::vector<float> out;
-            for (const auto &ch : img->channels)
-                for (int i = 0; i < ch.num_elements(); ++i) out.push_back(ch(i));
-            return out;
         };
 
         // a color no pixel of the fixture holds
