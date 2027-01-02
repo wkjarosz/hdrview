@@ -55,6 +55,20 @@ Annotation sample(Annotation::Shape shape)
     return a;
 }
 
+/// How far \p p is from the polyline \p line.
+float distance_to(const std::vector<float2> &line, float2 p)
+{
+    float least = 1e30f;
+    for (size_t i = 1; i < line.size(); ++i)
+    {
+        const float2 along = line[i] - line[i - 1];
+        const float  len2  = dot(along, along);
+        const float  t     = len2 > 0.f ? std::clamp(dot(p - line[i - 1], along) / len2, 0.f, 1.f) : 0.f;
+        least              = std::min(least, length(p - (line[i - 1] + along * t)));
+    }
+    return least;
+}
+
 /// Every shape, so that a sweep does not list them by hand.
 std::vector<Annotation::Shape> all_shapes()
 {
@@ -550,30 +564,13 @@ TEST_CASE("A dragged handle follows the cursor, and the opposite side stays fixe
     }
 }
 
-namespace
-{
-
-/// Compare every field, so a field the serializer omits shows up as a difference.
-bool same(const Annotation &a, const Annotation &b)
-{
-    return a.shape == b.shape && a.points == b.points && a.stroke_color == b.stroke_color &&
-           a.fill_color == b.fill_color && a.stroke_width == b.stroke_width && a.font_size == b.font_size &&
-           a.font_face == b.font_face && a.text_align == b.text_align && a.text == b.text && a.label == b.label &&
-           a.smooth == b.smooth && a.closed == b.closed && a.whole == b.whole && a.angle == b.angle &&
-           a.visible == b.visible && a.locked == b.locked && a.stroke_width_relative == b.stroke_width_relative &&
-           a.font_size_relative == b.font_size_relative;
-}
-
-} // namespace
-
-TEST_CASE("Every shape reads back unchanged from a session file")
+TEST_CASE("Every field of an annotation is saved in a session file, and compared for equality")
 {
     for (auto shape : all_shapes())
     {
         CAPTURE(annotation_shape_name(shape));
 
-        // We set every field away from its default, so a field the serializer omits reads back as the default
-        // and fails.
+        // We set every field away from its default, so a field that is not saved reads back as its default.
         Annotation a            = sample(shape);
         a.fill_color            = float4{0.25f, 0.5f, 0.75f, 0.5f};
         a.text_align            = VgCommand::TextAlign_Right | VgCommand::TextAlign_Bottom;
@@ -590,39 +587,17 @@ TEST_CASE("Every shape reads back unchanged from a session file")
         a.stroke_width_relative = true;
         a.font_size_relative    = false;
 
-        const Annotation b = json(a).get<Annotation>();
-        CHECK(same(a, b));
-    }
-}
+        const json saved = a;
+        CHECK(saved.get<Annotation>() == a);
 
-TEST_CASE("Two annotations are equal only when every field saved in a session is equal")
-{
-    // With every field away from its default, removing any one key from the JSON must give an annotation that
-    // compares unequal. The round trip above ties the keys to the fields, so this checks operator== on each.
-    Annotation a            = sample(Annotation::Shape::Path);
-    a.fill_color            = float4{0.25f, 0.5f, 0.75f, 0.5f};
-    a.text_align            = VgCommand::TextAlign_Right | VgCommand::TextAlign_Bottom;
-    a.label                 = "a label of its own";
-    a.visible               = false;
-    a.locked                = true;
-    a.stroke_width          = 7.5f;
-    a.font_size             = 31.f;
-    a.font_face             = "mono-bold";
-    a.smooth                = true;
-    a.closed                = true;
-    a.whole                 = true;
-    a.angle                 = 0.75f;
-    a.stroke_width_relative = true;
-    a.font_size_relative    = false;
-
-    const json whole = a;
-    CHECK(whole.get<Annotation>() == a);
-    for (const auto &field : whole.items())
-    {
-        CAPTURE(field.key());
-        json without = whole;
-        without.erase(field.key());
-        CHECK(without.get<Annotation>() != a);
+        // a rectangle is the default shape, so it reads back the same without its key
+        for (const auto &field : saved.items())
+        {
+            CAPTURE(field.key());
+            json without = saved;
+            without.erase(field.key());
+            CHECK((without.get<Annotation>() == a) == (field.key() == "shape" && shape == Annotation{}.shape));
+        }
     }
 }
 
@@ -633,16 +608,9 @@ TEST_CASE("A field missing from a session file reads as its default")
     json j     = json::object();
     j["shape"] = "ellipse";
 
-    Annotation       a = j.get<Annotation>();
-    const Annotation d;
-
-    CHECK(a.shape == Annotation::Shape::Ellipse);
-    CHECK(a.stroke_color == d.stroke_color);
-    CHECK(a.stroke_width == d.stroke_width);
-    CHECK(a.visible == d.visible);
-    CHECK(a.locked == d.locked);
-    CHECK(a.text.empty());
-    CHECK(a.label.empty());
+    Annotation expected;
+    expected.shape = Annotation::Shape::Ellipse;
+    CHECK(j.get<Annotation>() == expected);
 }
 
 TEST_CASE("An unknown shape name reads as the default shape")
@@ -654,27 +622,13 @@ TEST_CASE("An unknown shape name reads as the default shape")
     j["width"] = 5.f;
 
     const Annotation a = j.get<Annotation>();
-    CHECK(int(a.shape) >= 0);
-    CHECK(int(a.shape) < int(Annotation::Shape::COUNT));
+    CHECK(a.shape == Annotation{}.shape);
     CHECK(a.stroke_width == doctest::Approx(5.f));
 }
 
 TEST_CASE("Simplifying a scribble drops only points within the tolerance")
 {
     // We check distance, not point count: every dropped point must lie within the tolerance of what remains.
-    auto distance_to_path = [](float2 p, const std::vector<float2> &path)
-    {
-        float best = FLT_MAX;
-        for (size_t i = 1; i < path.size(); ++i)
-        {
-            const float2 a = path[i - 1], b = path[i];
-            const float2 ab = b - a;
-            const float  l2 = dot(ab, ab);
-            const float  t  = l2 > 0.f ? std::clamp(dot(p - a, ab) / l2, 0.f, 1.f) : 0.f;
-            best            = std::min(best, length(p - (a + ab * t)));
-        }
-        return best;
-    };
 
     // a diagonal with a wobble that a tolerance either keeps or drops
     std::vector<float2> path;
@@ -693,7 +647,7 @@ TEST_CASE("Simplifying a scribble drops only points within the tolerance")
         for (const auto &p : path)
         {
             CAPTURE(p.x);
-            CHECK(distance_to_path(p, simplified) <= tolerance + 1e-3f);
+            CHECK(distance_to(simplified, p) <= tolerance + 1e-3f);
         }
     }
 
@@ -770,18 +724,7 @@ TEST_CASE("A smoothed scribble is a curve through the stroke that was drawn")
 
     // The curve stays close to the stroke. The bound is well above the actual deviation and well below twice
     // it.
-    for (const auto &q : path)
-    {
-        float best = FLT_MAX;
-        for (size_t i = 1; i < a.points.size(); ++i)
-        {
-            const float2 s = a.points[i - 1], e = a.points[i], se = e - s;
-            const float  l2 = dot(se, se);
-            const float  t  = l2 > 0.f ? std::clamp(dot(q - s, se) / l2, 0.f, 1.f) : 0.f;
-            best            = std::min(best, length(q - (s + se * t)));
-        }
-        CHECK(best <= 0.09f * longest);
-    }
+    for (const auto &q : path) CHECK(distance_to(a.points, q) <= 0.09f * longest);
 }
 
 TEST_CASE("Smoothing draws a scribble as cubics and leaves other shapes unchanged")
@@ -822,21 +765,30 @@ TEST_CASE("Smoothing draws a scribble as cubics and leaves other shapes unchange
 
 TEST_CASE("A smoothed scribble is hit on the curve, not on the polyline")
 {
-    // Hit testing uses the same path as drawing, so a curve that bows away from the chord between two points
-    // is hit where it is drawn, not where the polyline would be.
+    // We draw the curve as cubics but hit-test samples of it. A click must hit where the cubics are drawn, which
+    // bows away from the chord between two points.
     Annotation a   = sample(Annotation::Shape::Freehand);
     a.smooth       = true;
     a.stroke_width = 1.f; // a thin stroke, so the tolerance cannot hide a mismatch
 
-    const auto x    = identity_transform();
-    const auto path = annotation_path(a);
-
-    // Every point of the drawn curve is on the annotation.
-    for (size_t i = 0; i < path.size(); i += 3)
+    const auto x = identity_transform();
+    float2     from{0.f};
+    int        cubics = 0;
+    for (const auto &c : to_vg_commands({a}, 1.f))
     {
-        CAPTURE(i);
-        CHECK(annotation_at({a}, path[i], x, 1.f) == 0);
+        if (c.type == VgCommand::Type::MoveTo)
+            from = float2{c.data[0], c.data[1]};
+        if (c.type != VgCommand::Type::BezierTo)
+            continue;
+        ++cubics;
+        CAPTURE(cubics);
+        const float2 b1{c.data[0], c.data[1]}, b2{c.data[2], c.data[3]}, to{c.data[4], c.data[5]};
+        // the points at t = 1/4 and 3/4, since a zigzag's curve crosses the chord halfway
+        CHECK(annotation_at({a}, (27.f * from + 27.f * b1 + 9.f * b2 + to) / 64.f, x, 1.f) == 0);
+        CHECK(annotation_at({a}, (from + 9.f * b1 + 27.f * b2 + 27.f * to) / 64.f, x, 1.f) == 0);
+        from = to;
     }
+    CHECK(cubics == int(a.points.size()) - 1);
 }
 
 TEST_CASE("A text annotation is hit over its glyphs, not only at its anchor")
@@ -968,20 +920,6 @@ TEST_CASE("Text is baked at a handful of sizes, and at the same one however far 
 
 namespace
 {
-
-/// How far \p p is from the polyline \p line.
-float distance_to(const std::vector<float2> &line, float2 p)
-{
-    float least = 1e30f;
-    for (size_t i = 1; i < line.size(); ++i)
-    {
-        const float2 along = line[i] - line[i - 1];
-        const float  len2  = dot(along, along);
-        const float  t     = len2 > 0.f ? std::clamp(dot(p - line[i - 1], along) / len2, 0.f, 1.f) : 0.f;
-        least              = std::min(least, length(p - (line[i - 1] + along * t)));
-    }
-    return least;
-}
 
 /// Distance between two curves: the largest distance from a point of either to the other.
 float apart(const std::vector<float2> &one, const std::vector<float2> &other)

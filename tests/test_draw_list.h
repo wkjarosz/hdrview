@@ -8,7 +8,7 @@
 
 // Enough of an ImGui draw list to tessellate and emit geometry, shared by the tests that check what the
 // overlay interpreter draws. ImDrawList works without an ImGui context, so these need no window and no
-// graphics API.
+// graphics API. HeadlessFrame supplies a context for the tests that lay out text or widgets.
 
 #include "vector_overlay.h"
 
@@ -52,6 +52,32 @@ struct TestDrawList
         list._ResetForNewFrame();
         list._SetPixelDensity(1.f); // ImDrawList skips every stroke at the initial density of zero
         list.PushClipRectFullScreen();
+    }
+};
+
+/// A headless ImGui frame with the default font, enough to lay text out without a window or a renderer.
+struct HeadlessFrame
+{
+    ImGuiContext *context = ImGui::CreateContext();
+
+    HeadlessFrame()
+    {
+        ImGuiIO &io    = ImGui::GetIO();
+        io.IniFilename = nullptr;
+        io.DisplaySize = ImVec2(1024.f, 768.f);
+        // the atlas then builds its glyphs on demand instead of waiting for a renderer to upload them
+        io.BackendFlags |= ImGuiBackendFlags_RendererHasTextures;
+        io.Fonts->AddFontDefault();
+        ImGui::NewFrame();
+        ImGui::SetNextWindowPos(ImVec2(0.f, 0.f));
+        ImGui::SetNextWindowSize(ImVec2(600.f, 100.f));
+        ImGui::Begin("Headless", nullptr, ImGuiWindowFlags_NoDecoration);
+    }
+    ~HeadlessFrame()
+    {
+        ImGui::End();
+        ImGui::EndFrame();
+        ImGui::DestroyContext(context);
     }
 };
 

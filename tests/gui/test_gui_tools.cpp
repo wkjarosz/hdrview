@@ -6,6 +6,7 @@
     to the nearest corner when dropped, and can be widened to two buttons, collapsed and hidden.
 */
 
+#include "../test_support.h"
 #include "app.h"
 #include "edit/edit_ops.h"
 #include "fonts.h"
@@ -463,14 +464,6 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                                  app->toolbox().colors = PaintColors{};
                                  app->roi()          = Box2i{};
                              }};
-
-        auto samples = [](const ImagePtr &img)
-        {
-            std::vector<float> out;
-            for (const auto &ch : img->channels)
-                for (int i = 0; i < ch.num_elements(); ++i) out.push_back(ch(i));
-            return out;
-        };
 
         // fixed brush settings, so that the user's saved settings do not change what a stroke does
         const json brush = {{"size", 6},    {"hardness", 1.f},  {"flow", 1.f},    {"opacity", 1.f},
@@ -990,13 +983,6 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             finger(2, center + 1.5f * half, ImGuiTouchPhase_Ended);
             ctx->Yield(3);
             IM_CHECK_GT(app->zoom(), 1.2f * zoom);
-        };
-        auto samples = [](const ImagePtr &img)
-        {
-            std::vector<float> out;
-            for (const auto &ch : img->channels)
-                for (int i = 0; i < ch.num_elements(); ++i) out.push_back(ch(i));
-            return out;
         };
 
         // a color no pixel of the fixture holds

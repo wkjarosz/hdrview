@@ -62,15 +62,7 @@ std::string psd_with_resource(uint16_t resource_id, uint32_t declared, const std
     if (payload.size() % 2 == 1)
         res += '\0'; // resource data is padded to an even length
 
-    std::string o;
-    o += "8BPS";
-    put<uint16_t>(o, 1, Endian::Big); // version
-    o.append(6, '\0');
-    put<uint16_t>(o, 3, Endian::Big); // channels
-    put<uint32_t>(o, 1, Endian::Big); // height
-    put<uint32_t>(o, 1, Endian::Big); // width
-    put<uint16_t>(o, 8, Endian::Big); // depth
-    put<uint16_t>(o, 3, Endian::Big); // RGB
+    std::string o = psd_header(1, 1, 8, PSDMetadata::RGB, 3);
     put<uint32_t>(o, 0, Endian::Big); // no color-mode data
     put<uint32_t>(o, (uint32_t)res.size(), Endian::Big);
     o += res;
@@ -144,15 +136,7 @@ std::string pack_bits(const uint8_t *src, size_t count)
 std::string psd_prologue(int width, int height, uint16_t depth, uint16_t mode, uint16_t channels,
                          uint16_t compression)
 {
-    std::string o;
-    o += "8BPS";
-    put<uint16_t>(o, 1, Endian::Big);
-    o.append(6, '\0');
-    put<uint16_t>(o, channels, Endian::Big);
-    put<uint32_t>(o, (uint32_t)height, Endian::Big);
-    put<uint32_t>(o, (uint32_t)width, Endian::Big);
-    put<uint16_t>(o, depth, Endian::Big);
-    put<uint16_t>(o, mode, Endian::Big);
+    std::string o = psd_header((uint32_t)width, (uint32_t)height, depth, mode, channels);
     put<uint32_t>(o, 0, Endian::Big); // no color-mode data
     put<uint32_t>(o, 0, Endian::Big); // no image resources
     put<uint32_t>(o, 0, Endian::Big); // no layers
@@ -221,26 +205,29 @@ std::vector<std::vector<float>> composite_planes(int width, int height, int chan
 
 TEST_CASE("A 32-bit PSD composite decodes, however it is stored")
 {
-    const int  w = 7, h = 5;
-    const auto planes = composite_planes(w, h, 4);
+    const int w = 7, h = 5;
 
-    for (uint16_t compression : {uint16_t(0), uint16_t(1)})
-    {
-        CAPTURE(compression);
-        auto img = load_bytes(psd_composite(w, h, 32, PSDMetadata::RGB, planes, compression), "clipboard.psd");
-        REQUIRE(img != nullptr);
-        REQUIRE(img->channels.size() == 4);
-        CHECK(img->size() == int2{w, h});
-
-        // the samples the file was built from come back, the HDR ones included
-        float worst = 0.f;
-        for (int c = 0; c < 4; ++c)
+    for (const std::string names : {"Y", "RGBA"})
+        for (uint16_t compression : {uint16_t(0), uint16_t(1)})
         {
-            REQUIRE(channel_index(*img, std::string(1, "RGBA"[c])) == c);
-            for (int i = 0; i < w * h; ++i) worst = std::max(worst, std::abs(img->channels[c](i) - planes[c][i]));
+            CAPTURE(names);
+            CAPTURE(compression);
+            const auto planes = composite_planes(w, h, int(names.size()));
+            const auto mode   = names == "Y" ? PSDMetadata::Grayscale : PSDMetadata::RGB;
+            auto       img    = load_bytes(psd_composite(w, h, 32, mode, planes, compression), "clipboard.psd");
+            REQUIRE(img != nullptr);
+            REQUIRE(img->channels.size() == names.size());
+            CHECK(img->size() == int2{w, h});
+
+            // the samples the file was built from come back, the HDR ones included
+            float worst = 0.f;
+            for (int c = 0; c < int(names.size()); ++c)
+            {
+                REQUIRE(channel_index(*img, names.substr(size_t(c), 1)) == c);
+                for (int i = 0; i < w * h; ++i) worst = std::max(worst, std::abs(img->channels[c](i) - planes[c][i]));
+            }
+            CHECK(worst == 0.f); // floats copied, not converted, so nothing but equality will do
         }
-        CHECK(worst == 0.f); // floats copied, not converted, so nothing but equality will do
-    }
 }
 
 TEST_CASE("A 32-bit PSD composite's fourth channel is transparency, and the white matte comes back out")
@@ -342,17 +329,6 @@ TEST_CASE("A run-length row's no-op code is skipped, not read as a run")
     REQUIRE(img != nullptr);
     REQUIRE(img->channels.size() == 1);
     for (int x = 0; x < 4; ++x) CHECK(img->channels[0](x) == values[x]);
-}
-
-TEST_CASE("A 32-bit grayscale PSD composite decodes to one channel")
-{
-    const auto planes = composite_planes(4, 3, 1);
-    auto       img    = load_bytes(psd_composite(4, 3, 32, PSDMetadata::Grayscale, planes, 1), "gray.psd");
-    REQUIRE(img != nullptr);
-    REQUIRE(img->channels.size() == 1);
-    float worst = 0.f;
-    for (int i = 0; i < 12; ++i) worst = std::max(worst, std::abs(img->channels[0](i) - planes[0][i]));
-    CHECK(worst == 0.f);
 }
 
 TEST_CASE("Only a 32-bit PSD is taken from stb_image, which decodes the rest")

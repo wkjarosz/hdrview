@@ -1,0 +1,179 @@
+//
+// Copyright (C) Wojciech Jarosz. All rights reserved.
+// Use of this source code is governed by a BSD-style license that can
+// be found in the LICENSE.txt file.
+//
+
+#include <doctest/doctest.h>
+
+#include "colorspace.h"
+#include "image.h"
+#include "new_image.h"
+
+#include <algorithm>
+#include <cfloat>
+#include <cmath>
+#include <vector>
+
+TEST_CASE("a new image stores its colors premultiplied, and as luminance when it is gray")
+{
+    NewImage desc;
+    desc.size  = {5, 3};
+    desc.gamut = gamut_chromaticities(ColorGamut_Display_P3_SMPTE432);
+    desc.color = {4.f, 0.f, 0.f, 0.25f};
+    // the luminance of Display P3's red primary, from SMPTE EG 432-1
+    const std::vector<float> expected[] = {{4.f * 0.22897f}, {4.f, 0.f, 0.f}, {1.f, 0.f, 0.f, 0.25f}};
+    for (desc.channels = NewImageChannels_Gray; desc.channels <= NewImageChannels_RGBA; ++desc.channels)
+    {
+        CAPTURE(desc.channels);
+        const auto img = make_new_image(desc);
+        CHECK(img->size() == desc.size);
+        CHECK(named_color_gamut(*img->chromaticities) == ColorGamut_Display_P3_SMPTE432);
+        REQUIRE(img->channels.size() == expected[desc.channels].size());
+        for (size_t c = 0; c < img->channels.size(); ++c)
+            for (const int2 p : {int2{0, 0}, desc.size - 1})
+                CHECK(img->channels[c](p) == doctest::Approx(expected[desc.channels][c]).epsilon(1e-3));
+    }
+    desc.size = int2{1 << 20, 1 << 20};
+    CHECK_THROWS(make_new_image(desc));
+}
+
+TEST_CASE("a linear gradient spans the image from corner to corner in every direction")
+{
+    NewImage desc;
+    desc.size     = {300, 100};
+    desc.channels = NewImageChannels_RGB;
+    desc.pattern  = NewImagePattern_Gradient;
+    const float4 start{8.f, 0.f, 0.f, 1.f}, end{0.f, 2.f, 0.f, 1.f};
+    const auto   corner = [&desc](size_t i)
+    { return float4{desc.corners[i].xyz() * std::pow(2.f, desc.corner_exposures[i]), desc.corners[i].w}; };
+    const auto near = [](const float4 &a, const float4 &b) { return la::maxelem(la::abs(a - b)) < 1e-4f; };
+
+    // for each direction, the corners that have the start and end colors
+    const struct
+    {
+        float  degrees;
+        size_t start, end;
+    } cases[] = {{0.f, 0, 1}, {45.f, 2, 1}, {90.f, 2, 0}, {135.f, 3, 0}, {180.f, 1, 2}, {-60.f, 0, 3}, {-90.f, 0, 2}};
+    for (const auto &c : cases)
+    {
+        CAPTURE(c.degrees);
+        set_linear_gradient(desc, start, end, c.degrees);
+        CHECK(near(corner(c.start), start));
+        CHECK(near(corner(c.end), end));
+        // a linear function's values at opposite corners average to its value at the center
+        CHECK(near(0.5f * (corner(0) + corner(3)), 0.5f * (start + end)));
+        CHECK(near(0.5f * (corner(1) + corner(2)), 0.5f * (start + end)));
+    }
+}
+
+TEST_CASE("a new image's gradient blends its colors in the chosen space")
+{
+    NewImage desc;
+    desc.size         = {3, 1}; // the middle pixel is halfway between the colors
+    desc.channels     = NewImageChannels_RGB;
+    desc.pattern      = NewImagePattern_Gradient;
+    const auto middle = [&desc](const float3 &start, const float3 &end)
+    {
+        set_linear_gradient(desc, float4{start, 1.f}, float4{end, 1.f}, 0.f);
+        const auto img = make_new_image(desc);
+        return float3{img->channels[0](1, 0), img->channels[1](1, 0), img->channels[2](1, 0)};
+    };
+
+    // halfway from black to white: the value sRGB encodes as 0.5, and the one Ottosson gives for 50% lightness
+    const float expected[] = {0.5f, 0.21404f, 0.18419f};
+    for (BlendSpace space = BlendSpace_Linear; space <= BlendSpace_Perceptual; ++space)
+    {
+        CAPTURE(space);
+        desc.blend_space = space;
+        CHECK(middle(float3{0.f}, float3{1.f}).y == doctest::Approx(expected[space]).epsilon(1e-3));
+    }
+    // one stop is halfway between 0 and 2 stops, and black stays finite
+    desc.blend_space = BlendSpace_Log;
+    CHECK(middle(float3{1.f}, float3{4.f}).y == doctest::Approx(2.f).epsilon(2e-3));
+    CHECK(middle(float3{0.f}, float3{1.f}).y > 0.f);
+
+    // the perceptual space describes the color itself, so blending the same two colors in other primaries gives the
+    // same color
+    desc.blend_space = BlendSpace_Perceptual;
+    Chromaticities wide;
+    wide.red   = {0.708f, 0.292f};
+    wide.green = {0.170f, 0.797f};
+    wide.blue  = {0.131f, 0.046f};
+    float3x3 to_wide;
+    REQUIRE(color_conversion_matrix(to_wide, Chromaticities{}, wide));
+    const float3 blue{0.f, 0.f, 1.f}, yellow{3.f, 2.f, 0.f};
+    const float3 in_sRGB = middle(blue, yellow);
+    desc.gamut           = wide;
+    CHECK(la::maxelem(la::abs(middle(la::mul(to_wide, blue), la::mul(to_wide, yellow)) - la::mul(to_wide, in_sRGB))) <
+          1e-3f);
+
+    // in every space, a diagonal gradient's lines of equal color stay straight
+    desc.size = {300, 100};
+    for (NewImageChannels channels : {NewImageChannels_Gray, NewImageChannels_RGB})
+        for (BlendSpace space = 0; space < BlendSpace_COUNT; ++space)
+        {
+            CAPTURE(channels);
+            CAPTURE(space);
+            desc.channels    = channels;
+            desc.blend_space = space;
+            set_linear_gradient(desc, float4{blue, 1.f}, float4{yellow, 1.f}, 45.f);
+            const auto img = make_new_image(desc);
+            CHECK(img->channels[0](100, 20) == doctest::Approx(img->channels[0](150, 70)).epsilon(1e-3));
+        }
+}
+
+TEST_CASE("a new image's gradient interpolates its corners, and dither preserves the average")
+{
+    const auto average = [](const Image &img)
+    {
+        double sum = 0.;
+        for (int i = 0; i < img.channels[0].num_elements(); ++i) sum += img.channels[0](i);
+        return sum / img.channels[0].num_elements();
+    };
+
+    NewImage desc;
+    desc.size     = {4, 2};
+    desc.channels = NewImageChannels_RGB;
+    desc.pattern  = NewImagePattern_Gradient;
+    for (int i = 0; i < 4; ++i) desc.corners[i] = float4{float(i), 0.f, 0.f, 1.f}; // u + 2v
+    auto img = make_new_image(desc);
+    CHECK(img->channels[0](0, 0) == doctest::Approx(0.125f + 0.5f));
+    CHECK(img->channels[0](3, 0) == doctest::Approx(0.875f + 0.5f));
+    CHECK(img->channels[0](0, 1) == doctest::Approx(0.125f + 1.5f));
+
+    desc.corner_exposures[3] = 2.f; // which multiplies that corner by 4
+    img                      = make_new_image(desc);
+    CHECK(img->channels[0](3, 1) == doctest::Approx(0.875f * 0.25f + 2.f * 0.125f * 0.75f + 12.f * 0.875f * 0.75f));
+    desc.corner_exposures[3] = 0.f;
+
+    desc.size   = {256, 256};
+    desc.levels = 2;
+    for (auto &c : desc.corners) c = float4{0.3f, 0.f, 0.f, 1.f};
+    img       = make_new_image(desc);
+    int other = 0;
+    for (int i = 0; i < img->channels[0].num_elements(); ++i)
+        other += img->channels[0](i) != 0.f && img->channels[0](i) != 1.f;
+    CHECK(other == 0);
+    CHECK(average(*img) == doctest::Approx(0.3).epsilon(0.02));
+
+    desc.pattern = NewImagePattern_Dither;
+    desc.range   = Box1f{2.f, 4.f};
+    for (const bool tent : {false, true})
+    {
+        CAPTURE(tent);
+        desc.tent = tent;
+        img       = make_new_image(desc);
+        float lo = FLT_MAX, hi = -FLT_MAX;
+        for (int i = 0; i < img->channels[0].num_elements(); ++i)
+        {
+            lo = std::min(lo, img->channels[0](i));
+            hi = std::max(hi, img->channels[0](i));
+        }
+        CHECK(lo >= 2.f);
+        CHECK(lo < 2.1f);
+        CHECK(hi <= 4.f);
+        CHECK(hi > 3.9f);
+        CHECK(average(*img) == doctest::Approx(3.).epsilon(0.01));
+    }
+}

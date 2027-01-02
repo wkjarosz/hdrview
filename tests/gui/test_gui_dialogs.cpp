@@ -769,34 +769,28 @@ void RegisterTests_Dialogs(ImGuiTestEngine *engine)
                 }
             });
 
-        // from the foreground color at the left to the background color at the right; switching to four corners keeps
-        // the gradient
-        for (const char *type : {"Gradient/Linear", "Gradient/Four corners"})
-        {
-            create(
-                [ctx, type]
-                {
-                    ctx->ComboClick("Fill/Gradient");
-                    ctx->ComboClick("Gradient/Linear");
-                    ctx->Yield(2);
-                    ctx->ComboClick(type);
-                });
-            IM_CHECK_LT(la::maxelem(la::abs(pixel({0, 0}).xyz() - float3{4.f, 2.f, 0.f})), 0.01f);
-            IM_CHECK_LT(la::maxelem(la::abs(pixel({511, 511}).xyz() - float3{1.f})), 0.01f);
-        }
-        // the dialog remembers the gradient's colors, whatever the paint colors are by then
+        // from the foreground color at the left to the background color at the right
         create(
             [ctx]
             {
+                ctx->ComboClick("Fill/Gradient");
                 ctx->ComboClick("Gradient/Linear");
-                ctx->Yield(2);
-                ctx->ItemClick(ICON_MY_FLIP_HORIZ "##Swap");
             });
+        const float3 left{4.f, 2.f, 0.f}, right{1.f};
+        IM_CHECK_LT(la::maxelem(la::abs(pixel({0, 0}).xyz() - left)), 0.01f);
+        IM_CHECK_LT(la::maxelem(la::abs(pixel({511, 511}).xyz() - right)), 0.01f);
+        // the dialog remembers these colors when the paint colors change, and four corners start from them
         app->toolbox().colors.foreground = float4{0.f, 0.f, 1.f, 1.f};
-        create([ctx] { ctx->ComboClick("Blend in/Stops (logarithmic)"); });
-        IM_CHECK_LT(la::maxelem(la::abs(pixel({0, 0}).xyz() - float3{1.f})), 0.01f);
-        IM_CHECK_LT(la::maxelem(la::abs(pixel({511, 511}).xyz() - float3{4.f, 2.f, 0.f})), 0.01f);
+        create(
+            [ctx]
+            {
+                ctx->ItemClick(ICON_MY_FLIP_HORIZ "##Swap");
+                ctx->ComboClick("Gradient/Four corners");
+            });
+        IM_CHECK_LT(la::maxelem(la::abs(pixel({0, 0}).xyz() - right)), 0.01f);
+        IM_CHECK_LT(la::maxelem(la::abs(pixel({511, 511}).xyz() - left)), 0.01f);
         // one stop above 1 is halfway from 1 to 4
+        create([ctx] { ctx->ComboClick("Blend in/Stops (logarithmic)"); });
         IM_CHECK_LT(std::abs(pixel({255, 255}).x - 2.f), 0.02f);
 
         // the fields of a custom color and its picker, which has an exposure, edit the same values

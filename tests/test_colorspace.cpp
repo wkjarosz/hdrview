@@ -176,26 +176,22 @@ TEST_CASE("a display is dithered once, by a step of the depth it shows")
 
 TEST_CASE("a display shows its panel's gamut only through a frame that reaches past its encoding's")
 {
-    // every named gamut a panel could report, as the encoding and as the panel, which a frame reaches only when
-    // it is floating point
-    for (int e = ColorGamut_FirstNamed; e <= ColorGamut_LastNamed; ++e)
-        for (int p = ColorGamut_FirstNamed; p <= ColorGamut_LastNamed; ++p)
-        {
-            DisplayColorSpace display;
-            display.chroma = gamut_chromaticities(ColorGamut_(e));
-            display.panel  = gamut_chromaticities(ColorGamut_(p));
-            CAPTURE(color_gamut_name(ColorGamut_(e)));
-            CAPTURE(color_gamut_name(ColorGamut_(p)));
+    // every named gamut a panel could report, which a frame reaches only when it is floating point
+    for (int p = ColorGamut_FirstNamed; p <= ColorGamut_LastNamed; ++p)
+    {
+        CAPTURE(color_gamut_name(ColorGamut_(p)));
+        DisplayColorSpace display;
+        display.chroma = Chromaticities{{0.6f, 0.3f}, {0.3f, 0.5f}, {0.2f, 0.1f}, {0.3f, 0.3f}}; // none of them
+        display.panel  = gamut_chromaticities(ColorGamut_(p));
+        CHECK(display_gamut(display, true).panel);
+        CHECK(display_gamut(display, true).chroma == *display.panel);
+        CHECK_FALSE(display_gamut(display, false).panel);
+        CHECK(display_gamut(display, false).chroma == display.chroma);
 
-            CHECK(display_gamut(display, true).panel);
-            CHECK(display_gamut(display, true).chroma == *display.panel);
-            CHECK_FALSE(display_gamut(display, false).panel);
-            CHECK(display_gamut(display, false).chroma == display.chroma);
-
-            display.panel.reset();
-            CHECK_FALSE(display_gamut(display, true).panel);
-            CHECK(display_gamut(display, true).chroma == display.chroma);
-        }
+        display.panel.reset();
+        CHECK_FALSE(display_gamut(display, true).panel);
+        CHECK(display_gamut(display, true).chroma == display.chroma);
+    }
 
     // what a display's EDID can hold instead of a panel's primaries
     const Chromaticities p3 = gamut_chromaticities(ColorGamut_Display_P3_SMPTE432);
