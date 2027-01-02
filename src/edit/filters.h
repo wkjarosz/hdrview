@@ -65,8 +65,8 @@ Array2Df shifted(const Array2Df &src, const Box2i &region, float dx, float dy, i
 
 /// Blur separably with a Gaussian of the given standard deviations, in samples; a sigma of 0 skips that axis.
 /**
-    The cost is O(radius) per sample, with a sampled Gaussian kernel. fast_gaussian_blurred() is a cheaper
-    approximation.
+    The cost is O(radius) per sample, with a sampled Gaussian kernel. fast_gaussian_blurred() is an
+    approximation that is cheaper for wide blurs.
 */
 Array2Df gaussian_blurred(const Array2Df &src, const Box2i &region, float sigma_x, float sigma_y,
                           AtomicProgress progress = {});

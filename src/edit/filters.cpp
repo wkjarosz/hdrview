@@ -180,7 +180,8 @@ Array2Df convolve_separable(const Array2Df &src, const Box2i &region, const std:
 /// One separable box pass, at the same cost per sample for any half-width.
 /**
     We carry the sum over the box along the row, then down the column, adding the sample that enters the box and
-    subtracting the one that leaves it.
+    subtracting the one that leaves it. Going down, we carry the sums of a whole block of columns from row to row,
+    because following a single column would read memory one row apart at every step.
 
     \p src holds the samples for absolute coordinates from \p src_origin, so that we can chain passes over arrays
     that each cover a different rectangle. Reads outside \p src clamp to its edge.
@@ -220,19 +221,25 @@ Array2Df box_pass(const Array2Df &src, int2 src_origin, const Box2i &region, int
 
     // the intermediate covers what this pass reads: the region's row y is at index y + ry, and its box spans
     // [y, y + 2*ry]
-    stp::parallel_for(stp::blocked_range<int>(0, extent.x, std::max(1, 1024 * 1024 / std::max(1, extent.y))),
+    stp::parallel_for(stp::blocked_range<int>(0, extent.x, 128),
                       [&](int x0, int x1, int, int)
                       {
-                          for (int x = x0; x < x1; ++x)
-                          {
-                              float acc = 0.f;
-                              for (int k = 0; k <= 2 * ry; ++k) acc += horizontal(x, k);
-                              out(x, 0) = acc * inv_y;
+                          const int          n = x1 - x0;
+                          std::vector<float> acc(size_t(n), 0.f);
 
-                              for (int y = 1; y < extent.y; ++y)
+                          for (int k = 0; k <= 2 * ry; ++k)
+                              for (int i = 0; i < n; ++i) acc[size_t(i)] += horizontal(x0 + i, k);
+                          for (int i = 0; i < n; ++i) out(x0 + i, 0) = acc[size_t(i)] * inv_y;
+
+                          for (int y = 1; y < extent.y; ++y)
+                          {
+                              const float *enter = &horizontal(x0, y + 2 * ry);
+                              const float *leave = &horizontal(x0, y - 1);
+                              float       *row   = &out(x0, y);
+                              for (int i = 0; i < n; ++i)
                               {
-                                  acc += horizontal(x, y + 2 * ry) - horizontal(x, y - 1);
-                                  out(x, y) = acc * inv_y;
+                                  acc[size_t(i)] += enter[i] - leave[i];
+                                  row[i] = acc[size_t(i)] * inv_y;
                               }
                           }
                       });
