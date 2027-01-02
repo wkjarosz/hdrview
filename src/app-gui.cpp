@@ -726,12 +726,12 @@ void HDRViewApp::draw_top_toolbar()
         }
         ImGui::EndCombo();
     }
-    ImGui::Tooltip(
-        "Set the tonemapping mode, which is applied to the pixel values after exposure and blackpoint offset.\n\n"
-        "Gamma: Raise the pixel values to this exponent before display.\n"
-        "Colormap [0,1]: Falsecolor with colormap range set to [0,1].\n"
-        "Colormap [-1,1]: Falsecolor with colormap range set to [-1,+1] (choosing a diverging "
-        "colormap like IceFire can help visualize positive/negative values).");
+    ImGui::OptionsTooltip(
+        "How we display the pixel values, after applying the exposure and the offset.",
+        {{"Gamma", "raise the values to the power 1/gamma, with the gamma at right"},
+         {"Colormap [0,1]", "show values from 0 to 1 in false color"},
+         {"Colormap [-1,1]", "show values from -1 to 1 in false color (a diverging colormap, such as IceFire, "
+                             "distinguishes negative from positive values)"}});
 
     ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);
 

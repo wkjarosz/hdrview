@@ -612,6 +612,51 @@ SHARED_FN vec3 to_linear(vec3 encoded, int tf, float gamma)
     }
 }
 
+// The spaces in which we blend colors; BlendSpace_ in src/colorspace.h describes them.
+SHARED_CONST int BLEND_LINEAR     = 0;
+SHARED_CONST int BLEND_SRGB       = 1;
+SHARED_CONST int BLEND_PERCEPTUAL = 2;
+SHARED_CONST int BLEND_LOG        = 3;
+
+/// We add this to a value before taking its logarithm, which would be infinite for black.
+SHARED_CONST float BLEND_LOG_OFFSET = 1.0f / 1024.0f;
+
+// Ottosson's constants for the lightness L_r
+SHARED_CONST float OKLAB_K1 = 0.206f;
+SHARED_CONST float OKLAB_K2 = 0.03f;
+SHARED_CONST float OKLAB_K3 = (1.0f + OKLAB_K1) / (1.0f + OKLAB_K2);
+
+/// Converts Ottosson's lightness estimate L_r to Oklab's L.
+SHARED_FN float Oklab_Lr_to_L(float Lr) { return Lr * (Lr + OKLAB_K1) / (OKLAB_K3 * (Lr + OKLAB_K2)); }
+
+/// Oklab to the cube roots of LMS, with Ottosson's published inverse matrix.
+SHARED_FN vec3 Oklab_to_root_LMS(vec3 Lab)
+{
+    return vec3(Lab.x + 0.3963377774f * Lab.y + 0.2158037573f * Lab.z,
+                Lab.x - 0.1055613458f * Lab.y - 0.0638541728f * Lab.z,
+                Lab.x - 0.0894841775f * Lab.y - 1.2914855480f * Lab.z);
+}
+
+SHARED_FN float log_to_linear_positive(float v) { return BLEND_LOG_OFFSET * (exp2(v) - 1.0f); }
+SHARED_FN float log_to_linear(float v) { return SHARED_ODD(log_to_linear_positive, v); }
+SHARED_PER_COMPONENT(log_to_linear)
+
+/// The linear color of \p c, which is in the BLEND_ space \p space. Only BLEND_PERCEPTUAL uses \p LMS_to_RGB.
+SHARED_FN vec4 from_blend_space(vec4 c, int space, mat3 LMS_to_RGB)
+{
+    vec3 v = vec3(c.x, c.y, c.z);
+    if (space == BLEND_SRGB)
+        v = sRGB_to_linear(v);
+    else if (space == BLEND_PERCEPTUAL)
+    {
+        vec3 root = Oklab_to_root_LMS(vec3(Oklab_Lr_to_L(c.x), c.y, c.z));
+        v         = mul(LMS_to_RGB, root * root * root);
+    }
+    else if (space == BLEND_LOG)
+        v = log_to_linear(v);
+    return vec4(v, c.w);
+}
+
 SHARED_END
 
 #endif // HDRVIEW_SHARED_COLORSPACE_H

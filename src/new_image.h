@@ -32,17 +32,6 @@ enum NewImagePattern_ : NewImagePattern
     NewImagePattern_Dither     ///< HDRView's dither matrix, tiled
 };
 
-/// The space in which we blend the colors of a gradient.
-using BlendSpace = int;
-enum BlendSpace_ : BlendSpace
-{
-    BlendSpace_Linear = 0, ///< linear light
-    BlendSpace_sRGB,       ///< values encoded with the sRGB transfer function
-    BlendSpace_Perceptual, ///< Oklab, with its lightness replaced by Oklab_L_to_Lr()
-    BlendSpace_Log,        ///< the logarithm of each channel, for steps of equal exposure
-    BlendSpace_COUNT
-};
-
 /// A description of an image to create.
 /**
     The colors are linear and not premultiplied, in the primaries `gamut`. A gray image stores their luminance, and only

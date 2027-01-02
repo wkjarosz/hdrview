@@ -536,18 +536,18 @@ UHDRSaveOptions *uhdr_parameters_gui(SaveContext &ctx)
     if (begin_options_table(ctx))
     {
 
-        ImGui::PE::Combo("SDR base", &s_opts.sdr_base, "HDRView's rendition\0libultrahdr's tone map\0", 2,
-                         "The SDR image every reader shows, which the gain map brightens on an HDR display.\n\n"
-                         "HDRView's rendition: the view as it looks at SDR white.\n"
-                         "libultrahdr's tone map: libultrahdr's own tone mapping of the HDR rendition.");
+        ImGui::PE::Combo("SDR base", &s_opts.sdr_base,
+                         {{"HDRView's rendition", "the view as it looks at SDR white"},
+                          {"libultrahdr's tone map", "libultrahdr's own tone mapping of the HDR rendition"}},
+                         "The SDR image in the file, which the gain map brightens on an HDR display.");
 
         // Base quality
         ImGui::PE::SliderInt("Quality", &s_opts.quality, 1, 100, "%d", 0,
                              "The quality factor to be used while encoding SDR intent.\n[0-100]");
 
-        ImGui::PE::Combo("Preset", &s_opts.preset, "Realtime\0Best quality\0", 2,
-                         "Choose encoding preset.\n\nRealtime: tune encoder settings for performance.\nBest quality: "
-                         "tune encoder settings for quality.");
+        ImGui::PE::Combo("Preset", &s_opts.preset,
+                         {{"Realtime", "encode faster"}, {"Best quality", "encode more slowly, for better quality"}},
+                         "The speed of the encoder.");
 
         if (ImGui::PE::TreeNode("Gain map", ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_DrawLinesFull |
                                                 ImGuiTreeNodeFlags_SpanFullWidth))

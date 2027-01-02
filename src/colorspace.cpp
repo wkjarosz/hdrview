@@ -1187,31 +1187,49 @@ static const float3x3 root_LMS_to_Oklab{{0.2104542553f, 1.9779984951f, 0.0259040
                                         {0.7936177850f, -2.4285922050f, 0.7827717662f},
                                         {-0.0040720468f, 0.4505937099f, -0.8086757660f}};
 
-float3 linear_sRGB_to_Oklab(const float3 &rgb)
-{
-    const float3 lms = mul(linear_sRGB_to_LMS, rgb);
-    return mul(root_LMS_to_Oklab, float3{std::cbrt(lms.x), std::cbrt(lms.y), std::cbrt(lms.z)});
-}
+static float3 LMS_to_Oklab(const float3 &lms)
+{ return mul(root_LMS_to_Oklab, float3{std::cbrt(lms.x), std::cbrt(lms.y), std::cbrt(lms.z)}); }
+
+float3 linear_sRGB_to_Oklab(const float3 &rgb) { return LMS_to_Oklab(mul(linear_sRGB_to_LMS, rgb)); }
 
 float3 Oklab_to_linear_sRGB(const float3 &Lab)
 {
-    static const float3x3 Oklab_to_root_LMS = inverse(root_LMS_to_Oklab);
-    static const float3x3 LMS_to_sRGB       = inverse(linear_sRGB_to_LMS);
+    static const float3x3 LMS_to_sRGB = inverse(linear_sRGB_to_LMS);
 
-    const float3 root = mul(Oklab_to_root_LMS, Lab);
+    const float3 root = shader::Oklab_to_root_LMS(Lab);
     return mul(LMS_to_sRGB, root * root * root);
 }
 
-// Ottosson's constants for L_r
-static constexpr float k1_Lr = 0.206f, k2_Lr = 0.03f, k3_Lr = (1.f + k1_Lr) / (1.f + k2_Lr);
-
 float Oklab_L_to_Lr(float L)
 {
-    const float d = k3_Lr * L - k1_Lr;
-    return 0.5f * (d + std::sqrt(d * d + 4.f * k2_Lr * k3_Lr * L));
+    using namespace shader;
+    const float d = OKLAB_K3 * L - OKLAB_K1;
+    return 0.5f * (d + std::sqrt(d * d + 4.f * OKLAB_K2 * OKLAB_K3 * L));
 }
 
-float Oklab_Lr_to_L(float Lr) { return Lr * (Lr + k1_Lr) / (k3_Lr * (Lr + k2_Lr)); }
+BlendTransform::BlendTransform(BlendSpace space, const float3x3 &RGB_to_sRGB) :
+    space(space), RGB_to_LMS(mul(linear_sRGB_to_LMS, RGB_to_sRGB)), LMS_to_RGB(inverse(RGB_to_LMS))
+{
+}
+
+float4 BlendTransform::encode(const float4 &c) const
+{
+    switch (space)
+    {
+    case BlendSpace_sRGB: return linear_to_sRGB(c);
+    case BlendSpace_Perceptual:
+    {
+        const float3 Lab = LMS_to_Oklab(mul(RGB_to_LMS, c.xyz()));
+        return {Oklab_L_to_Lr(Lab.x), Lab.y, Lab.z, c.w};
+    }
+    case BlendSpace_Log:
+        return {la::apply([](float v)
+                          { return std::copysign(std::log2(1.f + std::abs(v) / shader::BLEND_LOG_OFFSET), v); },
+                          c.xyz()),
+                c.w};
+    default: return c;
+    }
+}
 
 float3 rotate_hue_Oklch(const float3 &sRGB, float angle)
 {

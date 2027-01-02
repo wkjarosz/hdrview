@@ -68,9 +68,11 @@ public:
                     m_filter = i;
             ImGui::EndCombo();
         }
-        ImGui::Tooltip("Set how each level is filtered from the one before. Box averages what each sample covers, "
-                       "Mitchell is a sharper cubic, and Gaussian blurs each level by the width set below, as if "
-                       "it were filtered from the image itself.");
+        ImGui::OptionsTooltip(
+            "How we compute each level from the one before.",
+            {{"Box", "average the samples that each new one covers"},
+             {"Mitchell", "use a sharper cubic filter"},
+             {"Gaussian", "blur by the width set below, as if we filtered the original image directly"}});
 
         if (m_filter == MipFilter_Gaussian)
         {

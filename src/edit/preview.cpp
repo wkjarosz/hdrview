@@ -190,7 +190,8 @@ ShaderEdit packed(const GradientEdit &g)
     s.p0 = float4{g.start.x, g.start.y, g.end.x, g.end.y};
     s.p1 = float4{float(g.alpha_slot), g.opacity, 0.f, 0.f};
     s.m0 = float4x4{g.from, g.to, float4{0.f}, float4{0.f}};
-    s.i0 = int4{g.type, g.clamped, g.smooth, 0};
+    for (int k = 0; k < 3; ++k) s.m1[k] = float4{g.LMS_to_RGB[k], 0.f};
+    s.i0 = int4{g.type, g.ends, g.blend_space, 0};
     return s;
 }
 

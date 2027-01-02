@@ -1908,6 +1908,26 @@ void Tooltip(const char *description, const std::function<void()> &more)
     }
 }
 
+/// Draw a line for each option in a tooltip, with its name in bold.
+static void option_lines(std::initializer_list<std::pair<const char *, const char *>> options)
+{
+    ImGui::PushTextWrapPos(HelloImGui::EmSize(35.f));
+    for (const auto &[name, what] : options)
+    {
+        ImGui::PushFont(hdrview()->font("sans bold"), 0.f);
+        ImGui::Text("%s:", name);
+        ImGui::PopFont();
+        ImGui::SameLine();
+        ImGui::TextUnformatted(what);
+    }
+    ImGui::PopTextWrapPos();
+}
+
+void OptionsTooltip(const char *description, std::initializer_list<std::pair<const char *, const char *>> options)
+{
+    Tooltip(description, [&options] { option_lines(options); });
+}
+
 // Beginning the Property Editor
 bool PE::Begin(const char *label, ImGuiTableFlags flag)
 {
@@ -2011,6 +2031,21 @@ bool PE::Entry(const std::string &property_name, const std::function<bool()> &co
     bool result = content_fct();
     ImGui::PopID();
     return result; // returning if the widget changed
+}
+
+bool PE::Combo(const std::string &property_name, int *current_item,
+               std::initializer_list<std::pair<const char *, const char *>> options, const std::string &tooltip)
+{
+    return Entry(
+        property_name,
+        [&]
+        {
+            return ImGui::Combo(
+                "##hidden", current_item, [](void *data, int i)
+                { return static_cast<const std::pair<const char *, const char *> *>(data)[i].first; },
+                const_cast<std::pair<const char *, const char *> *>(options.begin()), int(options.size()));
+        },
+        tooltip, [&options] { option_lines(options); });
 }
 
 bool PE::TreeNode(const char *name, ImGuiTreeNodeFlags flags)

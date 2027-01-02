@@ -13,6 +13,7 @@
 #include <cfloat>
 #include <cmath>
 #include <hello_imgui/hello_imgui.h>
+#include <optional>
 #include <spdlog/fmt/fmt.h>
 
 void Toolbox::select(MouseMode m)
@@ -176,6 +177,27 @@ void draw_color_wells(PaintColors &colors, const std::function<float4(float4)> &
 */
 float palette_padding() { return ImTrunc(HelloImGui::EmSize(0.3f)); }
 
+/// The distance between the palette's buttons, in whole pixels like Dear ImGui's own layout cursor.
+float palette_gap() { return ImTrunc(ImGui::GetStyle().ItemInnerSpacing.x); }
+
+/// The distance from one of the palette's buttons to the next, in whole pixels.
+float palette_cell() { return ImTrunc(ImGui::IconButtonSize().x + palette_gap()); }
+
+/// The size of the palette's window when it is \p columns buttons across, or collapsed if \p columns is 0.
+float2 palette_size(bool vertical, int columns)
+{
+    const float bar = ImGui::GetFrameHeight(), button = ImGui::IconButtonSize().x, gap = palette_gap();
+    const float pad = 2.f * palette_padding();
+    if (columns == 0)
+        return oriented({button + pad, bar}, vertical);
+
+    // the color wells, as draw_color_wells() lays them out
+    const float across = columns * button + (columns - 1) * gap;
+    const float wells  = columns > 1 ? across : std::floor(0.5f * button) + 2.f * (gap + button);
+    const int   lines  = (MouseMode_COUNT + columns - 1) / columns;
+    return oriented({across + pad, bar + lines * palette_cell() + wells + pad}, vertical);
+}
+
 /// Draw the flyout of \p tool's variants behind its palette button, the last item drawn.
 /**
     \p vertical is whether the palette lists its tools top to bottom; the variants run across it. Returns true if
@@ -271,20 +293,118 @@ void draw_size_button(int &columns, bool vertical, const ImRect &bar)
                                 : columns == 1 ? "Widen the palette to two buttons across."
                                                : "Collapse the palette to its title bar.");
 }
+
+/// Draw a resize handle on the edge of the palette's window \p box that is opposite its \p corner along \p axis.
+/**
+    It looks like the edges of a resizable window. Dear ImGui can only make all four edges resizable, so we draw our
+    own. The handle extends from the padding inside \p box to the edge of \p hit, the area where the window is hovered.
+    While the user drags the handle, we return the size along \p axis that would put the edge at the mouse.
+*/
+std::optional<float> resize_handle(const char *name, const ImRect &box, const ImRect &hit, int axis, int corner)
+{
+    const bool at_min = corner & (axis + 1); // the left or top edge, for a palette at the right or bottom
+    ImRect     bb     = hit;
+    if (at_min)
+        bb.Max[axis] = box.Min[axis] + palette_padding();
+    else
+        bb.Min[axis] = box.Max[axis] - palette_padding();
+
+    ImGuiWindow  *w       = ImGui::GetCurrentWindow();
+    const ImGuiID id      = w->GetID(name);
+    bool          hovered = false, held = false;
+    if (!ImGui::ItemAdd(bb, id, nullptr, ImGuiItemFlags_NoNav))
+        return std::nullopt;
+    ImGui::ButtonBehavior(bb, id, &hovered, &held, ImGuiButtonFlags_NoNavFocus);
+
+    // the delay Dear ImGui uses for window edges, so that the handle does not flash when the mouse crosses it
+    constexpr float delay = 0.04f;
+    if (held || (hovered && ImGui::GetCurrentContext()->HoveredIdTimer > delay))
+    {
+        ImGui::SetMouseCursor(axis == 0 ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS);
+
+        // the line stops before the one rounded corner, which is diagonally opposite `corner`
+        const float thickness = std::max(2.f, w->WindowBorderSize);
+        ImRect      line      = box;
+        if (at_min)
+            line.Max[axis] = line.Min[axis] + thickness;
+        else
+            line.Min[axis] = line.Max[axis] - thickness;
+        if (corner & (2 - axis))
+            line.Min[1 - axis] += w->WindowRounding;
+        else
+            line.Max[1 - axis] -= w->WindowRounding;
+        w->DrawList->AddRectFilled(line.Min, line.Max,
+                                   ImGui::GetColorU32(held ? ImGuiCol_SeparatorActive : ImGuiCol_SeparatorHovered));
+    }
+    if (!held || !ImGui::IsMouseDragging(ImGuiMouseButton_Left))
+        return std::nullopt;
+    const float mouse = ImGui::GetIO().MousePos[axis];
+    return at_min ? box.Max[axis] - mouse : mouse - box.Min[axis];
+}
+
+/// Draw the handles that resize the palette, whose window is \p box, and return whether the user is dragging one.
+/**
+    Dragging an edge selects the layout whose size in that direction is closest to the mouse. As the user drags the
+    right edge of a one-column palette outward, the palette changes to two columns, then two rows, then one row.
+*/
+bool draw_resize_handles(Toolbox::Palette &palette, bool vertical, const ImRect &box)
+{
+    // The user can grab the edge of a resizable window from a few pixels outside it. We extend the area where our
+    // window is hovered by the same distance, on the edges that have a handle. Begin() resets it on every frame.
+    const bool  collapsed  = palette.columns == 0;
+    const int   along      = vertical ? 1 : 0;
+    auto        has_handle = [&](int axis) { return !collapsed || axis == along; };
+    ImRect      hit        = box;
+    const float outside    = ImGui::GetCurrentContext()->WindowsBorderHoverPadding;
+    for (const int axis : {0, 1})
+        if (has_handle(axis))
+        {
+            if (palette.corner & (axis + 1))
+                hit.Min[axis] -= outside;
+            else
+                hit.Max[axis] += outside;
+        }
+    ImGui::GetCurrentWindow()->OuterRectClipped = hit;
+
+    bool resizing = false;
+    for (const int axis : {0, 1})
+    {
+        if (!has_handle(axis))
+            continue;
+        const auto size = resize_handle(axis == 0 ? "#RESIZE_X" : "#RESIZE_Y", box, hit, axis, palette.corner);
+        if (!size)
+            continue;
+        resizing = true;
+
+        // all layouts, from the smallest to the largest along this axis
+        const bool parallel = axis == 1; // the value of palette.vertical for a palette that runs along this axis
+        float      closest  = FLT_MAX;
+        for (const auto &[v, columns] : {std::pair{parallel, 0}, std::pair{!parallel, 1}, std::pair{!parallel, 2},
+                                         std::pair{parallel, 2}, std::pair{parallel, 1}})
+            if (const float d = std::abs(palette_size(v, columns)[axis] - *size); d < closest)
+            {
+                closest          = d;
+                palette.vertical = v;
+                palette.columns  = columns;
+            }
+    }
+    return resizing;
+}
 } // namespace
 
 Box2f Toolbox::area_beside_palette(Box2f viewport) const
 {
-    const ImGuiWindow *w = ImGui::FindWindowByName("##ToolPalette");
-    if (!w || !palette.shown || palette.columns == 0)
+    const Palette &p = settled_palette;
+    if (!palette.shown || p.columns == 0)
         return viewport;
 
-    const int  axis   = palette.vertical ? 0 : 1;
-    const bool at_end = palette.corner & (axis + 1); // at the right or bottom edge
+    const int   axis   = p.vertical ? 0 : 1;
+    const bool  at_end = p.corner & (axis + 1); // at the right or bottom edge
+    const float size   = palette_size(p.vertical, p.columns)[axis];
     if (at_end)
-        viewport.max[axis] -= w->Size[axis];
+        viewport.max[axis] -= size;
     else
-        viewport.min[axis] += w->Size[axis];
+        viewport.min[axis] += size;
     return viewport;
 }
 
@@ -311,17 +431,13 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, bool over_
     // The size button and the menu change these partway through the frame, so we use one value for the whole frame.
     const bool vertical  = palette.vertical;
     const int  columns   = palette.columns;
-    const bool collapsed = columns == 0;
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, collapsed ? ImVec2(0.f, 0.f) : ImVec2(pad, pad));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(pad, pad));
     ImGui::PushStyleVar(ImGuiStyleVar_WindowMinSize, ImVec2(1.f, 1.f));
 
-    // Dear ImGui fits a window to its previous frame's contents. On the first collapsed frame those are the buttons, so
-    // we set the collapsed size ourselves. The title bar stays as long as a palette of one column is wide.
-    const float  bar_height = ImGui::GetFrameHeight();
-    const float  bar_length = ImGui::IconButtonSize().x + 2.f * pad;
-    const float2 bar_size   = oriented({bar_length, bar_height}, vertical);
-    if (collapsed)
-        ImGui::SetNextWindowSize(bar_size);
+    // AlwaysAutoResize would fit the window to its previous frame's contents, which is the wrong size on the first
+    // frame of a new layout.
+    const float bar_height = ImGui::GetFrameHeight();
+    ImGui::SetNextWindowSize(palette_size(vertical, columns));
 
     // A separator beside the viewport reacts a few pixels beyond its edges, where the palette would block it. We give
     // it the mouse in the palette's padding, but not over the buttons.
@@ -332,15 +448,15 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, bool over_
         over_separator && !palette.dragging && ImRect(lo, hi).Contains(mouse) && !buttons.Contains(mouse);
 
     // Dear ImGui has no title bar for a side, so we draw our own in both layouts. A window without a stock title bar
-    // can be dragged by any empty spot, our bar included. AlwaysAutoResize fits the window to its buttons. NoDocking is
-    // required because the app runs in ProvideFullScreenDockSpace mode, whose dockspace would otherwise dock the
-    // window. NoSavedSettings prevents a stale position in imgui.ini from overriding the anchoring above.
-    const bool open = ImGui::Begin(
-        "##ToolPalette", nullptr,
-        (yield ? ImGuiWindowFlags_NoMouseInputs : 0) | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoResize |
-            ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings |
-            ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_AlwaysAutoResize |
-            ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoBackground);
+    // can be dragged by any empty spot, our bar included. NoDocking is required because the app runs in
+    // ProvideFullScreenDockSpace mode, whose dockspace would otherwise dock the window. NoSavedSettings prevents a
+    // stale position in imgui.ini from overriding the anchoring above.
+    const bool open =
+        ImGui::Begin("##ToolPalette", nullptr,
+                     (yield ? ImGuiWindowFlags_NoMouseInputs : 0) | ImGuiWindowFlags_NoDocking |
+                         ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
+                         ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing |
+                         ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoBackground);
     ImGui::PopStyleVar(2);
 
     // We clip everything in the palette to the viewport, so that it is never drawn over the separators.
@@ -379,18 +495,16 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, bool over_
                                ImGui::GetColorU32(focused ? ImGuiCol_TitleBgActive : ImGuiCol_TitleBg),
                                w->WindowRounding, round);
     ImGui::PopClipRect();
+    // We add the handles before the size button, which covers most of a collapsed palette. Where two items overlap,
+    // Dear ImGui treats only the first one as hovered.
+    const bool resizing = !palette.dragging && draw_resize_handles(palette, vertical, box);
     draw_size_button(palette.columns, vertical, bar);
     ImGui::PopClipRect();
 
     ImGui::PushClipRect(viewport_min, viewport_min + viewport_size, true); // within the window's own clip rectangle
-    if (collapsed)
-        // Dear ImGui sizes the first expanded frame's window to fit this item, which keeps the window under the mouse
-        ImGui::Dummy(bar_size);
-    else if (open)
+    if (open && columns > 0)
     {
-        // We round the gap and the distance between buttons to whole pixels, as Dear ImGui does its own layout cursor
-        const float gap  = ImTrunc(ImGui::GetStyle().ItemInnerSpacing.x);
-        const float cell = ImTrunc(ImGui::IconButtonSize().x + gap);
+        const float gap = palette_gap(), cell = palette_cell();
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, gap)); // for the flyouts
 
         // The tool buttons fill the palette across, one or two at a time, and then along it. The color wells follow.
@@ -435,5 +549,7 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, bool over_
         const float2 rel    = center - viewport_min;
         palette.corner      = (rel.x > 0.5f * viewport_size.x ? 1 : 0) | (rel.y > 0.5f * viewport_size.y ? 2 : 0);
     }
+    else if (!resizing)
+        settled_palette = palette;
     ImGui::End();
 }

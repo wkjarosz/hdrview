@@ -50,7 +50,7 @@ SHARED_CONST int EDIT_SHIFT                = 10; ///< p0.xy: offset in samples; 
 SHARED_CONST int EDIT_REMAP                = 11; ///< p0: size, spread; m0: rotation; i0: src, dst, sampling, quality
 SHARED_CONST int EDIT_BUMP_NORMAL          = 12; ///< p0.xy: bump_normal()'s scale; i0.xy: border modes
 SHARED_CONST int EDIT_IRRADIANCE           = 13; ///< m0, m1, p0: coefficients; p1.xy: size; i0: mapping, slots shown
-SHARED_CONST int EDIT_GRADIENT             = 14; ///< p0: start, end; m0: the two colors; p1.xy: alpha slot, opacity; i0: type, clamp, smooth
+SHARED_CONST int EDIT_GRADIENT             = 14; ///< p0: start, end; m0: the two colors; m1: LMS to RGB; p1.xy: alpha slot, opacity; i0: type, ends, blend space
 SHARED_CONST int EDIT_BRUSH                = 15; ///< p0: center, size, hardness; p1: see brush_sample(); m0[0]: color; i0: mode, clone offset
 SHARED_CONST int EDIT_LINE                 = 16; ///< p0: start, end; p1: alpha slot, stroke, width, cap roundness; m0: fill, stroke
 
@@ -64,6 +64,11 @@ SHARED_CONST int BRUSH_CLONE               = 3; ///< Composite the pixels at an 
 SHARED_CONST int GRADIENT_LINEAR           = 0; ///< Along the line from start to end
 SHARED_CONST int GRADIENT_RADIAL           = 1; ///< Outward from the start, reaching 1 at the end's distance
 SHARED_CONST int GRADIENT_ANGLE            = 2; ///< Around the start, a full turn from the direction of the end
+
+// How a gradient's factor changes between its ends, and continues past them.
+SHARED_CONST int GRADIENT_CLAMP            = 0; ///< Linear between the ends, and constant past them
+SHARED_CONST int GRADIENT_EXTEND           = 1; ///< Linear everywhere
+SHARED_CONST int GRADIENT_EASE             = 2; ///< Perlin's smootherstep between the ends, and constant past them
 
 // The CURVE_ mode of brightness/contrast, in p1.x; the L*a*b* modes take m0 to XYZ, m1 back, and the white in p1.yzw.
 SHARED_CONST int CURVE_RGB                 = 0;
@@ -364,10 +369,9 @@ SHARED_FN vec4 edit_color(int op, vec4 c, vec4 p0, vec4 p1, mat3 m0, mat3 m1)
 
 /// The position of \p pixel along the gradient from \p start to \p end.
 /**
-    The factor is 0 at the start and 1 at the end, and extends beyond them unless \p clamped. With \p eased, we
-    apply Perlin's smootherstep, which also clamps.
+    The factor is 0 at the start and 1 at the end. \p ends is one of GRADIENT_CLAMP, GRADIENT_EXTEND and GRADIENT_EASE.
 */
-SHARED_FN float gradient_factor(int type, bool clamped, bool eased, vec2 start, vec2 end, vec2 pixel)
+SHARED_FN float gradient_factor(int type, int ends, vec2 start, vec2 end, vec2 pixel)
 {
     vec2  start_to_end   = end - start;
     vec2  start_to_pixel = pixel - start;
@@ -396,21 +400,20 @@ SHARED_FN float gradient_factor(int type, bool clamped, bool eased, vec2 start, 
         }
     }
 
-    if (clamped || eased)
+    if (ends != GRADIENT_EXTEND)
         factor = clamp(factor, 0.0f, 1.0f);
-    return eased ? factor * factor * factor * (factor * (factor * 6.0f - 15.0f) + 10.0f) : factor;
+    return ends == GRADIENT_EASE ? factor * factor * factor * (factor * (factor * 6.0f - 15.0f) + 10.0f) : factor;
 }
 
-/// Sample \p v of the subject's channel \p slot, with a gradient's color at \p factor composited over it.
+/// The color at \p factor along a gradient, for EDIT_FILL_BLEND to composite over the samples.
 /**
-    The color interpolates from \p from to \p to, both with straight alpha. We composite it over the sample as
-    EDIT_FILL_BLEND does, with its alpha scaled by \p opacity. \p alpha_slot is that op's p1.x.
+    We interpolate from \p from to \p to, both straight and in the BLEND_ space \p space, and convert the result to
+    linear with from_blend_space(). \p opacity scales its alpha.
 */
-SHARED_FN float gradient_sample(float v, int slot, float factor, vec4 from, vec4 to, float opacity, float alpha_slot)
+SHARED_FN vec4 gradient_color(float factor, vec4 from, vec4 to, int space, mat3 LMS_to_RGB, float opacity)
 {
-    vec4 c = from + (to - from) * factor;
-    return edit_sample(EDIT_FILL_BLEND, v, slot, vec4(c.x, c.y, c.z, c.w * opacity),
-                       vec4(alpha_slot, 0.0f, 0.0f, 0.0f));
+    vec4 c = from_blend_space(from + (to - from) * factor, space, LMS_to_RGB);
+    return vec4(c.x, c.y, c.z, c.w * opacity);
 }
 
 //

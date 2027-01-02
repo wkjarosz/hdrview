@@ -35,77 +35,33 @@ static float dither_quantize(float c, int levels, int2 p, float amount)
     return std::floor(std::clamp(ci + amount * d + 0.5f, 0.f, cmax)) / cmax;
 }
 
-/// Converts colors to and from the space in which we blend them.
-class Blender
+/// The transform to the blend space of \p desc's gradient.
+static BlendTransform blend_transform(const NewImage &desc)
 {
-public:
-    Blender(BlendSpace space, const Chromaticities &gamut) : m_space(space)
-    {
-        color_conversion_matrix(m_to_sRGB, gamut, Chromaticities{});
-        m_from_sRGB = la::inverse(m_to_sRGB);
-    }
-
-    float4 encode(const float4 &c) const
-    {
-        switch (m_space)
-        {
-        case BlendSpace_sRGB: return {linear_to_sRGB(c.xyz()), c.w};
-        case BlendSpace_Perceptual:
-        {
-            const float3 Lab = linear_sRGB_to_Oklab(la::mul(m_to_sRGB, c.xyz()));
-            return {Oklab_L_to_Lr(Lab.x), Lab.y, Lab.z, c.w};
-        }
-        case BlendSpace_Log:
-            return {la::apply([](float v) { return std::copysign(std::log2(1.f + std::abs(v) / k_log_offset), v); },
-                              c.xyz()),
-                    c.w};
-        default: return c;
-        }
-    }
-
-    /// Inverse of encode().
-    float4 decode(const float4 &c) const
-    {
-        switch (m_space)
-        {
-        case BlendSpace_sRGB: return {sRGB_to_linear(c.xyz()), c.w};
-        case BlendSpace_Perceptual:
-            return {la::mul(m_from_sRGB, Oklab_to_linear_sRGB({Oklab_Lr_to_L(c.x), c.y, c.z})), c.w};
-        case BlendSpace_Log:
-            return {la::apply([](float v) { return std::copysign(k_log_offset * (std::exp2(std::abs(v)) - 1.f), v); },
-                              c.xyz()),
-                    c.w};
-        default: return c;
-        }
-    }
-
-private:
-    /// We add this to a value before taking its logarithm, which would be infinite for black.
-    static constexpr float k_log_offset = 1.f / 1024.f;
-
-    BlendSpace m_space;
-    float3x3   m_to_sRGB{la::identity}, m_from_sRGB;
-};
+    float3x3 to_sRGB{la::identity};
+    color_conversion_matrix(to_sRGB, desc.gamut, Chromaticities{});
+    return {desc.blend_space, to_sRGB};
+}
 
 /// Return a function that computes the channels of a pixel of \p desc, before we premultiply them.
 static auto pixel_function(const NewImage &desc, const float3 &luminance_weights)
 {
     const auto to_channels = [gray = desc.channels == NewImageChannels_Gray, luminance_weights](const float4 &c)
     { return gray ? float4{float3{la::dot(luminance_weights, c.xyz())}, 1.f} : c; };
-    const Blender    blender(desc.blend_space, desc.gamut);
+    const auto       blend = blend_transform(desc);
     array<float4, 4> corners;
     for (size_t i = 0; i < 4; ++i)
         corners[i] =
-            blender.encode(float4{desc.corners[i].xyz() * std::pow(2.f, desc.corner_exposures[i]), desc.corners[i].w});
+            blend.encode(float4{desc.corners[i].xyz() * std::pow(2.f, desc.corner_exposures[i]), desc.corners[i].w});
 
-    return [desc, corners, blender, to_channels, color = to_channels(desc.color)](int2 p) -> float4
+    return [desc, corners, blend, to_channels, color = to_channels(desc.color)](int2 p) -> float4
     {
         switch (desc.pattern)
         {
         case NewImagePattern_Gradient:
         {
             const float2 uv = (float2(p) + 0.5f) / float2(desc.size);
-            float4       v  = to_channels(blender.decode(
+            float4       v  = to_channels(blend.decode(
                 la::lerp(la::lerp(corners[0], corners[1], uv.x), la::lerp(corners[2], corners[3], uv.x), uv.y)));
             if (desc.levels > 1)
                 for (int c = 0; c < 4; ++c) v[c] = dither_quantize(v[c], desc.levels, p, desc.dither);
@@ -162,12 +118,12 @@ void set_linear_gradient(NewImage &desc, const float4 &start, const float4 &end,
     const float2  direction{std::cos(angle), -std::sin(angle)}; // y points down
     const float2  size{desc.size};
     const float   length = la::dot(size, la::abs(direction)); // of the image along the direction
-    const Blender blender(desc.blend_space, desc.gamut);
-    const float4  a = blender.encode(start), b = blender.encode(end);
+    const auto    blend  = blend_transform(desc);
+    const float4  a = blend.encode(start), b = blend.encode(end);
     for (size_t i = 0; i < 4; ++i)
     {
         const float2 from_center = size * float2{i % 2 ? 0.5f : -0.5f, i / 2 ? 0.5f : -0.5f};
-        desc.corners[i]          = blender.decode(la::lerp(a, b, la::dot(from_center, direction) / length + 0.5f));
+        desc.corners[i]          = blend.decode(la::lerp(a, b, la::dot(from_center, direction) / length + 0.5f));
         desc.corner_exposures[i] = extract_exposure(desc.corners[i]);
     }
 }
@@ -323,8 +279,11 @@ void NewImageDialog::draw_gradient()
 
     ImGui::Combo("Blend in", &m_desc.blend_space,
                  "Linear light\0sRGB (most other apps)\0Perceptual\0Stops (logarithmic)\0");
-    ImGui::Tooltip("The space in which to blend the colors. Linear light mixes them as real light mixes, sRGB and "
-                   "perceptual blends look more even, and stops change the exposure at a constant rate.");
+    ImGui::OptionsTooltip("The space in which to blend the colors.",
+                          {{"Linear light", "mix the colors as light does"},
+                           {"sRGB", "blend the encoded values"},
+                           {"Perceptual", "make the change in color look even"},
+                           {"Stops (logarithmic)", "change the exposure at a constant rate"}});
 
     if (m_linear)
     {

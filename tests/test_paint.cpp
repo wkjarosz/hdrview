@@ -410,53 +410,50 @@ TEST_CASE("A gradient runs from 0 at its start to 1 at its end, along, around or
     for (int type : {GRADIENT_LINEAR, GRADIENT_RADIAL})
     {
         CAPTURE(type);
-        CHECK(gradient_factor(type, false, false, start, end, start) == 0.f);
-        CHECK(gradient_factor(type, false, false, start, end, end) == doctest::Approx(1.f));
-        CHECK(gradient_factor(type, false, false, start, end, mid) == doctest::Approx(0.5f));
+        CHECK(gradient_factor(type, GRADIENT_EXTEND, start, end, start) == 0.f);
+        CHECK(gradient_factor(type, GRADIENT_EXTEND, start, end, end) == doctest::Approx(1.f));
+        CHECK(gradient_factor(type, GRADIENT_EXTEND, start, end, mid) == doctest::Approx(0.5f));
         // twice as far as the end is twice along, unless clamped
-        CHECK(gradient_factor(type, false, false, start, end, past) == doctest::Approx(1.5f));
-        CHECK(gradient_factor(type, true, false, start, end, past) == 1.f);
+        CHECK(gradient_factor(type, GRADIENT_EXTEND, start, end, past) == doctest::Approx(1.5f));
+        CHECK(gradient_factor(type, GRADIENT_CLAMP, start, end, past) == 1.f);
         // easing does not change the ends or the middle, and lowers the value at a quarter
-        CHECK(gradient_factor(type, false, true, start, end, mid) == doctest::Approx(0.5f));
-        CHECK(gradient_factor(type, false, true, start, end, past) == 1.f);
-        CHECK(gradient_factor(type, false, true, start, end, float2{20.f, 20.f}) < 0.25f);
+        CHECK(gradient_factor(type, GRADIENT_EASE, start, end, mid) == doctest::Approx(0.5f));
+        CHECK(gradient_factor(type, GRADIENT_EASE, start, end, past) == 1.f);
+        CHECK(gradient_factor(type, GRADIENT_EASE, start, end, float2{20.f, 20.f}) < 0.25f);
     }
 
     // a linear gradient ignores how far a position is to the side, and goes negative behind the start
-    CHECK(gradient_factor(GRADIENT_LINEAR, false, false, start, end, float2{30.f, 99.f}) == doctest::Approx(0.5f));
-    CHECK(gradient_factor(GRADIENT_LINEAR, false, false, start, end, before) == doctest::Approx(-0.25f));
+    CHECK(gradient_factor(GRADIENT_LINEAR, GRADIENT_EXTEND, start, end, float2{30.f, 99.f}) == doctest::Approx(0.5f));
+    CHECK(gradient_factor(GRADIENT_LINEAR, GRADIENT_EXTEND, start, end, before) == doctest::Approx(-0.25f));
     // a radial one depends only on the distance from the start
-    CHECK(gradient_factor(GRADIENT_RADIAL, false, false, start, end, float2{10.f, 0.f}) == doctest::Approx(0.5f));
-    CHECK(gradient_factor(GRADIENT_RADIAL, false, false, start, end, before) == doctest::Approx(0.25f));
+    CHECK(gradient_factor(GRADIENT_RADIAL, GRADIENT_EXTEND, start, end, float2{10.f, 0.f}) == doctest::Approx(0.5f));
+    CHECK(gradient_factor(GRADIENT_RADIAL, GRADIENT_EXTEND, start, end, before) == doctest::Approx(0.25f));
 
     // an angle gradient goes once around the start, counterclockwise on screen (y down): 0.5 opposite the end,
     // 0.25 straight up, and 0.75 straight down
-    CHECK(gradient_factor(GRADIENT_ANGLE, false, false, start, end, before) == doctest::Approx(0.5f));
-    const float up   = gradient_factor(GRADIENT_ANGLE, false, false, start, end, float2{10.f, 0.f});
-    const float down = gradient_factor(GRADIENT_ANGLE, false, false, start, end, float2{10.f, 40.f});
+    CHECK(gradient_factor(GRADIENT_ANGLE, GRADIENT_EXTEND, start, end, before) == doctest::Approx(0.5f));
+    const float up   = gradient_factor(GRADIENT_ANGLE, GRADIENT_EXTEND, start, end, float2{10.f, 0.f});
+    const float down = gradient_factor(GRADIENT_ANGLE, GRADIENT_EXTEND, start, end, float2{10.f, 40.f});
     CHECK(up == doctest::Approx(0.25f));
     CHECK(down == doctest::Approx(0.75f));
     // On the ray through the end, where the turn completes, the value is 0.5, halfway between 1 and 0. One pixel
     // above the ray (y down) it is near 0, and one pixel below it is near 1.
-    CHECK(gradient_factor(GRADIENT_ANGLE, false, false, start, end, past) == doctest::Approx(0.5f));
-    CHECK(gradient_factor(GRADIENT_ANGLE, false, false, start, end, past - float2{0.f, 1.f}) < 0.01f);
-    CHECK(gradient_factor(GRADIENT_ANGLE, false, false, start, end, past + float2{0.f, 1.f}) > 0.99f);
+    CHECK(gradient_factor(GRADIENT_ANGLE, GRADIENT_EXTEND, start, end, past) == doctest::Approx(0.5f));
+    CHECK(gradient_factor(GRADIENT_ANGLE, GRADIENT_EXTEND, start, end, past - float2{0.f, 1.f}) < 0.01f);
+    CHECK(gradient_factor(GRADIENT_ANGLE, GRADIENT_EXTEND, start, end, past + float2{0.f, 1.f}) > 0.99f);
     // the distance from the start does not affect it
-    CHECK(gradient_factor(GRADIENT_ANGLE, false, false, start, end, float2{10.f, -500.f}) == doctest::Approx(up));
+    CHECK(gradient_factor(GRADIENT_ANGLE, GRADIENT_EXTEND, start, end, float2{10.f, -500.f}) == doctest::Approx(up));
 
-    // the color at a factor mixes the two colors and is composited over the sample by the opacity
-    const float4 from{1.f, 2.f, 3.f, 1.f}, to{5.f, 6.f, 7.f, 1.f};
-    for (int slot = 0; slot < 3; ++slot)
-    {
-        CHECK(gradient_sample(100.f, slot, 0.f, from, to, 1.f, -1.f) == from[slot]);
-        CHECK(gradient_sample(100.f, slot, 1.f, from, to, 1.f, -1.f) == to[slot]);
-        CHECK(gradient_sample(100.f, slot, 0.5f, from, to, 1.f, -1.f) == doctest::Approx(from[slot] + 2.f));
-        CHECK(gradient_sample(100.f, slot, 0.5f, from, to, 0.f, -1.f) == 100.f);
-        CHECK(gradient_sample(100.f, slot, 0.f, from, to, 0.25f, -1.f) == doctest::Approx(75.f + 0.25f * from[slot]));
-    }
+    // the color at a factor mixes the two colors, with its alpha scaled by the opacity
+    const float4 from{1.f, 2.f, 3.f, 1.f}, to{5.f, 6.f, 7.f, 0.f};
+    CHECK(gradient_color(0.f, from, to, BLEND_LINEAR, {}, 1.f) == from);
+    CHECK(gradient_color(1.f, from, to, BLEND_LINEAR, {}, 1.f) == to);
+    CHECK(gradient_color(0.25f, from, to, BLEND_LINEAR, {}, 0.5f) == float4(2.f, 3.f, 4.f, 0.375f));
+
     // over a premultiplied pixel, an opaque color leaves the alpha at 1 and a clear one leaves the pixel alone
-    CHECK(gradient_sample(0.5f, 3, 0.5f, from, to, 1.f, 3.f) == 1.f);
-    CHECK(gradient_sample(0.5f, 3, 0.5f, float4{1.f, 2.f, 3.f, 0.f}, float4{5.f, 6.f, 7.f, 0.f}, 1.f, 3.f) == 0.5f);
+    const float4 alpha_slot{3.f, 0.f, 0.f, 0.f};
+    CHECK(edit_sample(EDIT_FILL_BLEND, 0.5f, 3, from, alpha_slot) == 1.f);
+    CHECK(edit_sample(EDIT_FILL_BLEND, 0.5f, 3, to, alpha_slot) == 0.5f);
 }
 
 namespace

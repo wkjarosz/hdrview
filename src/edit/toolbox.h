@@ -38,6 +38,7 @@ struct Toolbox
     PaintColors              colors;       ///< The foreground and background colors the tools paint with
     std::vector<Measurement> measurements; ///< The ruler's measurements, listed after the watched pixels
     Palette                  palette;
+    Palette                  settled_palette; ///< A copy of \ref palette from before any drag or resize in progress
     /// Whether scrolling pans the view and Shift+scrolling zooms it.
     /**
         Otherwise, scrolling zooms and Shift+scrolling pans. A pinch zooms either way.
@@ -71,6 +72,10 @@ struct Toolbox
                       const std::function<void(MouseMode)> &button, const std::function<float4(float4)> &tonemap);
 
     /// Return the part of \p viewport beside the palette, or all of it if the palette is hidden or collapsed.
+    /**
+        While the user drags or resizes the palette, this is the area beside it before the drag, so that what is drawn
+        there does not move until the user releases the mouse.
+    */
     Box2f area_beside_palette(Box2f viewport) const;
 };
 
