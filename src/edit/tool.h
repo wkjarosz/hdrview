@@ -6,6 +6,7 @@
 
 #pragma once
 
+#include "colorspace.h"
 #include "edit/command.h"
 #include "edit/preview.h"
 #include "fwd.h"
@@ -86,7 +87,7 @@ struct ToolContext
 
     std::function<float2(float2)> pixel_at_app_pos; ///< The image position at a window position.
     std::function<float2(float2)> app_pos_at_pixel; ///< The window position where an image position is drawn.
-    std::function<float4(float4)> tonemap;          ///< An image value as the viewport would show it.
+    std::function<float4(float4)> tonemap;          ///< An image value as the viewport would show it, in linear light.
     /// Preview an edit in the viewport this frame, before the edit is applied; see EditPreview.
     std::function<void(const EditPreview &)> preview;
     /** \name Functions that zoom the view, with positions in window coordinates */
@@ -104,7 +105,7 @@ struct ToolContext
     /// The opaque Dear ImGui color in which the viewport would show \p color.
     ImU32 shown_color(const float4 &color) const
     {
-        const float4 c = tonemap(float4{color.x, color.y, color.z, 1.f});
+        const float4 c = linear_to_sRGB(tonemap(float4{color.x, color.y, color.z, 1.f}));
         return ImGui::ColorConvertFloat4ToU32(
             ImVec4(std::clamp(c.x, 0.f, 1.f), std::clamp(c.y, 0.f, 1.f), std::clamp(c.z, 0.f, 1.f), 1.f));
     }

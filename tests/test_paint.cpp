@@ -750,3 +750,11 @@ TEST_CASE("Rasterized text lies in the box set by its size and alignment, and sc
     CHECK(extent(ink(two)).max.y == box.max.y + 40);
 }
 #endif
+
+TEST_CASE("a tool shows a linear color with the sRGB encoding that Dear ImGui expects")
+{
+    ToolContext ctx;
+    ctx.tonemap = [](float4 v) { return v; };
+    // sRGB encodes the linear value 0.0331 as 0.2, and we clamp what Dear ImGui's 8 bits cannot represent
+    CHECK(ctx.shown_color({0.0331f, 0.f, 4.f, 0.f}) == IM_COL32(51, 0, 255, 255));
+}

@@ -6,6 +6,7 @@
 
 #include "edit/toolbox.h"
 
+#include "colorspace.h"
 #include "imgui_ext.h"
 #include "imgui_internal.h"
 
@@ -104,7 +105,8 @@ void draw_color_wells(PaintColors &colors, const std::function<float4(float4)> &
     auto well = [&tonemap, sw](const char *id, const char *name, float2 at, float4 &color, float &exposure)
     {
         // the color as the viewport would show it, with its exposure applied
-        const float4 t = tonemap(float4{float3{color.x, color.y, color.z} * std::pow(2.f, exposure), 1.f});
+        const float4 t =
+            linear_to_sRGB(tonemap(float4{float3{color.x, color.y, color.z} * std::pow(2.f, exposure), 1.f}));
         const ImVec4 shown(t.x, t.y, t.z, color.w);
 
         ImGui::ColorSwatchOptions options;
