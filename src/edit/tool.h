@@ -56,6 +56,9 @@ struct PaintColors
         std::swap(foreground, background);
         std::swap(foreground_exposure, background_exposure);
     }
+
+    /// Return to the defaults: opaque black over opaque white, without exposure.
+    void reset() { *this = PaintColors{}; }
 };
 
 /// A distance between two pixels, measured with the ruler and listed in the pixel inspector.

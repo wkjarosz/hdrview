@@ -1418,6 +1418,11 @@ void HDRViewApp::setup_actions(ImGuiKey modKey, const vector<DockableWindowExtra
 
         add(Action{{"Swap foreground and background colors"}, ICON_MY_SWAP, ImGuiKey_X, 0,
                    [this]() { m_toolbox.colors.swap(); }});
+        add(Action{{"Default foreground and background colors"},
+                   ICON_MY_RESET_SETTINGS,
+                   ImGuiKey_D,
+                   0,
+                   [this]() { m_toolbox.colors.reset(); }});
 
         // each tool's commands, which the command palette lists only while they apply
         for (const auto &tool : m_toolbox.tools)
