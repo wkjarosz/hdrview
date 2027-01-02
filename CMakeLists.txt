@@ -88,7 +88,9 @@ endif()
 # cmake-format: on
 
 # copy assets to the build directory
-set(MY_RESOURCE_FILES "assets/app_settings/icon.png" "assets/app_settings/icon-256.png")
+set(MY_RESOURCE_FILES "assets/app_settings/icon.png" "assets/app_settings/icon-256.png"
+                      "assets/app_settings/icon-320.png"
+)
 if(EMSCRIPTEN)
   file(
     GLOB_RECURSE ADDITIONAL_RESOURCE_FILES
@@ -1914,6 +1916,7 @@ set(HDRVIEW_SOURCES
     src/theme.cpp
     src/annotations.cpp
     src/vector_overlay.cpp
+    src/welcome.cpp
     ${EXTRA_SOURCES}
 )
 

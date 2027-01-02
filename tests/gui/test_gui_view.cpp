@@ -789,4 +789,91 @@ void RegisterTests_View(ImGuiTestEngine *engine)
         IM_CHECK(wants_text);
         IM_CHECK(typed);
     };
+
+    // without an image, the welcome screen is centered beside the tool palette, with its commands below the icon in a
+    // tall viewport and to the right of it in a wide one
+    t           = IM_REGISTER_TEST(engine, "view", "welcome_screen_layout");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        reset_images(ctx);
+        auto        &palette        = hdrview()->toolbox().palette;
+        const auto   palette_before = palette;
+        const ImVec2 size_before    = display_size();
+        palette.shown               = true;
+        palette.columns             = 1;
+
+        for (const bool wide : {false, true})
+        {
+            resize_display(ctx, wide ? ImVec2(1200.f, 420.f) : ImVec2(900.f, 800.f));
+            for (const bool vertical : {true, false})
+                for (const int corner : {0, 3})
+                {
+                    palette.vertical = vertical;
+                    palette.corner   = corner;
+                    ctx->Yield(4);
+
+                    const ImGuiWindow *w = ctx->WindowInfo("//##Welcome").Window;
+                    IM_CHECK_RETV(w != nullptr && w->Active && !w->DC.ChildWindows.empty(), );
+                    const ImRect title = w->DC.ChildWindows[0]->Rect(), welcome = w->Rect();
+                    const ImRect row = ctx->ItemInfo("//##Welcome/**/Open image...").RectFull;
+                    IM_CHECK(wide ? title.Max.x < row.Min.x : title.Max.y < row.Min.y);
+
+                    // the space on each side of the welcome screen, across the palette
+                    const int    axis = vertical ? 0 : 1;
+                    const ImRect bar  = ctx->WindowInfo("//##ToolPalette").Window->Rect();
+                    const float2 lo = hdrview()->app_pos_at_vp_pos(float2{0.f}), hi = lo + hdrview()->viewport_size();
+                    const float  before = welcome.Min[axis] - (corner == 0 ? bar.Max[axis] : lo[axis]);
+                    const float  after  = (corner == 0 ? hi[axis] : bar.Min[axis]) - welcome.Max[axis];
+                    IM_CHECK_GT(before, 0.f);
+                    IM_CHECK_LE(std::abs(before - after), 2.f);
+                }
+        }
+        palette = palette_before;
+        resize_display(ctx, size_before);
+    };
+
+    // a click on a command of the welcome screen runs it, and an open image hides the welcome screen
+    t           = IM_REGISTER_TEST(engine, "view", "welcome_screen_commands");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        IM_CHECK_RETV(load_fixture(ctx), ); // which also adds it to the recent files
+        const auto shown = [ctx]
+        {
+            const ImGuiWindow *w = ctx->WindowInfo("//##Welcome", ImGuiTestOpFlags_NoError).Window;
+            return w && w->Active;
+        };
+        IM_CHECK(!shown());
+        reset_images(ctx);
+        ctx->Yield(2);
+        IM_CHECK(shown());
+
+        const auto &popups = ImGui::GetCurrentContext()->OpenPopupStack;
+        // the background color applies only beside an image, so its menu does not open here
+        for (const float2 &at : {float2{0.5f, 0.5f}, float2{0.5f, 0.98f}})
+        {
+            ctx->MouseMoveToPos(hdrview()->app_pos_at_vp_pos(at * hdrview()->viewport_size()));
+            ctx->MouseClick(ImGuiMouseButton_Right);
+            ctx->Yield(2);
+            IM_CHECK_EQ(popups.Size, 0);
+        }
+
+        for (const char *name : {"Show help", "Command palette..."})
+        {
+            IM_CHECK_EQ(popups.Size, 0);
+            ctx->ItemClick((std::string("//##Welcome/**/") + name).c_str());
+            ctx->Yield(2);
+            IM_CHECK_EQ(popups.Size, 1);
+            *hdrview()->action(name).p_selected = false;
+            ctx->PopupCloseAll();
+            ctx->Yield(2);
+        }
+
+        ctx->ItemClick("//##Welcome/**/Open recent");
+        ctx->Yield(2);
+        IM_CHECK_EQ(popups.Size, 1);
+        ctx->KeyPress(ImGuiKey_Enter); // opens the most recent file, which the command palette lists first
+        IM_CHECK(wait_until(ctx, [] { return hdrview()->num_images() == 1; }));
+        ctx->Yield(2);
+        IM_CHECK(!shown());
+    };
 }

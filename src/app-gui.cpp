@@ -1191,7 +1191,7 @@ void HDRViewApp::draw_command_palette(bool &open)
             //      filename_input_last_used});
 
             ImCmd::SetNextCommandPaletteSearchBoxFocused();
-            ImCmd::SetNextCommandPaletteSearch("");
+            ImCmd::SetNextCommandPaletteSearch(m_palette_command.c_str());
         }
 
         bool prev_clicked = false, next_clicked = false, use_clicked = false, esc_clicked = false;
@@ -1245,7 +1245,12 @@ void HDRViewApp::draw_command_palette(bool &open)
         ImGui::PopStyleVar(3);
         ImGui::PopStyleColor();
 
-        if (!ImCmd::IsAnyItemSelected())
+        if (!m_palette_command.empty())
+        {
+            ImCmd::Submit(); // runs the first match, which is the command whose full name we searched for
+            m_palette_command.clear();
+        }
+        else if (!ImCmd::IsAnyItemSelected())
         {
             if (ImGui::Shortcut(ImGuiKey_UpArrow, ImGuiInputFlags_Repeat) || prev_clicked)
                 ImCmd::FocusPreviousItem();
@@ -1401,46 +1406,56 @@ void HDRViewApp::draw_about_dialog(bool &open)
 
         ImGui::Spacing();
 
-        if (ImGui::BeginTabBar("AboutTabBar", ImGuiTabBarFlags_DrawSelectedOverline))
+        // side by side, or below each other in a narrow window such as on a phone
+        const int columns = ImGui::GetContentRegionAvail().x > EmSize(33.f) ? 3 : 1;
+        if (ImGui::BeginTable("about_navigation", columns, ImGuiTableFlags_SizingStretchSame))
         {
-            if (ImGui::BeginTabItem("Keybindings", nullptr))
+            // with this padding, AlignTextToFramePadding() centers text beside the keys
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, EmToVec2(0.f, 0.25f));
+            const auto column = [this](const char *name, const function<void()> &draw_keys)
             {
-                ImVec2 child_size = ImVec2(0, EmSize(14.f));
-                ImGui::PushStyleColor(ImGuiCol_ChildBg, IM_COL32_BLACK_TRANS);
-                ImGui::BeginChild(ImGui::GetID("cfg_infos"), child_size, ImGuiChildFlags_AlwaysUseWindowPadding);
-
-                ImGui::PushTextWrapPos(0.f);
-
-                ImGui::Spacing();
-                ImGui::TextAligned2(0.5f, -FLT_MIN, "The main keyboard shortcut to remember is:");
-
-                ImGui::PushFont(font("mono regular"), ImGui::GetStyle().FontSizeBase * 30.f / 14.f);
-                ImGui::TextAligned2(0.5f, -FLT_MIN,
-                                    ImGui::GetKeyChordNameTranslated(action("Command palette...").chord));
+                ImGui::TableNextColumn();
+                ImGui::AlignTextToFramePadding(); // in every column, since a table reuses the previous one's offset
+                ImGui::PushFont(m_sans_bold, 0.f);
+                ImGui::TextAligned2(0.5f, -FLT_MIN, "%s", name);
                 ImGui::PopFont();
 
-                ImGui::TextUnformatted("This opens the command palette, which lists every available HDRView command "
-                                       "along with its keyboard shortcuts (if any).");
-                ImGui::Dummy(EmToVec2(1.f, 1.f));
+                // centered using the width that the keys had in the previous frame
+                float &width = *ImGui::GetStateStorage()->GetFloatRef(ImGui::GetID(name));
+                ImGui::AlignCursor(width, 0.5f);
+                ImGui::BeginGroup();
+                ImGui::AlignTextToFramePadding();
+                draw_keys();
+                ImGui::EndGroup();
+                width = ImGui::GetItemRectSize().x;
+            };
+            const float space  = ImGui::CalcTextSize(" ").x;
+            const auto  scroll = [space](bool with_shift, const string &after = "")
+            {
+                if (with_shift)
+                {
+                    ImGui::KeyCaps(ImGuiMod_Shift);
+                    ImGui::SameLine(0.f, space);
+                }
+                ImGui::TextUnformatted((with_shift ? "+ scroll" : "scroll") + after);
+            };
+            column("All commands", [this] { ImGui::KeyCaps(action("Command palette...").chord); });
+            column("Pan",
+                   [&]
+                   {
+                       ImGui::TextUnformatted("drag, or");
+                       ImGui::SameLine(0.f, space);
+                       scroll(!m_toolbox.scroll_pans);
+                   });
+            column("Zoom", [&] { scroll(m_toolbox.scroll_pans, k_reads_trackpad_pinch ? ", or pinch" : ""); });
+            ImGui::PopStyleVar();
+            ImGui::EndTable();
+        }
 
-                ImGui::TextUnformatted("Many commands and their keyboard shortcuts are also listed in the menu bar.");
+        ImGui::Spacing();
 
-                const bool pans = m_toolbox.scroll_pans;
-                ImGui::TextUnformatted(
-                    fmt::format("Additionally, left-click+drag or {} will pan the image view, and {}{} "
-                                "will zoom in and out. The zoom tool's options can swap the two kinds "
-                                "of scrolling.",
-                                pans ? "scrolling" : "Shift+scrolling", pans ? "Shift+scrolling" : "scrolling",
-                                k_reads_trackpad_pinch ? " or pinching" : ""));
-
-                ImGui::Spacing();
-                ImGui::PopTextWrapPos();
-
-                ImGui::EndChild();
-                ImGui::PopStyleColor();
-                ImGui::EndTabItem();
-            }
-
+        if (ImGui::BeginTabBar("AboutTabBar", ImGuiTabBarFlags_DrawSelectedOverline))
+        {
             if (ImGui::BeginTabItem("Credits"))
             {
                 ImVec2 child_size = ImVec2(0, EmSize(18.f));

@@ -12,6 +12,7 @@
 #include "imgui_internal.h"
 #include "new_image.h"
 #include "platform_utils.h"
+#include "welcome.h"
 #include <hello_imgui/dpi_aware.h>
 #include <hello_imgui/hello_imgui.h>
 #include <numeric>
@@ -72,8 +73,9 @@ static void draw_background_menu(const HDRViewApp &app, BackgroundMode &mode, fl
         const float2 pixel = app.pixel_at_vp_pos(mouse, display);
         return display.contains(pixel) || Box2f{img->data_window}.contains(pixel);
     };
-    if (ImGui::IsMouseReleased(ImGuiMouseButton_Right) && app.mouse_over_viewport() && !covered(app.current_image()) &&
-        !covered(app.reference_image()))
+    // Without an image, the viewport does not show the background color.
+    if (ImGui::IsMouseReleased(ImGuiMouseButton_Right) && app.mouse_over_viewport() && app.current_image() &&
+        !covered(app.current_image()) && !covered(app.reference_image()))
         ImGui::OpenPopup("##BackgroundMenu");
     if (!ImGui::BeginPopup("##BackgroundMenu"))
         return;
@@ -107,7 +109,7 @@ HDRViewApp::HDRViewApp(optional<float> force_exposure, optional<float> force_gam
     setup_persistence_callbacks(force_exposure, force_gamma, force_dither, force_apple_keys, force_verbosity);
     setup_imgui_style_callbacks();
     setup_frame_callbacks();
-    setup_dialogs(in_files);
+    setup_dialogs();
     setup_actions(window_setup.mod_key, window_setup.window_info);
 }
 
@@ -793,6 +795,9 @@ void HDRViewApp::setup_frame_callbacks()
         ToolContext ctx = tool_context();
         annotate_tool(m_toolbox).frame(ctx);
         draw_background_menu(*this, m_bg_mode, m_bg_color);
+        if (m_images.empty() && m_image_loader.num_pending_images() == 0)
+            draw_welcome_screen(m_toolbox.area_beside_palette(Box2f{m_viewport_min, m_viewport_min + m_viewport_size}),
+                                !m_image_loader.recent_files().empty());
 
         // recompute toolbar height in case the font size was changed
         // this is require because HelloImGui decided to specify toolbar sizes in Ems, but we want the padding and size
@@ -866,10 +871,9 @@ auto HDRViewApp::dialog(const string &title) -> PopupDialog &
     exit(EXIT_FAILURE);
 }
 
-void HDRViewApp::setup_dialogs(const vector<string> &in_files)
+void HDRViewApp::setup_dialogs()
 {
-    m_dialogs.push_back(
-        make_unique<PopupDialog>("About", [this](bool &open) { draw_about_dialog(open); }, in_files.empty()));
+    m_dialogs.push_back(make_unique<PopupDialog>("About", [this](bool &open) { draw_about_dialog(open); }));
     m_dialogs.push_back(
         make_unique<PopupDialog>("Command palette...", [this](bool &open) { draw_command_palette(open); }));
     m_dialogs.push_back(make_unique<PopupDialog>("New image...", [dialog = make_shared<NewImageDialog>()](bool &open)

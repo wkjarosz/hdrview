@@ -473,6 +473,12 @@ public:
     ImFont *font(const string &name) const;
 
     ImGui::Action &action(const string &name) { return m_actions[name]; }
+    /// Open the command palette with \p command already selected, e.g. "Open recent", so that it lists the choices.
+    void open_command_palette(const string &command)
+    {
+        m_palette_command                 = command;
+        dialog("Command palette...").open = true;
+    }
 
     /// The tools, the selected one, and the paint colors and measurements they share.
     Toolbox &toolbox() { return m_toolbox; }
@@ -751,7 +757,7 @@ private:
     /// Store user_settings() as a user pref in Hello ImGui's settings file.
     void            save_user_settings() const;
     void            setup_frame_callbacks();
-    void            setup_dialogs(const vector<string> &in_files);
+    void            setup_dialogs();
     void            setup_actions(ImGuiKey modKey, const vector<DockableWindowExtraInfo> &window_info);
 
     //-----------------------------------------------------------------------------
@@ -1037,15 +1043,13 @@ private:
     {
         string                      title;
         std::function<void(bool &)> draw;
-        bool                        open;
+        bool                        open = false;
 
-        PopupDialog(string title_, std::function<void(bool &)> draw_func, bool initially_open = false) :
-            title(std::move(title_)), draw(draw_func), open(initially_open)
-        {
-        }
+        PopupDialog(string title_, std::function<void(bool &)> draw_func) : title(std::move(title_)), draw(draw_func) {}
     };
     // Dispatched once per frame, in registration order (see setup_dialogs()), from ShowGui.
     vector<unique_ptr<PopupDialog>> m_dialogs;
+    string                          m_palette_command; ///< The command to run as the command palette opens, if any
     // Linear search by title; called only from user actions, not every frame.
     PopupDialog &dialog(const string &title);
 

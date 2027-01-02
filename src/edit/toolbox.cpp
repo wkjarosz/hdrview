@@ -257,6 +257,21 @@ void draw_size_button(int &columns, bool vertical, const ImRect &bar)
 }
 } // namespace
 
+Box2f Toolbox::area_beside_palette(Box2f viewport) const
+{
+    const ImGuiWindow *w = ImGui::FindWindowByName("##ToolPalette");
+    if (!w || !palette.shown || palette.columns == 0)
+        return viewport;
+
+    const int  axis   = palette.vertical ? 0 : 1;
+    const bool at_end = palette.corner & (axis + 1); // at the right or bottom edge
+    if (at_end)
+        viewport.max[axis] -= w->Size[axis];
+    else
+        viewport.min[axis] += w->Size[axis];
+    return viewport;
+}
+
 void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, bool over_separator,
                            const std::function<void(MouseMode)> &button, const std::function<float4(float4)> &tonemap)
 {

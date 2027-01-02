@@ -69,6 +69,9 @@ struct Toolbox
     */
     void draw_palette(float2 viewport_min, float2 viewport_size, bool over_separator,
                       const std::function<void(MouseMode)> &button, const std::function<float4(float4)> &tonemap);
+
+    /// Return the part of \p viewport beside the palette, or all of it if the palette is hidden or collapsed.
+    Box2f area_beside_palette(Box2f viewport) const;
 };
 
 /// Whether Space is held for panning, which overrides the selected tool.

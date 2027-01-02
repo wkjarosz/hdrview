@@ -561,6 +561,12 @@ void HyperlinkText(const char *label, const char *url = nullptr);
 
 // Like ImGui::GetKeyChordName, but returns the translated name of the key chord.
 const char *GetKeyChordNameTranslated(ImGuiKeyChord key_chord);
+
+/// Draw each key of a chord in a rounded box, as on a keyboard, aligned horizontally within the available width.
+/**
+    On macOS, we draw the modifier keys as icons, in the order that macOS lists them in menus.
+*/
+void KeyCaps(ImGuiKeyChord key_chord, float align_x = 0.f);
 // Used for global key chords, e.g. for menu shortcuts.
 bool GlobalShortcut(const ImGuiKeyChord &chord, ImGuiInputFlags flags = 0);
 
