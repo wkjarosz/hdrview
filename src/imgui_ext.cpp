@@ -446,27 +446,66 @@ bool IconButton(const char *icon, bool *v, const ImVec2 &size)
     return ret;
 }
 
+bool ChoiceButtons(const char *id, int &current, std::initializer_list<Choice> choices, float width)
+{
+    // The buttons share the borders between them, or have a thin gap between them in a theme without borders. Only the
+    // row's outer corners are rounded.
+    const ImGuiStyle &style   = ImGui::GetStyle();
+    const float       overlap = style.FrameBorderSize > 0.f ? style.FrameBorderSize : -1.f;
+    const int         n       = int(choices.size());
+    const int         before  = current;
+
+    float padding = 2.f * style.FramePadding.x;
+    if (width > 0.f)
+    {
+        float text = 0.f;
+        for (const Choice &c : choices) text += ImGui::CalcTextSize(c.label, nullptr, true).x;
+        padding = (width + float(n - 1) * overlap - text) / float(n);
+    }
+
+    ImGui::PushID(id);
+    ImDrawList *draw_list = ImGui::GetWindowDrawList();
+    const float left      = ImGui::GetCursorPosX();
+    float       x         = 0.f; // the left edge of the next button, relative to the row's
+    for (int i = 0; i < n; ++i)
+    {
+        const Choice &c     = choices.begin()[i];
+        const float   right = x + ImGui::CalcTextSize(c.label, nullptr, true).x + padding;
+        if (i > 0)
+        {
+            ImGui::SameLine(0.f, 0.f);
+            ImGui::SetCursorPosX(left + std::round(x));
+        }
+
+        const ImDrawFlags corners = (i == 0 ? ImDrawFlags_RoundLeft : 0) | (i == n - 1 ? ImDrawFlags_RoundRight : 0);
+        bool              on      = before == i;
+        const float       w       = std::round(right) - std::round(x);
+        draw_list->PushDrawFlag(corners ? corners : ImDrawFlags_RoundNone, true);
+        // A frame's translucent bevel extends one pixel past its right edge, where the next button draws its own, so we
+        // clip every button but the last there.
+        ImVec2 clip_max = draw_list->GetClipRectMax();
+        if (i < n - 1)
+            clip_max.x = ImGui::GetCursorScreenPos().x + w;
+        draw_list->PushClipRect(draw_list->GetClipRectMin(), clip_max, true);
+        if (ImGui::IconButton(c.label, &on, ImVec2(w, -1.f)))
+            current = i;
+        draw_list->PopClipRect();
+        draw_list->PopDrawFlag();
+        if (c.tooltip)
+            ImGui::Tooltip(c.tooltip);
+        x = right - overlap;
+    }
+    ImGui::PopID();
+    return current != before;
+}
+
 bool IconSwitch(const char *id, bool &second, const char *const (&icons)[2], const char *const (&tooltips)[2])
 {
-    const bool  before    = second;
-    ImDrawList *draw_list = ImGui::GetWindowDrawList();
-    for (bool is_second : {false, true})
-    {
-        // the buttons share the border between them, and only the pair's outer corners are rounded
-        if (is_second)
-        {
-            // SameLine() takes a negative spacing to mean the default, so we move the cursor back instead
-            ImGui::SameLine(0.f, 0.f);
-            ImGui::SetCursorPosX(ImGui::GetCursorPosX() - ImGui::GetStyle().FrameBorderSize);
-        }
-        bool on = before == is_second;
-        draw_list->PushDrawFlag(is_second ? ImDrawFlags_RoundRight : ImDrawFlags_RoundLeft, true);
-        if (ImGui::IconButton(fmt::format("{}##{}{}", icons[is_second], id, int(is_second)).c_str(), &on))
-            second = is_second;
-        draw_list->PopDrawFlag();
-        ImGui::Tooltip(tooltips[is_second]);
-    }
-    return second != before;
+    int        current = second ? 1 : 0;
+    const bool changed = ChoiceButtons(id, current, {{icons[0], tooltips[0]}, {icons[1], tooltips[1]}},
+                                       2.f * IconButtonSize().x - ImGui::GetStyle().FrameBorderSize);
+    second             = current == 1;
+    return changed;
 }
 
 bool FlatButton(const char *label, bool active, const ImVec2 &size)

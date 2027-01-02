@@ -733,7 +733,7 @@ void RegisterTests_Dialogs(ImGuiTestEngine *engine)
             [ctx]
             {
                 ctx->ComboClick("Preset/Square (512 x 512)");
-                ctx->ComboClick("Channels/RGB");
+                ctx->ItemClick("Channels/RGB");
                 ctx->ComboClick("Fill/Foreground color");
                 ctx->ComboClick("Color gamut/ACEScg AP1");
             });
@@ -774,7 +774,7 @@ void RegisterTests_Dialogs(ImGuiTestEngine *engine)
             [ctx]
             {
                 ctx->ComboClick("Fill/Gradient");
-                ctx->ComboClick("Gradient/Linear");
+                ctx->ItemClick("Gradient/Linear");
             });
         const float3 left{4.f, 2.f, 0.f}, right{1.f};
         IM_CHECK_LT(la::maxelem(la::abs(pixel({0, 0}).xyz() - left)), 0.01f);
@@ -785,12 +785,12 @@ void RegisterTests_Dialogs(ImGuiTestEngine *engine)
             [ctx]
             {
                 ctx->ItemClick(ICON_MY_FLIP_HORIZ "##Swap");
-                ctx->ComboClick("Gradient/Four corners");
+                ctx->ItemClick("Gradient/Four corners");
             });
         IM_CHECK_LT(la::maxelem(la::abs(pixel({0, 0}).xyz() - right)), 0.01f);
         IM_CHECK_LT(la::maxelem(la::abs(pixel({511, 511}).xyz() - left)), 0.01f);
         // one stop above 1 is halfway from 1 to 4
-        create([ctx] { ctx->ComboClick("Blend in/Stops (logarithmic)"); });
+        create([ctx] { ctx->ItemClick("Blend in/Log"); });
         IM_CHECK_LT(std::abs(pixel({255, 255}).x - 2.f), 0.02f);
 
         // the fields of a custom color and its picker, which has an exposure, edit the same values
@@ -820,7 +820,7 @@ void RegisterTests_Dialogs(ImGuiTestEngine *engine)
             {
                 ctx->ComboClick("Preset/Clipboard image");
                 ctx->Yield(2);
-                ctx->ComboClick("Channels/RGBA"); // back to the defaults, since the dialog remembers these two
+                ctx->ItemClick("Channels/RGBA"); // back to the defaults, since the dialog remembers these two
                 ctx->ComboClick("Fill/White");
             });
         IM_CHECK(app->current_image()->size() == int2(17, 11));

@@ -793,8 +793,8 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             IM_CHECK(approx(app->pixel_at_app_pos(at), pinned, 1e-2f));
         }
 
-        const std::string scrub  = "//##Top_2123243/" + std::string(ICON_MY_SCRUB) + "##Drag0";
-        const std::string region = "//##Top_2123243/" + std::string(ICON_MY_SELECT) + "##Drag1";
+        const std::string scrub  = "//##Top_2123243/Drag/" + std::string(ICON_MY_SCRUB);
+        const std::string region = "//##Top_2123243/Drag/" + std::string(ICON_MY_SELECT);
         // the two halves of the switch meet, sharing at most a border
         const float gap = ctx->ItemInfo(region.c_str()).RectFull.Min.x - ctx->ItemInfo(scrub.c_str()).RectFull.Max.x;
         IM_CHECK_LE(gap, 0.f);

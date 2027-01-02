@@ -117,13 +117,24 @@ void IgnoreContentWidth();
 /// A square button that shows an icon; with \p v, a toggle, filled with ImGuiCol_ButtonActive while it is on.
 bool   IconButton(const char *icon, bool *v = nullptr, const ImVec2 &size = ImVec2(-1, -1));
 
-/// Two touching icon buttons that together form a switch: \p second is whether the second one is on.
+/// An option of ChoiceButtons().
+struct Choice
+{
+    const char *label;             ///< The text or icon on the button
+    const char *tooltip = nullptr; ///< The button's tooltip, or null for none
+};
+
+/// A row of touching buttons for selecting one of several options; the button of option \p current is on.
 /**
-    \param id       Distinguishes the pair; the buttons' labels are their icons followed by "##", \p id, and 0 or 1
-    \param icons    The buttons' icons
-    \param tooltips The buttons' tooltips
-    \return         Whether the user changed \p second
+    \param id      Scopes the IDs of the buttons, which are their labels
+    \param current The index of the selected option
+    \param choices The options, from left to right
+    \param width   The width of the row, or 0 to fit the labels. All labels get the same padding.
+    \return        Whether the user changed \p current
 */
+bool ChoiceButtons(const char *id, int &current, std::initializer_list<Choice> choices, float width = 0.f);
+
+/// ChoiceButtons() for two icons, as wide as two icon buttons: \p second is whether the second one is on.
 bool IconSwitch(const char *id, bool &second, const char *const (&icons)[2], const char *const (&tooltips)[2]);
 
 // A button with no background or border at rest (only a hover and press highlight), sized to fit its label
