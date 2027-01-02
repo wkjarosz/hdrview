@@ -516,10 +516,11 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
         p.peak_source = (PeakSource)peak;
         edited        = true;
     }
-    ImGui::Tooltip("Where the peak comes from.\n\n"
-                   "Auto: the file's metadata if it matches the pixels, else measured.\n"
-                   "Metadata: MaxCLL, else the mastering display's peak.\n"
-                   "Measured: the brightest pixels, ignoring outliers.");
+    ImGui::OptionsTooltip("Where the peak comes from.",
+                          {{"Auto", "the file's metadata if it matches the pixels, else measured"},
+                           {"Metadata", "MaxCLL, else the mastering display's peak"},
+                           {"Measured", "the brightest pixels, ignoring outliers"},
+                           {"Custom", "the value set at right"}});
     ImGui::SameLine(0.f, inner);
     const bool  rolls       = r.has_peak && r.peak > r.ceiling;
     const float knee        = shader::rolloff_knee(r.ceiling, r.has_peak, r.peak);
@@ -528,9 +529,9 @@ void HDRViewApp::draw_highlight_settings(bool in_panel)
     ImGui::SetNextItemWidth(value_width);
     if (ImGui::SliderFloat2("Knee, peak", knee_peak, bottom, top, "%.1f", ImGuiSliderFlags_AlwaysClamp))
         set_custom_peak(knee_peak[0] != shown_knee ? peak_from_knee(knee_peak[0]) : knee_peak[1]);
-    ImGui::Tooltip(
-        "In stops above SDR white. Knee: where compression starts. Peak: what lands on the ceiling; anything "
-        "brighter clips. Moving either makes the peak a custom one.");
+    ImGui::OptionsTooltip("Both are in stops above SDR white. Moving either one sets a custom peak.",
+                          {{"Knee", "where compression starts"},
+                           {"Peak", "the brightness that we compress to the ceiling; anything brighter clips"}});
     ImGui::PopID();
     info_text(!r.has_peak ? r.peak_note
               : rolls ? fmt::format("knee {:.2g}x, peak {:.3g}x SDR white; {}", std::exp2(knee), std::exp2(r.peak),

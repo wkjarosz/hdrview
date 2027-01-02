@@ -871,6 +871,10 @@ inline bool Combo(const std::string &property_name, int *current_item, const cha
         tooltip);
 }
 
+/// A dropdown of \p options, given as names and descriptions, which the tooltip lists as OptionsTooltip() does.
+bool Combo(const std::string &property_name, int *current_item,
+           std::initializer_list<std::pair<const char *, const char *>> options, const std::string &tooltip);
+
 inline bool ColorEdit3(const std::string &property_name, float col[3], ImGuiColorEditFlags flags = 0,
                        const std::string &tooltip = {})
 {

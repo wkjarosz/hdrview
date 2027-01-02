@@ -429,9 +429,8 @@ void Image::draw_histogram()
     ImGui::SetNextItemWidth(combo_width);
     ImGui::Combo("##Y-axis type", &hdrview()->histogram_y_scale(), "Linear\0Log\0\0");
     ImGui::EndGroup();
-    ImGui::Tooltip("Set the Y-axis scale type.\n\n"
-                   "Linear: linear scale.\n"
-                   "Log: logarithmic scale.");
+    ImGui::OptionsTooltip("The scale of the Y axis.", {{"Linear", "proportional to the number of pixels"},
+                                                       {"Log", "the logarithm of the number of pixels"}});
     ImGui::SameLine();
 
     ImGui::BeginGroup();
@@ -441,11 +440,11 @@ void Image::draw_histogram()
     ImGui::SetNextItemWidth(combo_width);
     ImGui::Combo("##X-axis type", &hdrview()->histogram_x_scale(), "Linear\0sRGB\0Asinh\0\0");
     ImGui::EndGroup();
-    ImGui::Tooltip("Set the X-axis scale type.\n\n"
-                   "Linear: linear scale.\n"
-                   "sRGB: sRGB gamma curve.\n"
-                   "Asinh: a log-like scale that smoothly handles the transition from negative to "
-                   "positive values. Useful for high dynamic range values.");
+    ImGui::OptionsTooltip(
+        "The scale of the X axis.",
+        {{"Linear", "proportional to the pixel value"},
+         {"sRGB", "the pixel value encoded with the sRGB transfer function"},
+         {"Asinh", "nearly logarithmic, but smooth through zero to negative values (useful for HDR images)"}});
     ImGui::SameLine();
 
     if (ImGui::IconButton(plot_cond == ImPlotCond_Always ? ICON_MY_FIT_AXES : ICON_MY_MANUAL_AXES))

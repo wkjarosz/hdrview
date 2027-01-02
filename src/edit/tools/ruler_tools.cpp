@@ -546,25 +546,24 @@ public:
         ctx.icon(m_info.icon.c_str());
         combo("##GradientType", "The shape of the gradient.", m_type, m_type,
               {{"Linear gradient", "along the line from the start to the end"},
-               {"Radial gradient", "outward from the start, in circles"},
-               {"Angle gradient", "around the start, a full turn from the direction of the end"}});
+               {"Radial gradient", "in circles outward from the start"},
+               {"Angle gradient", "one counterclockwise turn around the start, beginning at the line"}});
         ImGui::SameLine();
 
         const BlendSpace space = blend_space(ctx.edit.image.get());
         combo("##GradientBlendSpace", "The space in which to blend the two colors.", m_blend_space, space,
-              {{"Linear light", "mix the colors as real light mixes"},
+              {{"Linear light", "mix the colors as light does"},
                {"sRGB", "blend the encoded values, as most other apps do"},
-               {"Perceptual", "change the color evenly to the eye. Requires an RGB image."},
+               {"Perceptual", "make the change in color look even (RGB channels only)"},
                {"Stops (logarithmic)", "change the exposure at a constant rate"}},
               is_color(ctx.edit.image.get()) ? -1 : int(BlendSpace_Perceptual));
         ImGui::SameLine();
 
         percent_slider("##GradientOpacity", "Opacity:", m_opacity, "How much the gradient covers the image.");
         combo("##GradientEnds", "How the colors blend between the ends and continue past them.", m_ends, ends(space),
-              {{"Clamp", "blend linearly, and keep the end colors past the ends"},
-               {"Extend", "blend linearly, and extend the blend linearly past the ends. Not available for perceptual "
-                          "or logarithmic blends."},
-               {"Ease in/out", "start and stop the blend gradually, and keep the end colors past the ends"}},
+              {{"Clamp", "blend linearly, with constant colors past the ends"},
+               {"Extend", "continue the linear blend past the ends (not for perceptual or logarithmic blends)"},
+               {"Ease in/out", "start and stop the blend gradually, with constant colors past the ends"}},
               can_extend(space) ? -1 : shader::GRADIENT_EXTEND);
         ImGui::SameLine();
         draw_apply_options(ctx);
@@ -648,11 +647,11 @@ protected:
     float4 end_color(const ToolContext &ctx, bool end) const override { return ctx.colors->exposed(end); }
 
 private:
-    /// Whether \p img's selected group is a color, which a perceptual blend requires.
+    /// Whether \p img's selected group has RGB channels, so that we can blend it perceptually.
     static bool is_color(const Image *img)
     { return img && group_is_rgb(img->groups[img->active_group_index(Target_Primary)].type); }
 
-    /// The space we blend in: linear light instead of a perceptual blend if \p img's selected group is not a color.
+    /// The space we blend in: linear light instead of a perceptual blend if \p img's selected group is not RGB.
     BlendSpace blend_space(const Image *img) const
     { return m_blend_space == BlendSpace_Perceptual && !is_color(img) ? int(BlendSpace_Linear) : m_blend_space; }
 

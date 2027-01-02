@@ -279,8 +279,11 @@ void NewImageDialog::draw_gradient()
 
     ImGui::Combo("Blend in", &m_desc.blend_space,
                  "Linear light\0sRGB (most other apps)\0Perceptual\0Stops (logarithmic)\0");
-    ImGui::Tooltip("The space in which to blend the colors. Linear light mixes them as real light mixes, sRGB and "
-                   "perceptual blends look more even, and stops change the exposure at a constant rate.");
+    ImGui::OptionsTooltip("The space in which to blend the colors.",
+                          {{"Linear light", "mix the colors as light does"},
+                           {"sRGB", "blend the encoded values"},
+                           {"Perceptual", "make the change in color look even"},
+                           {"Stops (logarithmic)", "change the exposure at a constant rate"}});
 
     if (m_linear)
     {

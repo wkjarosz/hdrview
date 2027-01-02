@@ -438,6 +438,7 @@ public:
         ImGui::CompactCheckbox("Clip to SDR", &m_clip);
         ImGui::Tooltip("Clip what the curve gives to [0, 1], as an SDR image holds it.");
 
+        ImGui::BeginGroup(); // for the tooltip
         // align the label with the radio buttons beside it
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Adjust");
@@ -447,9 +448,11 @@ public:
             ImGui::SameLine();
             ImGui::CompactRadioButton(names[i], &m_mode, i);
         }
-        ImGui::Tooltip("RGB moves the three channels alike, which shifts saturation along with everything "
-                       "else. The other two work in L*a*b*, where lightness and color are separate: one "
-                       "changes how light the image is and leaves its colors, the other does the reverse.");
+        ImGui::EndGroup();
+        ImGui::OptionsTooltip("What the curve changes.",
+                              {{"RGB", "each of the three channels, and with them the saturation"},
+                               {"Lightness", "the lightness in L*a*b*, but not the colors"},
+                               {"Chromaticity", "the colors in L*a*b*, but not the lightness"}});
     }
 
     std::optional<PointEdit> point_edit(const EditContext &ctx) const override

@@ -545,8 +545,8 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                 ctx->ItemClick("//##Top_2123243/Auto-apply");
                 IM_CHECK(holds(float2{0.7f}, colors.exposed(true)));
 
-                // Halfway from black to white is a different value in each blend space: sRGB encodes it as 0.5, and
-                // Ottosson gives 50% lightness. Only linear light and sRGB can extend the blend past its end.
+                // Halfway from black to white is 0.5 in linear light, the value that sRGB encodes as 0.5, or the one
+                // Ottosson gives for 50% lightness. Only linear light and sRGB can extend the blend past its end.
                 app->toolbox().colors   = PaintColors{};
                 const auto check_middle = [&](BlendSpace space, float middle, bool extends)
                 {

@@ -1251,11 +1251,11 @@ JXLSaveOptions *jxl_parameters_gui(SaveContext &ctx)
     {
         if (ctx.rendition)
             ImGui::PE::Combo(
-                "Gain map", &s_opts.gain_map, "None\0SDR base\0HDR base\0", 3,
-                "Write both renditions of the view, the SDR one and the HDR one, as an image and a gain map "
-                "between them.\n\nSDR base: the image is the SDR rendition, which the map brightens on an "
-                "HDR display.\nHDR base: the image is the HDR rendition, which the map darkens on an SDR "
-                "display.");
+                "Gain map", &s_opts.gain_map,
+                {{"None", "write only the image"},
+                 {"SDR base", "write the SDR rendition, which the map brightens on an HDR display"},
+                 {"HDR base", "write the HDR rendition, which the map darkens on an SDR display"}},
+                "Whether to write a gain map, which converts between the SDR and HDR renditions of the view.");
 
         ImGui::PE::Entry(
             "Transfer function",
