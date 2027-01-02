@@ -245,6 +245,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             }
 
             check_color_buttons();
+            const float2 wide{w->Size};
 
             // the next click leaves only the title bar, and every frame until then shows the wide palette unchanged
             frames.clear();
@@ -280,6 +281,33 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             {
                 float2 frac{(corner & 1) ? 0.8f : 0.2f, (corner & 2) ? 0.8f : 0.2f};
                 drag_palette_to(ctx, vp_min + frac * vp_size);
+
+                // The user can reach every layout by dragging an edge that faces away from the corner. The layouts of
+                // the other orientation are the transposes of these. We grab the edge from just outside the palette.
+                // The position checks below also verify that the palette is still in its corner.
+                const auto drag_edge = [&](int axis, float size)
+                {
+                    const ImRect box    = w->Rect();
+                    const bool   at_min = corner & (axis + 1);
+                    float2       from{box.GetCenter()};
+                    from[axis] = at_min ? box.Min[axis] - 2.f : box.Max[axis] + 2.f;
+                    float2 to  = from;
+                    to[axis]   = at_min ? box.Max[axis] - size : box.Min[axis] + size;
+                    drag(ctx, from, to - from);
+                    ctx->Yield(3);
+                    return float2{w->Size};
+                };
+                const float2 wide_flipped{wide.y, wide.x}, narrow_flipped{narrow.y, narrow.x};
+                frames.clear();
+                recording = true;
+                IM_CHECK(drag_edge(across, wide[across]) == wide);
+                IM_CHECK(drag_edge(across, wide[along]) == wide_flipped);
+                IM_CHECK(drag_edge(across, narrow[along]) == narrow_flipped);
+                IM_CHECK_EQ(drag_edge(across, palette_bar())[across], palette_bar());
+                IM_CHECK(drag_edge(across, narrow[across]) == narrow);
+                recording = false;
+                // the window fits its contents on every frame, including the first one of each layout
+                for (const float3 &frame : frames) IM_CHECK_LE(frame.z, frame.y);
 
                 const float2 lo = float2{w->Pos} - vp_min, hi = lo + float2{w->Size};
                 IM_CHECK_EQ(palette.corner, corner);

@@ -723,7 +723,6 @@ void RegisterTests_View(ImGuiTestEngine *engine)
         const auto   palette_before = palette;
         const ImVec2 size_before    = display_size();
         palette.shown               = true;
-        palette.columns             = 1;
 
         for (const bool wide : {false, true})
         {
@@ -733,6 +732,7 @@ void RegisterTests_View(ImGuiTestEngine *engine)
                 {
                     palette.vertical = vertical;
                     palette.corner   = corner;
+                    palette.columns  = 1;
                     ctx->Yield(4);
 
                     const ImGuiWindow *w = ctx->WindowInfo("//##Welcome").Window;
@@ -749,6 +749,20 @@ void RegisterTests_View(ImGuiTestEngine *engine)
                     const float  after  = (corner == 0 ? hi[axis] : bar.Min[axis]) - welcome.Max[axis];
                     IM_CHECK_GT(before, 0.f);
                     IM_CHECK_LE(std::abs(before - after), 2.f);
+
+                    // the welcome screen does not move until the user releases the edge of the palette
+                    float2 mouse{bar.GetCenter()};
+                    mouse[axis] = corner == 0 ? bar.Max[axis] : bar.Min[axis];
+                    ctx->MouseMoveToPos(mouse);
+                    ctx->MouseDown(ImGuiMouseButton_Left);
+                    mouse[axis] += (corner == 0 ? 1.f : -1.f) * bar.GetSize()[axis];
+                    ctx->MouseMoveToPos(mouse);
+                    ctx->Yield(4);
+                    IM_CHECK_EQ(palette.columns, 2);
+                    IM_CHECK(float2{w->Pos} == float2{welcome.Min});
+                    ctx->MouseUp(ImGuiMouseButton_Left);
+                    ctx->Yield(4);
+                    IM_CHECK(float2{w->Pos} != float2{welcome.Min});
                 }
         }
         palette = palette_before;
