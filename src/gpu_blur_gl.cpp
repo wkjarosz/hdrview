@@ -190,8 +190,8 @@ std::string gpu_blur(const std::array<Array2Df, 4> &src, const std::vector<float
         wait();
         times.blur = timer.elapsed();
 
-        timer.reset();
         std::vector<float> rgba(size_t(size.x) * size_t(size.y) * 4);
+        timer.reset();
         glReadPixels(0, 0, size.x, size.y, GL_RGBA, GL_FLOAT, rgba.data());
         times.read = timer.elapsed();
 

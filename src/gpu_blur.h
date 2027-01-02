@@ -44,7 +44,7 @@ std::string gpu_name();
 /// Run the benchmark when the user requested it, and show its results in a window.
 /**
     We start it on the desktop if the environment variable HDRVIEW_GPU_BENCH is set, and then quit once it is done. On
-    the web, we start it if the page's address contains "gpubench".
+    the web, we start it if the page's address ends in "#gpubench".
 */
 void gpu_blur_benchmark_frame();
 
