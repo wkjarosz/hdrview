@@ -108,9 +108,7 @@ void size_fields(int2 *size, SizeUnits *units, bool *locked, int2 original, int 
     const float field  = 9.f * HelloImGui::EmSize();
     const int2  before = *size;
 
-    ImGui::SetNextItemWidth(field);
-    ImGui::Combo("Units", units, "Pixels\0Percent\0");
-    ImGui::Tooltip("Drag either field to sweep the size; ctrl-click one to type an exact value.");
+    ImGui::ChoiceButtons("Units", *units, {{"Pixels"}, {"Percent"}}, field);
 
     // the extent of the two rows, so that we can place the bracket beside the wider one
     ImGui::RowSpan rows;
@@ -119,6 +117,7 @@ void size_fields(int2 *size, SizeUnits *units, bool *locked, int2 original, int 
     {
         ImGui::SetNextItemWidth(field);
         draw_field();
+        ImGui::Tooltip("Drag to change the size, or double-click to type a value.");
         rows.take();
 
         ImGui::SameLine(0.f, ImGui::GetStyle().ItemInnerSpacing.x);

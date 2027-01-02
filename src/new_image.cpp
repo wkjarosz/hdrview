@@ -273,17 +273,19 @@ void NewImageDialog::draw_gradient()
     const float gap = ImGui::GetStyle().ItemInnerSpacing.x;
 
     int type = m_linear ? 0 : 1;
-    if (ImGui::Combo("Gradient", &type, "Linear\0Four corners\0"))
+    if (ImGui::ChoiceButtons("Gradient", type,
+                             {{"Linear", "Blend two colors along a direction."},
+                              {"Four corners", "Blend four colors, one at each corner. They start out as the linear "
+                                               "gradient's colors there."}},
+                             width))
         m_linear = type == 0;
-    ImGui::Tooltip("Four corners starts from the linear gradient's colors.");
 
-    ImGui::Combo("Blend in", &m_desc.blend_space,
-                 "Linear light\0sRGB (most other apps)\0Perceptual\0Stops (logarithmic)\0");
-    ImGui::OptionsTooltip("The space in which to blend the colors.",
-                          {{"Linear light", "mix the colors as light does"},
-                           {"sRGB", "blend the encoded values"},
-                           {"Perceptual", "make the change in color look even"},
-                           {"Stops (logarithmic)", "change the exposure at a constant rate"}});
+    ImGui::ChoiceButtons("Blend in", m_desc.blend_space,
+                         {{"Linear", "Mix the colors as light does."},
+                          {"sRGB", "Blend the sRGB-encoded values, as most other apps do."},
+                          {"Perceptual", "Make the change in color look even."},
+                          {"Log", "Change the exposure by the same number of stops at every step."}},
+                         width);
 
     if (m_linear)
     {
@@ -422,8 +424,8 @@ void NewImageDialog::draw(bool &open)
         m_desc.size = la::max(m_desc.size, int2{1});
     ImGui::Tooltip("Width and height, in pixels.");
 
-    if (ImGui::Combo("Channels", &m_desc.channels, "Gray\0RGB\0RGBA\0") && m_desc.channels != NewImageChannels_RGBA &&
-        m_fill == Fill_Transparent)
+    if (ImGui::ChoiceButtons("Channels", m_desc.channels, {{"Gray"}, {"RGB"}, {"RGBA"}}, ImGui::CalcItemWidth()) &&
+        m_desc.channels != NewImageChannels_RGBA && m_fill == Fill_Transparent)
         m_fill = Fill_White;
 
     if (ImGui::BeginCombo("Color gamut", color_gamut_name(named_color_gamut(m_desc.gamut)),

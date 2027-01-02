@@ -200,10 +200,9 @@ float2 palette_size(bool vertical, int columns)
 
 /// Draw the flyout of \p tool's variants behind its palette button, the last item drawn.
 /**
-    \p vertical is whether the palette lists its tools top to bottom; the variants run across it. Returns true if
-    the user picks a variant, which also selects it.
+    Returns true if the user picks a variant, which also selects it.
 */
-bool draw_flyout(Tool &tool, bool vertical)
+bool draw_flyout(Tool &tool)
 {
     // a triangle in the button's corner, the usual mark for a palette button with a flyout
     const ImVec2 lo = ImGui::GetItemRectMin(), hi = ImGui::GetItemRectMax();
@@ -225,25 +224,17 @@ bool draw_flyout(Tool &tool, bool vertical)
         ImGui::OpenPopupOnItemClick(name.c_str(), ImGuiPopupFlags_MouseButtonRight);
     }
 
-    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(palette_padding(), palette_padding()));
-    const bool open = ImGui::BeginPopup(name.c_str());
-    ImGui::PopStyleVar();
-    if (!open)
+    if (!ImGui::BeginPopup(name.c_str()))
         return false;
     bool chosen = false;
     for (int n = 0; n < int(tool.variants().size()); ++n)
     {
-        const auto &v        = tool.variants()[size_t(n)];
-        bool        selected = n == tool.variant();
-        if (n && vertical)
-            ImGui::SameLine();
-        if (ImGui::IconButton(fmt::format("{}##{}", v.icon, v.name).c_str(), &selected))
+        const auto &v = tool.variants()[size_t(n)];
+        if (ImGui::MenuItemEx(v.name.c_str(), v.icon.c_str(), nullptr, n == tool.variant()))
         {
             tool.set_variant(n);
             chosen = true;
-            ImGui::CloseCurrentPopup();
         }
-        ImGui::SetItemTooltip("%s", v.name.c_str());
     }
     ImGui::EndPopup();
     return chosen;
@@ -505,7 +496,6 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, bool over_
     if (open && columns > 0)
     {
         const float gap = palette_gap(), cell = palette_cell();
-        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(gap, gap)); // for the flyouts
 
         // The tool buttons fill the palette across, one or two at a time, and then along it. The color wells follow.
         const int    across = columns;
@@ -516,12 +506,11 @@ void Toolbox::draw_palette(float2 viewport_min, float2 viewport_size, bool over_
         {
             go_to(i);
             button(i);
-            if (!(*this)[i].variants().empty() && draw_flyout((*this)[i], vertical))
+            if (!(*this)[i].variants().empty() && draw_flyout((*this)[i]))
                 select(i);
         }
         go_to((MouseMode_COUNT + across - 1) / across * across); // the start of the next free line
         draw_color_wells(colors, tonemap, across, vertical, gap);
-        ImGui::PopStyleVar();
 
         // not over a flyout, which the same right click may just have opened
         if (ImGui::BeginPopupContextWindow(nullptr,

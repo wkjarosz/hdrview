@@ -34,13 +34,11 @@ public:
         ImGui::AlignTextToFramePadding();
         ImGui::TextUnformatted("Sample size:");
         ImGui::SameLine();
-        ImGui::SetNextItemWidth(HelloImGui::EmSize(9));
-        ImGui::Combo("##EyedropperSize", &m_size,
-                     "Point sample\0"
-                     "3 × 3 average\0"
-                     "5 × 5 average\0"
-                     "7 × 7 average\0");
-        ImGui::Tooltip("The number of pixels sampled by the eyedropper.");
+        ImGui::ChoiceButtons("##EyedropperSize", m_size,
+                             {{"Point", "Sample a single pixel."},
+                              {"3 × 3", "Average 3 × 3 pixels."},
+                              {"5 × 5", "Average 5 × 5 pixels."},
+                              {"7 × 7", "Average 7 × 7 pixels."}});
         return true;
     }
 

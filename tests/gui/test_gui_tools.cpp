@@ -512,7 +512,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
         };
         for (const Case &c : {Case{MouseMode_Brush, "##BrushSize"}, Case{MouseMode_Eraser, "##BrushSize"},
                               Case{MouseMode_CloneStamp, "##BrushSize"}, Case{MouseMode_Line, "##LineWidth"},
-                              Case{MouseMode_Gradient, "##GradientType"}})
+                              Case{MouseMode_Gradient, "##GradientType/##Linear"}})
         {
             IM_CHECK(load_fixture(ctx));
             auto img = app->current_image();
@@ -607,6 +607,30 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
                 on_main_thread(ctx, [app] { app->close_image_immediately(); });
                 ctx->Yield(3);
                 IM_CHECK(app->current_image() == img);
+
+                // each button selects its own setting
+                struct Option
+                {
+                    const char *button, *key;
+                    int         value;
+                };
+                for (const Option &o :
+                     {Option{"##GradientType/##Radial", "type", shader::GRADIENT_RADIAL},
+                      Option{"##GradientType/##Angle", "type", shader::GRADIENT_ANGLE},
+                      Option{"##GradientType/##Linear", "type", shader::GRADIENT_LINEAR},
+                      Option{"##GradientBlendSpace/sRGB", "blend space", BlendSpace_sRGB},
+                      Option{"##GradientBlendSpace/Linear", "blend space", BlendSpace_Linear},
+                      Option{"##GradientEnds/##Ease", "ends", shader::GRADIENT_EASE},
+                      Option{"##GradientEnds/##Clamp", "ends", shader::GRADIENT_CLAMP},
+                      Option{"##GradientEnds/##Extend", "ends", shader::GRADIENT_EXTEND},
+                      Option{"##GradientBlendSpace/Log", "blend space", BlendSpace_Log},
+                      Option{"##GradientBlendSpace/Perceptual", "blend space", BlendSpace_Perceptual}})
+                {
+                    ctx->ItemClick((string("//##Top_2123243/") + o.button).c_str());
+                    json saved;
+                    app->toolbox()[c.mode].save(saved);
+                    IM_CHECK_EQ(saved[o.key].get<int>(), o.value);
+                }
 
                 app->toolbox().colors = colors;
                 settings              = brush;
@@ -793,8 +817,8 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             IM_CHECK(approx(app->pixel_at_app_pos(at), pinned, 1e-2f));
         }
 
-        const std::string scrub  = "//##Top_2123243/" + std::string(ICON_MY_SCRUB) + "##Drag0";
-        const std::string region = "//##Top_2123243/" + std::string(ICON_MY_SELECT) + "##Drag1";
+        const std::string scrub  = "//##Top_2123243/##Drag/" + std::string(ICON_MY_SCRUB);
+        const std::string region = "//##Top_2123243/##Drag/" + std::string(ICON_MY_SELECT);
         // the two halves of the switch meet, sharing at most a border
         const float gap = ctx->ItemInfo(region.c_str()).RectFull.Min.x - ctx->ItemInfo(scrub.c_str()).RectFull.Max.x;
         IM_CHECK_LE(gap, 0.f);
@@ -1157,7 +1181,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             app->action(annotate).callback();
         IM_CHECK_STR_EQ(app->action(annotate).icon.c_str(), ICON_MY_SHAPE_PATH);
 
-        // Holding the tool's palette button down opens a flyout with one button per shape; a click only selects the
+        // Holding the tool's palette button down opens a flyout with one item per shape; a click only selects the
         // tool. We choose the rectangle there, and then the path again.
         show_palette(ctx);
         ctx->SetRef("");
@@ -1172,10 +1196,18 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             ctx->Yield(2);
             const Annotation::Shape shape = icon == string(ICON_MY_SHAPE_RECT) ? Annotation::Shape::Rect
                                                                                 : Annotation::Shape::Path;
-            ctx->ItemClick((string("//$FOCUSED/") + icon + "##" + annotation_shape_name(shape)).c_str());
+            ctx->ItemClick((string("//$FOCUSED/") + annotation_shape_name(shape)).c_str());
             ctx->Yield(2);
             IM_CHECK_STR_EQ(app->action(annotate).icon.c_str(), icon);
             IM_CHECK_EQ(app->toolbox().mode, MouseMode(MouseMode_Annotate));
+        }
+
+        // the buttons in the options bar select a shape too
+        for (const auto shape : {Annotation::Shape::Rect, Annotation::Shape::Path})
+        {
+            const string icon = shape == Annotation::Shape::Rect ? ICON_MY_SHAPE_RECT : ICON_MY_SHAPE_PATH;
+            ctx->ItemClick(("//##Top_2123243/##shape/" + icon + "##" + annotation_shape_name(shape)).c_str());
+            IM_CHECK_STR_EQ(app->action(annotate).icon.c_str(), icon.c_str());
         }
 
         // A right click opens the flyout too. A finger's long press arrives as a hold and then a right click. The
@@ -1191,9 +1223,7 @@ void RegisterTests_Tools(ImGuiTestEngine *engine)
             }
             ctx->MouseClick(ImGuiMouseButton_Right);
             ctx->Yield(4);
-            IM_CHECK(ctx->ItemExists(
-                (string("//$FOCUSED/") + ICON_MY_SHAPE_RECT + "##" + annotation_shape_name(Annotation::Shape::Rect))
-                    .c_str()));
+            IM_CHECK(ctx->ItemExists((string("//$FOCUSED/") + annotation_shape_name(Annotation::Shape::Rect)).c_str()));
             ctx->PopupCloseAll();
         }
 

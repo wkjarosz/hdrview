@@ -83,11 +83,7 @@ public:
 
     void draw(EditContext &) override
     {
-        ImGui::CompactRadioButton("Gaussian", &m_kind, Kind_Gaussian);
-        ImGui::SameLine();
-        ImGui::CompactRadioButton("Fast Gaussian", &m_kind, Kind_FastGaussian);
-        ImGui::SameLine();
-        ImGui::CompactRadioButton("Box", &m_kind, Kind_Box);
+        ImGui::ChoiceButtons("Kind", m_kind, {{"Gaussian"}, {"Fast Gaussian"}, {"Box"}}, ImGui::CalcItemWidth());
 
         if (m_kind == Kind_Box)
         {

@@ -75,12 +75,13 @@ private:
     /// Create, move and resize annotations with the mouse.
     void handle_mouse(ToolContext &ctx);
     void draw_menu(ToolContext &ctx);
-    /// Draw the row of controls that edits an annotation, or the style of the next one.
+    /// Draw the buttons that select the next shape to draw, \p width wide, or as wide as their icons if it is 0.
+    void draw_shape_picker(float width = 0.f);
+    /// Draw the row of colors and stroke width that edits an annotation, or the style of the next one.
     /**
         The row is \p width wide, or fills the rest of the line if \p width is 0.
     */
     void draw_controls(const ToolContext &ctx, Annotation &a, float width = 0.f);
-    void draw_shape_picker(bool named, bool labeled);
     /// Draw the popup, opened from a row's font button, that sets a text annotation's face, size and alignment.
     void draw_font_popup(const ToolContext &ctx, Annotation &a, const ImVec2 &frame_padding, float item_spacing_x);
     const Command &command(const char *name) const;

@@ -91,7 +91,7 @@ void small_remap_settings(ImGuiTestContext *ctx)
 {
     ctx->ComboClick("Target/Longitude-latitude");
     ctx->ItemInputValue("Size/$$1", 48);
-    ctx->ItemClick("Point");
+    ctx->ItemClick("Sampling/Point");
     ctx->ItemInputValue("Samples per axis", 1);
 }
 
@@ -297,7 +297,7 @@ void RegisterTests_Edit(ImGuiTestEngine *engine)
                  {nullptr,
                   [](ImGuiTestContext *ctx)
                   {
-                      ctx->ComboClick("Units/Pixels");
+                      ctx->ItemClick("Units/Pixels");
                       ctx->ItemInputValue("##width", 48);
                   },
                   [](ImGuiTestContext *, const ConstImagePtr &img, const vector<float> &)
@@ -307,7 +307,7 @@ void RegisterTests_Edit(ImGuiTestEngine *engine)
                  {nullptr,
                   [](ImGuiTestContext *ctx)
                   {
-                      ctx->ComboClick("Units/Pixels");
+                      ctx->ItemClick("Units/Pixels");
                       ctx->ItemInputValue("##width", 40);
                   }}},
                 {"Generate mipmaps...",
@@ -958,18 +958,18 @@ void RegisterTests_Edit(ImGuiTestEngine *engine)
         menu_click(ctx, edit_menu_item("Blur..."));
         ctx->SetRef("Blur...");
 
-        ctx->ItemClick("Gaussian");
+        ctx->ItemClick("Kind/Gaussian");
         IM_CHECK(ctx->ItemExists("##Sigma x"));
         IM_CHECK(!ctx->ItemExists("##Half-size x"));
         // quality belongs to the approximation alone; the exact kernel has nothing to trade
         IM_CHECK(!ctx->ItemExists("Quality"));
 
-        ctx->ItemClick("Fast Gaussian");
+        ctx->ItemClick("Kind/Fast Gaussian");
         IM_CHECK(ctx->ItemExists("##Sigma x"));
         IM_CHECK(ctx->ItemExists("Quality"));
         IM_CHECK(!ctx->ItemExists("##Half-size x"));
 
-        ctx->ItemClick("Box");
+        ctx->ItemClick("Kind/Box");
         IM_CHECK(ctx->ItemExists("##Half-size x"));
         IM_CHECK(ctx->ItemExists("Passes"));
         IM_CHECK(!ctx->ItemExists("##Sigma x"));
@@ -998,9 +998,9 @@ void RegisterTests_Edit(ImGuiTestEngine *engine)
         ctx->SetRef("Brightness\\/contrast...");
         ctx->ItemCheck("Preview");
 
-        const std::pair<const char *, int> modes[] = {{"RGB", shader::CURVE_RGB},
-                                                      {"Lightness", shader::CURVE_LIGHTNESS},
-                                                      {"Chromaticity", shader::CURVE_CHROMATICITY}};
+        const std::pair<const char *, int> modes[] = {{"Adjust/RGB", shader::CURVE_RGB},
+                                                      {"Adjust/Lightness", shader::CURVE_LIGHTNESS},
+                                                      {"Adjust/Chromaticity", shader::CURVE_CHROMATICITY}};
         for (const auto &[button, curve] : modes)
         {
             ctx->ItemClick(button);
@@ -1283,14 +1283,14 @@ void RegisterTests_Edit(ImGuiTestEngine *engine)
         menu_click(ctx, edit_menu_item("Canvas size..."));
         ctx->SetRef("Canvas size...");
         ctx->ItemUncheck("Relative");
-        ctx->ComboClick("Units/Pixels");
+        ctx->ItemClick("Units/Pixels");
         ctx->Yield();
         IM_CHECK_EQ(ctx->ItemReadAsInt("##width"), original.x);
 
         // a negative change trims, and percent has its own path back to pixels, which has to clamp to what
         // a relative size may go down to and not to one sample
         ctx->ItemCheck("Relative");
-        ctx->ComboClick("Units/Percent");
+        ctx->ItemClick("Units/Percent");
         ctx->Yield();
         ctx->ItemInputValue("##width", -25.0f);
         ctx->ItemInputValue("##height", -25.0f);
@@ -1305,7 +1305,7 @@ void RegisterTests_Edit(ImGuiTestEngine *engine)
 
         menu_click(ctx, edit_menu_item("Canvas size..."));
         ctx->SetRef("Canvas size...");
-        ctx->ComboClick("Units/Pixels");
+        ctx->ItemClick("Units/Pixels");
         ctx->Yield();
         ctx->ItemUncheck("Relative"); // back to absolute, which the rest of this is about
 

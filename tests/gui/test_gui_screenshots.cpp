@@ -689,7 +689,7 @@ void RegisterTests_Screenshots(ImGuiTestEngine *engine)
             c->Yield(2);
             // One Blur object serves the whole process and remembers the kind it was last set to, so an
             // edit test that chose Box leaves a dialog with no Sigma in it.
-            c->ItemClick("//Blur.../Gaussian");
+            c->ItemClick("//Blur.../Kind/Gaussian");
             c->ItemInputValue("//Blur.../##Sigma x", sigma);
             c->KeyPress(ImGuiKey_Enter);
             c->SetRef("");

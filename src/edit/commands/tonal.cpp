@@ -110,15 +110,15 @@ public:
         ImGui::ColorEdit4("Color", &m_color.x,
                           ImGuiColorEditFlags_Float | ImGuiColorEditFlags_HDR | ImGuiColorEditFlags_AlphaBar);
 
-        ImGui::CompactRadioButton("Blend over", &m_mode, Mode_Blend);
-        ImGui::Tooltip("The color's alpha is how much of it to lay over what is already there. At 1 it "
-                       "covers completely; at 0 it changes nothing. Works on any image, with or without an "
-                       "alpha channel of its own.");
-        ImGui::SameLine();
-        ImGui::CompactRadioButton("Replace", &m_mode, Mode_Replace);
-        ImGui::Tooltip("Write the color as given, including its alpha, so the filled region takes on that "
-                       "transparency. Needs the image to have an alpha channel for the alpha to land "
-                       "anywhere.");
+        ImGui::ChoiceButtons(
+            "Mode", m_mode,
+            {{"Blend over",
+              "Blend the color over the image by its alpha: 1 covers the image completely, and 0 leaves it unchanged. "
+              "This works with or without an alpha channel in the image."},
+             {"Replace",
+              "Replace the pixels with the color, including its alpha. The alpha is lost if the image has no alpha "
+              "channel."}},
+            ImGui::CalcItemWidth());
 
         if (m_mode == Mode_Replace)
             if (auto img = ctx.image; img && img->is_valid_group(img->active_group_index(Target_Primary)))
