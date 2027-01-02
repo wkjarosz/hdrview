@@ -839,16 +839,27 @@ void HDRViewApp::draw_command_palette(bool &open)
 
     auto viewport = ImGui::GetMainViewport();
 
-    ImGui::SetNextDialogPos(ImGui::DialogPosition::TopCenter);
+    ImGui::SetNextDialogPos("Command palette...", ImGui::DialogPosition::TopCenter);
     // narrower in a window that is too small for it, such as on a phone held upright
     ImGui::SetNextWindowSize(ImVec2{min(EmSize(30), viewport->Size.x - EmSize(1)), 0}, ImGuiCond_Always);
+
+    // We limit the height so that the palette ends above the bottom of the viewport and a phone's on-screen keyboard.
+    // If SetNextDialogPos() sets a position in this frame, we measure from that, and otherwise from the current one.
+    const auto        &next   = ImGui::GetCurrentContext()->NextWindowData;
+    const ImGuiWindow *window = ImGui::FindWindowByName("Command palette...");
+    const bool         moved  = (next.HasFlags & ImGuiNextWindowDataFlags_HasPos) && next.PosCond == ImGuiCond_Always;
+    const bool         positioned = moved || !window || !window->WasActive || window->Hidden;
+    const float        top        = positioned ? next.PosVal.y : window->Pos.y;
+    const float        bottom     = viewport->Pos.y + viewport->Size.y -
+                                    max(EmSize(6.5f), ImGuiTouch::GetKeyboardInsets().Bottom + 0.5f * EmSize());
+    ImGui::SetNextWindowSizeConstraints(ImVec2{0, 0}, ImVec2{FLT_MAX, max(EmSize(10), bottom - top)});
 
     ImGui::PushStyleColor(ImGuiCol_PopupBg, ImGui::GetStyleColorVec4(ImGuiCol_WindowBg));
     // half the usual padding, since the list of commands has its own
     ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, 0.5f * float2{ImGui::GetStyle().WindowPadding});
     const bool visible = ImGui::BeginPopupModal("Command palette...", nullptr,
                                                 ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoTitleBar |
-                                                    ImGuiWindowFlags_NoDocking);
+                                                    ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoScrollbar);
     ImGui::PopStyleVar();
     ImGui::PopStyleColor();
     if (visible)
@@ -1223,10 +1234,15 @@ void HDRViewApp::draw_command_palette(bool &open)
             ImGui::EndTable();
         }
 
-        // the on-screen keyboard of a phone covers the bottom of the viewport
-        ImCmd::SetNextCommandPaletteBottom(viewport->Pos.y + viewport->Size.y - ImGuiTouch::GetKeyboardInsets().Bottom -
-                                           0.5f * EmSize());
+        // we style the list like a menu's popup window
+        const ImGuiStyle &style = ImGui::GetStyle();
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, style.Colors[ImGuiCol_PopupBg]);
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, style.PopupRounding);
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildBorderSize, style.PopupBorderSize);
+        ImGui::PushStyleVar(ImGuiStyleVar_SelectableRounding, style.MenuItemRounding);
         ImCmd::CommandPalette("Command palette", "Filter commands...");
+        ImGui::PopStyleVar(3);
+        ImGui::PopStyleColor();
 
         if (!ImCmd::IsAnyItemSelected())
         {

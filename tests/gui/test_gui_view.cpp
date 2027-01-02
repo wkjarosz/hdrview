@@ -25,6 +25,7 @@
 
 #include "imgui_test_engine/imgui_te_context.h"
 #include "imgui_test_engine/imgui_te_engine.h"
+#include "imgui_test_engine/imgui_te_internal.h"
 
 #include "test_gui_support.h"
 
@@ -579,6 +580,87 @@ void RegisterTests_View(ImGuiTestEngine *engine)
         IM_CHECK_LE(rect.Max.x, size.x);
         IM_CHECK_EQ(overflow, 0.f);
         IM_CHECK_LE(right, list_right);
+    };
+
+    // the command palette highlights the item under the mouse, and only that one, in the same frame as the mouse moves
+    t           = IM_REGISTER_TEST(engine, "view", "command_palette_hover");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        bool &open = *hdrview()->action("Command palette...").p_selected;
+        open       = true;
+        ctx->Yield(6);
+        const ImGuiWindow *w = ctx->WindowInfo("//Command palette...").Window;
+        IM_CHECK_RETV(w != nullptr && w->DC.ChildWindows.Size == 1, );
+        const ImGuiWindow *list = w->DC.ChildWindows[0];
+
+        const float row   = ImGui::GetTextLineHeightWithSpacing();
+        const ImU32 color = ImGui::GetColorU32(ImGuiCol_HeaderHovered);
+        ctx->MouseTeleportToPos(list->InnerRect.GetCenter());
+        ctx->Yield(2);
+        // we move in both directions, because the items are drawn from top to bottom, and test both ends of an item
+        int wrong = 0;
+        for (float y : {1.1f, 4.9f, 2.1f, 7.9f, 7.1f, 3.5f, 0.5f})
+        {
+            const ImVec2 mouse         = {list->InnerRect.GetCenter().x, list->DC.CursorStartPos.y + (y - 0.1f) * row};
+            ctx->Inputs->MousePosValue = mouse;
+            ctx->Yield();
+            float top = FLT_MAX, bottom = -FLT_MAX;
+            for (const ImDrawVert &v : list->DrawList->VtxBuffer)
+                if (v.col == color)
+                {
+                    top    = std::min(top, v.pos.y);
+                    bottom = std::max(bottom, v.pos.y);
+                }
+            wrong += !(top <= mouse.y && mouse.y <= bottom && bottom - top < 1.5f * row);
+        }
+        open = false;
+        ctx->PopupCloseAll();
+        ctx->Yield(2);
+
+        IM_CHECK_EQ(wrong, 0);
+    };
+
+    // in every frame while the user drags the command palette, its bottom edge stays in place, only its list has a
+    // scrollbar, and it stops at the top of the viewport
+    t           = IM_REGISTER_TEST(engine, "view", "command_palette_drag");
+    t->TestFunc = [](ImGuiTestContext *ctx)
+    {
+        bool &open = *hdrview()->action("Command palette...").p_selected;
+        open       = true;
+        ctx->Yield(4);
+        const ImGuiWindow *w = ctx->WindowInfo("//Command palette...").Window;
+        IM_CHECK_RETV(w != nullptr, );
+
+        const float  bottom = w->Rect().Max.y, top = w->Pos.y;
+        const float2 grip  = float2(w->Pos) + 2.f; // in the padding, which has no item
+        float        error = 0.f, lowest = top, highest = top;
+        bool         scrollbar = false;
+        ctx->MouseTeleportToPos(grip);
+        ctx->Yield(2);
+        ctx->MouseDown();
+        ctx->Yield(2);
+        for (float y : {20.f, 60.f, 100.f, 70.f, 10.f, -top - 50.f, 10.f})
+        {
+            // MouseTeleportToPos() also runs a frame, which would hide a delay of one frame
+            ctx->Inputs->MousePosValue = grip + float2(0.f, y);
+            for (int i = 0; i < 3; ++i)
+            {
+                ctx->Yield();
+                error   = std::max(error, std::abs(w->Rect().Max.y - bottom));
+                lowest  = std::max(lowest, w->Pos.y);
+                highest = std::min(highest, w->Pos.y);
+                scrollbar |= w->ScrollbarY;
+            }
+        }
+        ctx->MouseUp();
+        open = false;
+        ctx->PopupCloseAll();
+        ctx->Yield(2);
+
+        IM_CHECK_EQ(lowest, top + 100.f);
+        IM_CHECK_LE(error, 1.f);
+        IM_CHECK(!scrollbar);
+        IM_CHECK_EQ(highest, ImGui::GetMainViewport()->Pos.y);
     };
 
     // an open dialog stays centered when the app's window changes size, as when a phone is rotated

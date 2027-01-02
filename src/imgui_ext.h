@@ -194,11 +194,17 @@ enum class DialogPosition
 /// Draw a dialog's soft shadow around the current window, over whatever is behind it.
 void DrawWindowShadow();
 
-/// Draw a smaller shadow around every open menu, dropdown and other popup without one. Call it after the whole GUI.
+/// Draw a smaller shadow around every tooltip, menu and other popup without one. Call it after the whole GUI.
 void DrawPopupShadows();
 
-/// Position the next window when it appears, and again whenever the size of the app's window changes.
-void SetNextDialogPos(DialogPosition position);
+/// Position the next window, called \p name, when it appears and whenever the size of the app's window changes.
+/**
+    While the user drags the window, we stop it at the top edge of the viewport. Above that, its draggable part would
+    be out of reach.
+
+    With \p grow_from_center, a change in the window's own size leaves its center in place instead of its top edge.
+*/
+void SetNextDialogPos(const char *name, DialogPosition position, bool grow_from_center = false);
 
 /// Begin a modal dialog, opening it on request and positioning it, as ImGui::BeginPopupModal() does.
 /**

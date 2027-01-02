@@ -636,7 +636,7 @@ void RegisterTests_Dialogs(ImGuiTestEngine *engine)
         reset_images(ctx);
     };
 
-    // every popup has a shadow outside its window, and that of a dialog reaches farther than that of a menu
+    // every popup has a shadow outside its window; a tooltip's is as large as a menu's, and a dialog's is larger
     t           = IM_REGISTER_TEST(engine, "dialogs", "popups_have_shadows");
     t->TestFunc = [](ImGuiTestContext *ctx)
     {
@@ -653,7 +653,7 @@ void RegisterTests_Dialogs(ImGuiTestEngine *engine)
         {
             std::vector<float> reaches;
             for (const ImGuiWindow *w : ImGui::GetCurrentContext()->Windows)
-                if ((w->Flags & ImGuiWindowFlags_Popup) && w->Active && !w->Hidden)
+                if ((w->Flags & (ImGuiWindowFlags_Popup | ImGuiWindowFlags_Tooltip)) && w->Active && !w->Hidden)
                     reaches.push_back(reach(w));
             return reaches;
         };
@@ -681,7 +681,13 @@ void RegisterTests_Dialogs(ImGuiTestEngine *engine)
             ctx->Yield(2);
             IM_CHECK(popups().empty());
             IM_CHECK_EQ(int(dialogs.size()), 1);
-            IM_CHECK_GT(dialogs[0], 2.f * menu);
+            IM_CHECK_GT(dialogs[0], 1.2f * menu);
         }
+
+        ctx->MouseMove("//##ToolPalette/#SIZE");
+        ctx->Yield(4);
+        const auto tooltips = popups();
+        IM_CHECK_EQ(int(tooltips.size()), 1);
+        IM_CHECK_LT(std::abs(tooltips[0] - menu), 0.1f * menu);
     };
 }

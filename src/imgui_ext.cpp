@@ -1437,10 +1437,10 @@ struct ShadowLayer
     float sigma, offset, opacity; ///< the first two in units of the font size
 };
 
-// As on macOS, a wide shadow shifted downward gives a window its height, and a narrow one outlines its edge. The wide
-// shadow of a menu is fitted to the one macOS draws.
+// A wide shadow shifted downward makes a window look raised, and a narrow one outlines its edge. The wide shadow of a
+// popup is smaller than that of a dialog.
 constexpr ShadowLayer k_dialog_shadow[] = {{1.9f, 1.5f, 0.6f}, {0.12f, 0.04f, 0.3f}};
-constexpr ShadowLayer k_menu_shadow[]   = {{0.5f, 0.27f, 0.29f}, {0.12f, 0.04f, 0.3f}};
+constexpr ShadowLayer k_popup_shadow[]  = {{1.2f, 0.9f, 0.45f}, {0.12f, 0.04f, 0.3f}};
 
 void draw_shadow(const ImGuiWindow *w, const ShadowLayer (&layers)[2])
 {
@@ -1519,12 +1519,12 @@ void DrawWindowShadow()
 void DrawPopupShadows()
 {
     for (const ImGuiWindow *w : GetCurrentContext()->Windows)
-        if ((w->Flags & ImGuiWindowFlags_Popup) && w->Active && !w->Hidden &&
+        if ((w->Flags & (ImGuiWindowFlags_Popup | ImGuiWindowFlags_Tooltip)) && w->Active && !w->Hidden &&
             w->StateStorage.GetInt(shadow_frame_id(), -1) != GetFrameCount())
-            draw_shadow(w, k_menu_shadow);
+            draw_shadow(w, k_popup_shadow);
 }
 
-void SetNextDialogPos(DialogPosition position)
+void SetNextDialogPos(const char *name, DialogPosition position, bool grow_from_center)
 {
     const ImGuiViewport *viewport = ImGui::GetMainViewport();
 
@@ -1537,6 +1537,17 @@ void SetNextDialogPos(DialogPosition position)
         s_resized_frame = ImGui::GetFrameCount();
     }
     const ImGuiCond cond = s_resized_frame == ImGui::GetFrameCount() ? ImGuiCond_Always : ImGuiCond_Appearing;
+
+    const ImGuiWindow *window = ImGui::FindWindowByName(name);
+    if (position != DialogPosition::None && cond == ImGuiCond_Appearing && window && window->WasActive &&
+        !window->Hidden)
+    {
+        if (window->Pos.y < viewport->Pos.y)
+            ImGui::SetNextWindowPos(ImVec2(window->Pos.x, viewport->Pos.y));
+        else if (grow_from_center)
+            ImGui::SetNextWindowPos(window->Rect().GetCenter(), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        return;
+    }
 
     switch (position)
     {
@@ -1562,7 +1573,8 @@ bool BeginModalDialog(const char *title, bool &open, DialogPosition position, Im
             *folded = false; // a dialog always opens unfolded
     }
 
-    SetNextDialogPos(position);
+    // A dialog that can fold keeps its title bar in place when its height changes.
+    SetNextDialogPos(title, position, position == DialogPosition::Center && !folded);
 
     // When folded, the dialog keeps its width and shrinks to its title bar, as a collapsed window does, apart from
     // the strip below it that Dear ImGui keeps for the rounded corners. We keep the unfolded width: a zero width
